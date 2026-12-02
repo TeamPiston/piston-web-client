@@ -12,6 +12,7 @@ const source = ts.transpileModule(readFileSync(path, "utf8"), {
 }).outputText;
 const flushResponses = () => new Promise((resolve) => setImmediate(resolve));
 const settings = { colorMode: "monochrome" };
+const selectedModel = { id: "v3", stlUrl: "/pencil-holder.stl", scale: [1.15, 1.05, 1.15], color: "#5a7bff" };
 const printTask = (status = "PRINTING") => ({ id: 1, status, artworkName: "Existing design" });
 
 function loadReactModule(relative, react) {
@@ -175,7 +176,7 @@ function createHarness(context, initialOptions = {}) {
   const timers = new Map();
   const queries = [];
   const submissions = [];
-  let options = { isGenerated: true, isPrintBlocked: false, isPrinterConnected: true, ...initialOptions };
+  let options = { isGenerated: true, isPrintBlocked: false, isPrinterConnected: true, selectedModel, ...initialOptions };
   let cursor = 0;
   let now = 0;
   let timerId = 0;
@@ -242,6 +243,7 @@ function createHarness(context, initialOptions = {}) {
     requests.push({ args, resolve, reject });
   });
   const api = {
+    PRINT_ARTWORK_NAME: "육각형 연필꽂이",
     getCurrentPrintTask: (...args) => enqueue(queries, args),
     createPrintTask: (...args) => enqueue(submissions, args),
   };
@@ -383,7 +385,10 @@ test("query first, confirm explicitly, and block duplicate calls after loading r
   assert.equal(flow.isPrintStarting, true);
   flow.handlePrintConfirm(settings);
   assert.equal(harness.submissions.length, 1);
-  assert.deepEqual(harness.submissions[0].args, [], "Do not add colorMode, printerId or new API payloads");
+  assert.deepEqual(structuredClone(harness.submissions[0].args), [
+    "육각형 연필꽂이",
+    { ...selectedModel, colorMode: settings.colorMode },
+  ]);
   harness.submissions[0].resolve(printTask());
   await flushResponses();
   flow = harness.render();

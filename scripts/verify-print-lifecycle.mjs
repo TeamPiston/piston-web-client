@@ -14,7 +14,7 @@ const args = new Set(process.argv.slice(2));
 const requests = [];
 
 // Execute the real TS modules without a Next server or generated files.
-async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "production", fetchImpl, ui }) {
+async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "production", fetchImpl, sessionStorage, ui }) {
   const paths = [
     "src/entities/print/model/print.ts",
     "src/shared/mock/mock-data.ts",
@@ -39,6 +39,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     location: { origin: "https://frontend.invalid", search: "", pathname: "/mypage", assign() {} },
     navigator: { locks: createAuthLocks() },
     localStorage: { getItem: () => null, removeItem() {} },
+    sessionStorage,
     dispatchEvent() {},
   };
   const context = createContext({
@@ -266,6 +267,35 @@ async function verifyMyPageSafety(mock = false) {
     assert.equal(printRequests.length, 0);
     clearPage();
     console.log("PASS MyPage Mock design list, open, publish, delete and print lifecycle");
+
+    for (const id of ["v1", "v3"]) {
+      runtime.mock.resetMockData("EMPTY");
+      const { stlUrl, scale, color } = runtime.mock.MOCK_CREATE_FIXTURES.versions.find((version) => version.id === id);
+      const version = { id, stlUrl, scale, color, colorMode: "color" };
+      await runtime.print.createPrintTask(runtime.print.PRINT_ARTWORK_NAME, version);
+      clearPage();
+      render();
+      await load();
+      const card = statusCard();
+      const cardUi = card.type(card.props);
+      const cardContent = named(cardUi, "PrintStatusCardContent");
+      assert(findElement(cardContent.type(cardContent.props), ({ props }) =>
+        Array.isArray(props.children) && props.children[0] === "모델 버전 " && props.children[1] === id));
+      const assertPreview = (tree) => {
+        const preview = named(tree, "ArtworkModelPreview");
+        assert(preview);
+        assert.equal(preview.props.stlUrl, stlUrl);
+        assert.deepEqual(preview.props.scale, scale);
+        assert.equal(preview.props.color, color);
+      };
+      assertPreview(cardUi);
+      card.props.onSelect();
+      const detail = named(render(), "PrintStatusDetailModal");
+      assertPreview(detail.type(detail.props));
+    }
+    clearPage();
+    assert.equal(printRequests.length, 0);
+    console.log("PASS MyPage Mock card and detail pass the selected v1/v3 STL, scale and color to the viewer");
     return;
   }
   const designNotice = "디자인 관리 기능 준비 중";
@@ -404,7 +434,10 @@ async function verifyApiMutationSafety() {
   window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
   mock.resetMockData("EMPTY");
   const results = await Promise.allSettled([
-    print.createPrintTask("Fixture"),
+    print.createPrintTask("Fixture", {
+      id: "v3", stlUrl: "/pencil-holder.stl", scale: [1.15, 1.05, 1.15],
+      color: "#5a7bff", colorMode: "color",
+    }),
     print.retryPrintTask({ id: 7110, artworkName: "Fixture" }),
     print.cancelPrintTask(7110),
   ]);
@@ -421,10 +454,6 @@ async function verifyFrontendContracts() {
     readFile(resolve(ROOT_DIR, "src/page-slices/create/ui/components/preview-panel.tsx"), "utf8"),
     readFile(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx"), "utf8"),
   ]);
-  assert(
-    createSource.includes("useCreatePrintFlow({ isGenerated, isPrintBlocked, isPrinterConnected })"),
-    "Create: missing print flow integration",
-  );
   for (const statement of [
     "onPrint={handlePrintOpen}",
     "onRetryPrintCheck={handlePrintOpen}",
@@ -460,7 +489,6 @@ async function verifyFrontendContracts() {
   }
   await verifyGenerationPrintIntegration();
   console.log("PASS Create generation acceptance, print setup closure and eligibility (VM execution)");
-  assert(printFlowSource.includes("createPrintTask()"), "Create: missing print creation");
   for (const statement of [
     'setPrintSuccess({ phase: "visible", notice: { startedAt: performance.now() } })',
     'updatePhase("fading"), Math.max(0, 3500 - elapsed)',
@@ -575,6 +603,131 @@ async function verifyMockLifecycle() {
   }
   assert.equal(fetchCount, 0);
   console.log("PASS mock operation failures preserve state; HTTP requests=0");
+}
+
+async function verifyMockVersionPersistence() {
+  let snapshot = null;
+  let printers = null;
+  let fetchCount = 0;
+  const sessionStorage = {
+    getItem(key) {
+      if (key === "piston:mock-print:v1") return snapshot;
+      if (key === "piston:mock-printers:v1") return printers;
+      return null;
+    },
+    setItem(key, value) {
+      assert.equal(key, "piston:mock-print:v1");
+      snapshot = value;
+    },
+    removeItem(key) {
+      assert.equal(key, "piston:mock-print:v1");
+      snapshot = null;
+    },
+  };
+  const newDocument = () => loadPrintRuntime({
+    mock: true,
+    sessionStorage,
+    fetchImpl() {
+      fetchCount++;
+      assert.fail("Mock printing must not reach fetch");
+    },
+  });
+  let { mock, print } = await newDocument();
+  mock.resetMockData("EMPTY");
+  const version = {
+    id: "v3", stlUrl: "/pencil-holder.stl", scale: [1.15, 1.05, 1.15],
+    color: "#5a7bff", colorMode: "monochrome",
+  };
+  const expected = structuredClone(version);
+  const assertVersion = (task) => {
+    assert.equal(task.modelUrl, expected.stlUrl);
+    assert.deepEqual(structuredClone(task.modelVersion), expected);
+  };
+  const createdUpdates = [];
+  const unsubscribeCreate = mock.subscribeMockPrint(() => createdUpdates.push(mock.getCurrentMockPrint()));
+  const started = await print.createPrintTask(print.PRINT_ARTWORK_NAME, version);
+  assertVersion(started);
+  const startedSnapshot = mock.getCurrentMockPrint();
+
+  started.modelVersion.id = "changed-create-result";
+  started.modelVersion.scale[0] = 2;
+  const queried = await print.getCurrentPrintTask();
+  assert.equal(queried.modelVersion.scale[0], expected.scale[0], "Creation result must not share its scale with the store");
+  assertVersion(queried);
+  queried.modelVersion.color = "#ffffff";
+  queried.modelVersion.scale[1] = 3;
+  assertVersion(await print.getCurrentPrintTask());
+  assertVersion(startedSnapshot);
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+  assert.equal(Reflect.set(startedSnapshot.modelVersion.scale, 0, 4), false);
+  assert.equal(Reflect.set(startedSnapshot.modelVersion, "id", "changed-snapshot"), false);
+  assert.strictEqual(mock.getCurrentMockPrint(), startedSnapshot);
+  assert.deepEqual(createdUpdates, [startedSnapshot]);
+  unsubscribeCreate();
+
+  version.id = "v1";
+  version.scale[0] = 1;
+  await assert.rejects(() => print.createPrintTask(print.PRINT_ARTWORK_NAME, version), /이미 출력 중/);
+  assertVersion(await print.getCurrentPrintTask());
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+
+  ({ mock, print } = await newDocument());
+  const restored = await print.getCurrentPrintTask();
+  assert.equal(restored.id, started.id);
+  assertVersion(restored);
+  const restoredSnapshot = mock.getCurrentMockPrint();
+
+  const updatedSnapshots = [];
+  const unsubscribe = mock.subscribeMockPrint(() => updatedSnapshots.push(mock.getCurrentMockPrint()));
+  const cancelled = await print.cancelPrintTask(restored.id);
+  assert.equal(cancelled.status, "CANCELLED");
+  const cancelledSnapshot = mock.getCurrentMockPrint();
+  assert.notStrictEqual(cancelledSnapshot, restoredSnapshot);
+  cancelled.modelVersion.colorMode = "color";
+  cancelled.modelVersion.scale[2] = 4;
+  assertVersion(await print.getCurrentPrintTask());
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+  assert.strictEqual(mock.getCurrentMockPrint(), cancelledSnapshot);
+
+  const retried = await print.retryPrintTask(cancelled);
+  assert.notEqual(retried.id, restored.id);
+  assertVersion(retried);
+  const retriedSnapshot = mock.getCurrentMockPrint();
+  assert.notStrictEqual(retriedSnapshot, cancelledSnapshot);
+  retried.modelVersion.id = "changed-retry-result";
+  retried.modelVersion.scale[0] = 5;
+  assertVersion(cancelledSnapshot);
+  assertVersion(await print.getCurrentPrintTask());
+  assertVersion(retriedSnapshot);
+  assert.strictEqual(mock.getCurrentMockPrint(), retriedSnapshot);
+  assert.deepEqual(updatedSnapshots, [cancelledSnapshot, retriedSnapshot]);
+  unsubscribe();
+
+  const saved = JSON.parse(snapshot);
+  assert.deepEqual(saved.modelVersion, expected);
+  ({ print } = await newDocument());
+  const restoredRetry = await print.getCurrentPrintTask();
+  assert.equal(restoredRetry.id, retried.id);
+  assertVersion(restoredRetry);
+  for (const modelVersion of [undefined, { ...expected, scale: [1, 0, 1] }]) {
+    snapshot = JSON.stringify({ ...saved, modelVersion });
+    ({ print } = await newDocument());
+    const legacy = await print.getCurrentPrintTask();
+    assert.equal(legacy.id, retried.id);
+    assert.equal(legacy.modelUrl, expected.stlUrl);
+    assert.equal(legacy.modelVersion, undefined);
+  }
+  printers = JSON.stringify([{
+    id: "disconnected", name: "Disconnected fixture", model: "Fixture",
+    ipAddress: "192.0.2.100", connectionStatus: "disconnected",
+  }]);
+  ({ mock, print } = await newDocument());
+  mock.resetMockData("EMPTY");
+  await assert.rejects(() => print.createPrintTask(print.PRINT_ARTWORK_NAME, expected), /연결된 프린터가 없어요/);
+  assert.equal(await print.getCurrentPrintTask(), null);
+  assert.equal(snapshot, null);
+  assert.equal(fetchCount, 0);
+  console.log("PASS Mock version snapshot isolation, subscription updates, fresh-document restore, retry, legacy, malformed metadata and disconnected printer; HTTP requests=0");
 }
 
 async function verifyApiAdapter() {
@@ -775,6 +928,7 @@ async function main() {
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageSafety(true);
     await verifyMockLifecycle();
+    await verifyMockVersionPersistence();
     await verifyApiAdapter();
     await verifyTransportIsolation();
   }

@@ -36,11 +36,20 @@ interface MockArtworkPrint {
   colorMode: string;
 }
 
+export interface MockPrintModelVersion {
+  id: string;
+  stlUrl: string;
+  scale: [number, number, number];
+  color: string;
+  colorMode: string;
+}
+
 export type MockPrintPersistenceWarning = "snapshot-removed" | "snapshot-may-be-stale";
 
 interface MockPrintTask {
   persistenceWarning?: MockPrintPersistenceWarning;
   job?: MockArtworkPrint;
+  modelVersion?: MockPrintModelVersion;
   simulateFailure?: boolean;
   artworkName: string;
   createdAt: string;
@@ -485,6 +494,7 @@ const firstMockPrintId = 5200;
 let nextMockPrintId = firstMockPrintId;
 const mockPrintStorageKey = "piston:mock-print:v1";
 const mockPrintListeners = new Set<() => void>();
+const mockPrintSnapshots = new WeakMap<MockPrintTask, Readonly<MockPrintTask>>();
 const mockPrintMinutes = 52;
 let isMockAccountDeleted = false;
 const mockFeedLikes = new Map(
@@ -511,27 +521,38 @@ export async function withMockFallback<T>(
   return apiOperation();
 }
 
+function copyMockPrintTask(task: MockPrintTask): MockPrintTask {
+  const { modelVersion } = task;
+  return modelVersion
+    ? { ...task, modelVersion: { ...modelVersion, scale: [...modelVersion.scale] } }
+    : { ...task };
+}
+
 export async function fetchMockPrintStatus(): Promise<MockPrintTask | null> {
   const state = getPrintState();
   advancePrintState(state);
-  return state.task ? { ...state.task } : null;
+  return state.task && copyMockPrintTask(state.task);
 }
 
 export async function fetchMockPrintStatusList(): Promise<MockPrintTask[]> {
-  return MOCK_PRINT_STATUS_LIST.map((task) => ({ ...task }));
+  return MOCK_PRINT_STATUS_LIST.map(copyMockPrintTask);
 }
 
 export function createMockPrintTask(
   artworkName = "육각형 연필꽂이",
   selection?: { job: MockArtworkPrint; printerName: string },
+  modelVersion?: MockPrintModelVersion,
 ) {
-  return startMockPrint(artworkName, selection);
+  return startMockPrint(artworkName, { selection, modelVersion });
 }
 
 function startMockPrint(
   artworkName: string,
-  selection?: { job: MockArtworkPrint; printerName: string },
-  retryPrinter?: MockPrinter,
+  { selection, printer: retryPrinter, modelVersion }: {
+    selection?: { job: MockArtworkPrint; printerName: string };
+    printer?: MockPrinter;
+    modelVersion?: MockPrintModelVersion;
+  },
 ) {
   if (!isMockModeEnabled()) throw new Error("출력 기능 준비 중");
   throwIfMockFailure("print-create");
@@ -550,8 +571,9 @@ function startMockPrint(
     userId: MOCK_ACCOUNT_PROFILE.id,
     artworkName,
     job: selection?.job,
+    modelVersion,
     simulateFailure: selection && hasMockFailure("print-progress"),
-    modelUrl: selection?.job.stlUrl ?? matchingDesign?.stlUrl ?? "/models/pencil-holder.stl",
+    modelUrl: modelVersion?.stlUrl ?? selection?.job.stlUrl ?? matchingDesign?.stlUrl ?? "/models/pencil-holder.stl",
     printerId: printer.id,
     printerName: printer.name,
     printingMethod: "FDM",
@@ -601,7 +623,7 @@ export async function retryMockPrint(printTaskId: number) {
   }
 
   const selection = previousTask.job && { job: previousTask.job, printerName: printer.name };
-  return startMockPrint(previousTask.artworkName, selection, printer);
+  return startMockPrint(previousTask.artworkName, { selection, printer, modelVersion: previousTask.modelVersion });
 }
 
 type MockPrintPrinter = Pick<MockPrintTask, "printerId" | "printerName" | "job">;
@@ -625,7 +647,21 @@ export function subscribeMockPrint(listener: () => void) {
 }
 
 export function getCurrentMockPrint() {
-  return getPrintState().task;
+  const { task } = getPrintState();
+  if (!task) return null;
+
+  // React compares snapshots by identity, so reuse the detached copy until the task changes.
+  let snapshot = mockPrintSnapshots.get(task);
+  if (!snapshot) {
+    const copy = copyMockPrintTask(task);
+    if (copy.modelVersion) {
+      Object.freeze(copy.modelVersion.scale);
+      Object.freeze(copy.modelVersion);
+    }
+    snapshot = Object.freeze(copy);
+    mockPrintSnapshots.set(task, snapshot);
+  }
+  return snapshot;
 }
 
 export function hasActiveMockPrint() {
@@ -686,7 +722,7 @@ function advancePrintState(state: MockPrintState) {
 function updateMockPrintTask(state: MockPrintState, task: MockPrintTask): MockPrintTask;
 function updateMockPrintTask(state: MockPrintState, task: null): null;
 function updateMockPrintTask(state: MockPrintState, task: MockPrintTask | null) {
-  const next = task && { ...task };
+  const next = task && copyMockPrintTask(task);
   if (next) delete next.persistenceWarning;
   if (state === normalPrint && isMockModeEnabled() && typeof window !== "undefined") {
     const warning = persistMockPrint(next);
@@ -694,7 +730,7 @@ function updateMockPrintTask(state: MockPrintState, task: MockPrintTask | null) 
   }
   state.task = next;
   mockPrintListeners.forEach((listener) => listener());
-  return next && { ...next };
+  return next && copyMockPrintTask(next);
 }
 
 // If updating fails, try to remove the previous snapshot before exposing the new in-memory state.
@@ -740,12 +776,26 @@ function restoreMockPrint() {
     if (task) nextMockPrintId = Math.max(nextMockPrintId, task.id + 1);
     return {
       task: task && printers !== null && (printers ?? MOCK_PRINTERS).some(({ id }) => id === printerId)
-        ? { ...task, printerId, persistenceWarning: undefined }
+        ? { ...task, printerId, modelVersion: restoreMockPrintModelVersion(task), persistenceWarning: undefined }
         : null,
     };
   } catch {
     // An unreadable demo snapshot can be replaced by a fresh demo session.
   }
+}
+
+function restoreMockPrintModelVersion(task: MockPrintTask): MockPrintModelVersion | undefined {
+  const version = task.modelVersion;
+  if (
+    !version || typeof version.id !== "string" || !version.id ||
+    !isLocalMockModel(version.stlUrl) || version.stlUrl !== task.modelUrl ||
+    !Array.isArray(version.scale) || version.scale.length !== 3 ||
+    version.scale.some((value) => !Number.isFinite(value) || value <= 0) ||
+    typeof version.color !== "string" || !/^#[\da-f]{6}$/i.test(version.color) ||
+    (version.colorMode !== "color" && version.colorMode !== "monochrome")
+  ) return;
+
+  return version;
 }
 
 function isLocalMockModel(url: unknown) {

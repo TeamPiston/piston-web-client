@@ -86,7 +86,13 @@ export function PrintStatusDetailModal({
         </DemoNotice>
         <div className="relative flex h-[220px] items-center justify-center rounded-2xl bg-[#F7F7F8] p-5">
           {modelUrl && (
-            <ArtworkModelPreview stlUrl={modelUrl} variant="detail-compact" showFullscreenControl={false} />
+            <ArtworkModelPreview
+              stlUrl={modelUrl}
+              color={printTask.modelVersion?.color}
+              scale={printTask.modelVersion?.scale}
+              variant="detail-compact"
+              showFullscreenControl={false}
+            />
           )}
           <span
             className={[
@@ -109,6 +115,9 @@ export function PrintStatusDetailModal({
           <h2 ref={title} id="print-status-detail-title" tabIndex={-1} className="text-lg font-bold text-gray-900">
             {printTask.artworkName}
           </h2>
+          {printTask.modelVersion && (
+            <p className="mt-1 text-xs text-gray-500">모델 버전 {printTask.modelVersion.id}</p>
+          )}
           <p id="print-status-detail-description" className="mt-1 text-xs text-gray-400">
             {isPrinting ? `${progress}% 진행됨` : "출력이 완료됐어요."}
           </p>
