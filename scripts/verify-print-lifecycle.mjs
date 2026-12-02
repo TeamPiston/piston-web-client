@@ -542,81 +542,6 @@ async function verifyFrontendContracts() {
   console.log("PASS frontend source contract checks (no browser rendering)");
 }
 
-async function verifyMockLifecycle() {
-  let fetchCount = 0;
-  const { print, mock, window } = await loadPrintRuntime({
-    mock: true,
-    fetchImpl: async () => {
-      fetchCount += 1;
-      throw new Error("Explicit mock mode must not send HTTP requests");
-    },
-  });
-  for (const profile of [mock.MOCK_USER_PROFILE, mock.MOCK_ACCOUNT_PROFILE]) {
-    assert.match(profile.email, /^[^@]+@example\.com$/, "Public profile emails must use example.com");
-  }
-  assert.equal(mock.MOCK_ACCOUNT_PROFILE.id, "demo-user");
-  assert.equal(mock.MOCK_ACCOUNT_PROFILE.name, "데모 사용자");
-  assert.equal(print.PRINT_USER_ID, mock.MOCK_ACCOUNT_PROFILE.id);
-  assert.match(mock.MOCK_ACCOUNT_SETTINGS.printerAddress, /^192\.0\.2\.\d+$/);
-  assert(mock.MOCK_FEED_POSTS.every((post) => /^(작가|데모 작가)\d+$/.test(post.author)));
-  assert(mock.MOCK_PRINT_STATUS_LIST.every((task) => task.userId === mock.MOCK_ACCOUNT_PROFILE.id));
-  console.log("PASS public demo profiles, authors and printer address use synthetic fixtures");
-  mock.resetMockData("EMPTY");
-  assert.equal(await print.getCurrentPrintTask(), null);
-  const created = await print.createPrintTask("화분 받침 트레이");
-  assert.equal(created.status, "PRINTING");
-  assert.equal(created.progress, 0);
-  assert.equal(created.artworkName, "화분 받침 트레이");
-  assert.equal(created.userId, print.PRINT_USER_ID);
-  for (let read = 0; read < 3; read += 1) {
-    const current = await print.getCurrentPrintTask();
-    assert.equal(current.id, created.id);
-    assert.equal(current.status, "PRINTING");
-    assert.equal(current.progress, created.progress, "Mock progress must remain static");
-  }
-  await print.cancelPrintTask(created.id);
-  const cancelled = await print.getCurrentPrintTask();
-  assert.equal(cancelled.id, created.id);
-  assert.equal(cancelled.status, "CANCELLED");
-  assert(cancelled.failureReason && cancelled.stoppedAt);
-  const retried = await print.retryPrintTask(cancelled);
-  assert.notEqual(retried.id, cancelled.id);
-  assert.equal(retried.artworkName, cancelled.artworkName);
-  assert.equal(retried.status, "PRINTING");
-  assert.equal(retried.progress, 0);
-  console.log("PASS mock create/read/cancel/retry (static progress, retained CANCELLED)");
-
-  for (const status of ["PRINTING", "COMPLETED", "FAILED", "ERROR", "CANCELLED", "CANCELED"]) {
-    mock.resetMockData(status);
-    const task = await print.getCurrentPrintTask();
-    assert.equal(task.status, status);
-    if (status === "COMPLETED") assert.equal(task.progress, 100);
-    if (["FAILED", "ERROR", "CANCELLED", "CANCELED"].includes(status)) {
-      assert(task.failureReason && task.stoppedAt);
-      const next = await print.retryPrintTask(task);
-      assert.notEqual(next.id, task.id);
-      assert.equal(next.artworkName, task.artworkName);
-      assert.equal(next.status, "PRINTING");
-    }
-  }
-  console.log("PASS mock completed/failed/error/cancelled scenarios");
-
-  for (const [action, status, operation] of [
-    ["print-create", "EMPTY", () => print.createPrintTask()],
-    ["print-cancel", "PRINTING", (task) => print.cancelPrintTask(task.id)],
-    ["print-retry", "FAILED", (task) => print.retryPrintTask(task)],
-  ]) {
-    mock.resetMockData(status);
-    const before = await print.getCurrentPrintTask();
-    window.location.search = "?mockError=" + action;
-    await assert.rejects(() => operation(before), new RegExp("Mock failure: " + action));
-    window.location.search = "";
-    assert.deepEqual(await print.getCurrentPrintTask(), before, action + " mutated the task");
-  }
-  assert.equal(fetchCount, 0);
-  console.log("PASS mock operation failures preserve state; HTTP requests=0");
-}
-
 async function verifyMyPageDesignRestoration() {
   const defaults = [
     { id: "plant-tray", isPublished: true },
@@ -708,6 +633,81 @@ async function verifyMockDesignVisibility() {
   assert.deepEqual(Array.from(await mock.fetchMockFeedPosts(), ({ id }) => id), builtInPosts);
   assert.equal(mock.getMockPublishedDesignArtwork("plant-tray"), undefined);
   console.log("PASS Mock design publish, unpublish, delete, repeated reads, reload, Artwork visibility, API isolation and independent prints");
+}
+
+async function verifyMockLifecycle() {
+  let fetchCount = 0;
+  const { print, mock, window } = await loadPrintRuntime({
+    mock: true,
+    fetchImpl: async () => {
+      fetchCount += 1;
+      throw new Error("Explicit mock mode must not send HTTP requests");
+    },
+  });
+  for (const profile of [mock.MOCK_USER_PROFILE, mock.MOCK_ACCOUNT_PROFILE]) {
+    assert.match(profile.email, /^[^@]+@example\.com$/, "Public profile emails must use example.com");
+  }
+  assert.equal(mock.MOCK_ACCOUNT_PROFILE.id, "demo-user");
+  assert.equal(mock.MOCK_ACCOUNT_PROFILE.name, "데모 사용자");
+  assert.equal(print.PRINT_USER_ID, mock.MOCK_ACCOUNT_PROFILE.id);
+  assert.match(mock.MOCK_ACCOUNT_SETTINGS.printerAddress, /^192\.0\.2\.\d+$/);
+  assert(mock.MOCK_FEED_POSTS.every((post) => /^(작가|데모 작가)\d+$/.test(post.author)));
+  assert(mock.MOCK_PRINT_STATUS_LIST.every((task) => task.userId === mock.MOCK_ACCOUNT_PROFILE.id));
+  console.log("PASS public demo profiles, authors and printer address use synthetic fixtures");
+  mock.resetMockData("EMPTY");
+  assert.equal(await print.getCurrentPrintTask(), null);
+  const created = await print.createPrintTask("화분 받침 트레이");
+  assert.equal(created.status, "PRINTING");
+  assert.equal(created.progress, 0);
+  assert.equal(created.artworkName, "화분 받침 트레이");
+  assert.equal(created.userId, print.PRINT_USER_ID);
+  for (let read = 0; read < 3; read += 1) {
+    const current = await print.getCurrentPrintTask();
+    assert.equal(current.id, created.id);
+    assert.equal(current.status, "PRINTING");
+    assert.equal(current.progress, created.progress, "Mock progress must remain static");
+  }
+  await print.cancelPrintTask(created.id);
+  const cancelled = await print.getCurrentPrintTask();
+  assert.equal(cancelled.id, created.id);
+  assert.equal(cancelled.status, "CANCELLED");
+  assert(cancelled.failureReason && cancelled.stoppedAt);
+  const retried = await print.retryPrintTask(cancelled);
+  assert.notEqual(retried.id, cancelled.id);
+  assert.equal(retried.artworkName, cancelled.artworkName);
+  assert.equal(retried.status, "PRINTING");
+  assert.equal(retried.progress, 0);
+  console.log("PASS mock create/read/cancel/retry (static progress, retained CANCELLED)");
+
+  for (const status of ["PRINTING", "COMPLETED", "FAILED", "ERROR", "CANCELLED", "CANCELED"]) {
+    mock.resetMockData(status);
+    const task = await print.getCurrentPrintTask();
+    assert.equal(task.status, status);
+    if (status === "COMPLETED") assert.equal(task.progress, 100);
+    if (["FAILED", "ERROR", "CANCELLED", "CANCELED"].includes(status)) {
+      assert(task.failureReason && task.stoppedAt);
+      const next = await print.retryPrintTask(task);
+      assert.notEqual(next.id, task.id);
+      assert.equal(next.artworkName, task.artworkName);
+      assert.equal(next.status, "PRINTING");
+    }
+  }
+  console.log("PASS mock completed/failed/error/cancelled scenarios");
+
+  for (const [action, status, operation] of [
+    ["print-create", "EMPTY", () => print.createPrintTask()],
+    ["print-cancel", "PRINTING", (task) => print.cancelPrintTask(task.id)],
+    ["print-retry", "FAILED", (task) => print.retryPrintTask(task)],
+  ]) {
+    mock.resetMockData(status);
+    const before = await print.getCurrentPrintTask();
+    window.location.search = "?mockError=" + action;
+    await assert.rejects(() => operation(before), new RegExp("Mock failure: " + action));
+    window.location.search = "";
+    assert.deepEqual(await print.getCurrentPrintTask(), before, action + " mutated the task");
+  }
+  assert.equal(fetchCount, 0);
+  console.log("PASS mock operation failures preserve state; HTTP requests=0");
 }
 
 async function verifyApiAdapter() {
@@ -909,8 +909,8 @@ async function main() {
     await verifyMyPageDesignRestoration();
     await verifyMyPageSafety(true);
     await verifyMockLifecycle();
-    await verifyMockDesignVisibility();
     await verifyApiAdapter();
+    await verifyMockDesignVisibility();
     await verifyTransportIsolation();
   }
   console.log("PASS print lifecycle verification; HTTP contract requests=" + requests.length);
