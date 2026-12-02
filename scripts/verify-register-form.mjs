@@ -396,6 +396,47 @@ test("Mock form retains validation/confirmation and never calls HTTP even when A
   assert.equal(h.requests.length, 0);
 });
 
+test("Mock JSX keeps validation available and disables email verification and account creation", async () => {
+  for (const enabled of [false, true]) {
+    const h = harness({ mock: true, enabled, component: true });
+    for (const email of ["piston.demo.fixture+preview@gmail.com", "piston.demo.fixture@gmail.com", "fixture@gsm.hs.kr"]) {
+      const fields = nodes(h.render());
+      fields.find((node) => node.props?.id === "register-email").props.onChange({ target: { value: email } });
+      fields.find((node) => node.props?.placeholder === "아이디를 입력해 주세요.").props.onChange({ target: { value: "fixture1" } });
+      fields.find((node) => node.props?.placeholder === "비밀번호를 입력해 주세요.").props.onChange({ target: { value: "Fixture123!" } });
+
+      const tree = h.render();
+      const rendered = nodes(tree);
+      const emailInput = rendered.find((node) => node.props?.id === "register-email");
+      const fieldset = rendered.find((node) => node.type === "fieldset");
+      const code = rendered.find((node) => node.props?.placeholder === "인증번호 6자리를 입력해 주세요.");
+      const send = rendered.find((node) => node.type === "button" && text(node) === "인증");
+      const signup = rendered.find((node) => node.type === "button" && text(node) === "회원가입");
+      assert.equal(emailInput.props.value, email);
+      assert.equal(fieldset.props.disabled, false);
+      assert(!text(tree).includes("올바른 이메일 형식이 아닙니다."));
+      assert(!text(tree).includes("비밀번호는 8~20자"));
+      assert.equal(send.props.disabled, true);
+      assert.equal(signup.props.disabled, true);
+      assert.equal(code.props.disabled, true);
+      assert(!rendered.some((node) => node.type === "button" && text(node) === "완료"));
+      assert(!text(tree).includes("0:00"));
+      const notice = rendered.find((node) => node.props?.id === "register-mock-limitations");
+      assert.match(text(notice), /이메일 인증 및 계정 생성이 지원되지 않습니다/);
+      assert.match(text(notice), /이메일과 비밀번호 입력 형식은 확인할 수 있습니다/);
+      assert(fieldset.props["aria-describedby"].split(" ").includes(notice.props.id));
+      assert(emailInput.props["aria-describedby"].split(" ").includes(notice.props.id));
+      // Seed a code programmatically to isolate the Mock submit guard from the length check.
+      code.props.onChange({ target: { value: "123456" } });
+      const seededForm = h.render();
+      assert.equal(nodes(seededForm).find((node) => node.type === "button" && text(node) === "회원가입").props.disabled, true);
+      await send.props.onClick();
+      await seededForm.props.onSubmit(event());
+      assert.equal(h.requests.length, 0);
+    }
+  }
+});
+
 test("actual form JSX wires API handlers, status, disabled fields and server-side code verification", async () => {
   const h = harness({ component: true });
   let tree = h.render();
