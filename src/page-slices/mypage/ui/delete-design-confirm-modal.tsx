@@ -1,37 +1,48 @@
 "use client";
 
+import { useRef, type RefObject } from "react";
+import { useNativeDialog } from "@/shared/ui";
+
 interface DeleteDesignConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
+  getFallbackFocusTargets?: () => readonly (HTMLElement | null)[];
 }
 
 export function DeleteDesignConfirmModal({
   isOpen,
   onClose,
   onConfirm,
+  returnFocusRef,
+  getFallbackFocusTargets,
 }: DeleteDesignConfirmModalProps) {
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const { dialogRef, onCancel } = useNativeDialog({
+    isOpen,
+    onClose,
+    initialFocusRef: cancelButton,
+    returnFocusRef,
+    getFallbackFocusTargets,
+  });
   if (!isOpen) {
     return null;
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
-      role="presentation"
+    <dialog
+      ref={dialogRef}
+      aria-describedby="delete-design-description"
+      aria-labelledby="delete-design-title"
+      aria-modal="true"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none items-center justify-center bg-transparent p-4 backdrop:bg-black/40 open:flex"
+      onCancel={onCancel}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
+        if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section
-        aria-describedby="delete-design-description"
-        aria-labelledby="delete-design-title"
-        aria-modal="true"
-        className="w-full max-w-[440px] rounded-2xl bg-white px-7 py-8 shadow-2xl"
-        role="dialog"
-      >
+      <section className="max-h-full w-full max-w-[440px] overflow-y-auto rounded-2xl bg-white px-7 py-8 shadow-2xl">
         <div className="text-center">
           <h2 id="delete-design-title" className="text-base font-bold text-gray-950">
             이 디자인을 삭제할까요?
@@ -55,6 +66,7 @@ export function DeleteDesignConfirmModal({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
+            ref={cancelButton}
             onClick={onClose}
             className="h-[58px] rounded-lg border border-gray-300 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
           >
@@ -69,6 +81,6 @@ export function DeleteDesignConfirmModal({
           </button>
         </div>
       </section>
-    </div>
+    </dialog>
   );
 }

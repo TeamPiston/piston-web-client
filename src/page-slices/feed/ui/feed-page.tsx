@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ArtworkCard, ArtworkCardSkeleton } from "@/entities/artwork";
 import { EmptyResult, FeedSearchInput, useFeedSearch } from "@/features/feed-search";
 import { LikeButton } from "@/features/like-artwork";
-import { fetchMockFeedPosts, type MockFeedPost } from "@/shared/mock/mock-data";
+import { fetchMockFeedPosts, subscribeMockDesigns, type MockFeedPost } from "@/shared/mock/mock-data";
 import { Header } from "@/widgets/header";
 
 export default function FeedPage() {
@@ -14,20 +14,19 @@ export default function FeedPage() {
 
   useEffect(() => {
     let isMounted = true;
-    void fetchMockFeedPosts()
-      .then((posts) => {
-        if (isMounted) {
-          setArtworks(posts);
-        }
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      });
+    const loadPosts = async () => {
+      const posts = await fetchMockFeedPosts();
+      if (isMounted) {
+        setArtworks(posts);
+        setIsLoading(false);
+      }
+    };
+    const unsubscribe = subscribeMockDesigns(() => void loadPosts());
+    void loadPosts();
 
     return () => {
       isMounted = false;
+      unsubscribe();
     };
   }, []);
 

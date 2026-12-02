@@ -1,8 +1,9 @@
 "use client";
 
-import { Download, Move } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Download, Move, X } from "lucide-react";
+import { useRef, useState, type RefObject } from "react";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
+import { useNativeDialog } from "@/shared/ui";
 import { DeleteDesignConfirmModal } from "./delete-design-confirm-modal";
 
 export interface MyDesign {
@@ -25,6 +26,8 @@ interface DesignDetailModalProps {
   onDelete: (designId: string) => void;
   onPrint: (artworkName: string) => Promise<void>;
   onTogglePublished: (designId: string) => void;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
+  getFallbackFocusTargets?: () => readonly (HTMLElement | null)[];
 }
 
 export function DesignDetailModal({
@@ -33,6 +36,8 @@ export function DesignDetailModal({
   onDelete,
   onPrint,
   onTogglePublished,
+  returnFocusRef,
+  getFallbackFocusTargets,
 }: DesignDetailModalProps) {
   const [colorModeSelection, setColorModeSelection] = useState<{
     designId: string;
@@ -42,30 +47,15 @@ export function DesignDetailModal({
   const [printError, setPrintError] = useState<string | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
-  useEffect(() => {
-    if (!design) {
-      return;
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (isDeleteConfirmOpen) {
-          setIsDeleteConfirmOpen(false);
-        } else {
-          onClose();
-        }
-      }
-    };
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [design, isDeleteConfirmOpen, onClose]);
+  const title = useRef<HTMLHeadingElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const { dialogRef, onCancel } = useNativeDialog({
+    isOpen: design !== null,
+    onClose,
+    initialFocusRef: title,
+    returnFocusRef,
+    getFallbackFocusTargets,
+  });
 
   if (!design) {
     return null;
@@ -99,22 +89,28 @@ export function DesignDetailModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-6"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <section
+    <>
+      <dialog
+        ref={dialogRef}
         aria-labelledby="design-detail-title"
+        aria-describedby="design-detail-description"
         aria-modal="true"
-        className="w-full max-w-[480px] overflow-hidden rounded-3xl bg-white p-6 shadow-2xl"
-        role="dialog"
+        className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none items-center justify-center bg-transparent p-3 backdrop:bg-black/45 open:flex sm:p-6"
+        onCancel={onCancel}
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
       >
+      <section className="max-h-full w-full max-w-[480px] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
         <div className="relative flex h-[220px] items-center justify-center rounded-2xl bg-[#F7F7F8] p-6">
+          <button
+            type="button"
+            aria-label="디자인 상세 닫기"
+            onClick={onClose}
+            className="absolute top-3 right-3 z-10 rounded-full bg-white p-2 text-gray-700 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-[#5C7CFF]"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
           <ArtworkModelPreview
             stlUrl={design.stlUrl}
             variant="detail-compact"
@@ -127,10 +123,10 @@ export function DesignDetailModal({
         </div>
 
         <div className="mt-6">
-          <h2 id="design-detail-title" className="text-lg font-bold text-gray-900">
+          <h2 ref={title} id="design-detail-title" tabIndex={-1} className="text-lg font-bold text-gray-900">
             {design.title}
           </h2>
-          <p className="mt-1 text-xs text-gray-400">
+          <p id="design-detail-description" className="mt-1 text-xs text-gray-400">
             {design.createdAt} · {design.printCount > 0 ? `${design.printCount}회 출력` : "아직 출력 안 함"}
           </p>
         </div>
@@ -239,6 +235,7 @@ export function DesignDetailModal({
         <div className="mt-6 grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] gap-2">
           <button
             type="button"
+            ref={deleteButton}
             onClick={() => setIsDeleteConfirmOpen(true)}
             className="h-12 rounded-xl border border-red-200 bg-white text-sm font-medium text-red-500 transition-colors hover:bg-red-50 cursor-pointer"
           >
@@ -262,11 +259,14 @@ export function DesignDetailModal({
           </button>
         </div>
       </section>
+      </dialog>
       <DeleteDesignConfirmModal
         isOpen={isDeleteConfirmOpen}
         onClose={() => setIsDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
+        returnFocusRef={deleteButton}
+        getFallbackFocusTargets={getFallbackFocusTargets}
       />
-    </div>
+    </>
   );
 }

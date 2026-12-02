@@ -87,7 +87,7 @@ function findElement(tree, match) {
   return findElement(tree.props.children, match);
 }
 
-async function verifyMyPageSafety(mock = false) {
+async function verifyMyPageSafety(mock = false, designRestore) {
   const jsx = (type, props, key) => ({ type, props, key });
   const auth = {
     user: { id: "a", userId: "a", name: "Account A" },
@@ -112,6 +112,7 @@ async function verifyMyPageSafety(mock = false) {
   let finishRead;
   const runtime = await loadPrintRuntime({
     mock, baseUrl: "https://mypage-contract.invalid",
+    sessionStorage: designRestore?.sessionStorage,
     fetchImpl: async (url, options) => {
       const authorization = options.headers.get("Authorization");
       if (url === "https://mypage-contract.invalid/reissue") {
@@ -238,12 +239,50 @@ async function verifyMyPageSafety(mock = false) {
   const statusCard = () => named(render(), "PrintStatusSection");
   const designCard = (tree) => findElement(tree, ({ type, props }) => type === "button" && props["aria-label"]?.endsWith("상세 보기"));
   const beforeLoad = render();
+  if (designRestore) {
+    const visibleCards = (tree) => {
+      const section = named(tree, "CreatedDesignSection");
+      return section ? section.type(section.props) : tree;
+    };
+    const assertRestored = async (initial) => {
+      const initialCards = visibleCards(initial);
+      assert(!designCard(initialCards), "Design cards must wait for storage restoration");
+      assert(findElement(initialCards, ({ props }) => props.role === "status"), "Restoration must show a loading state");
+      assert.equal(named(initial, "DesignDetailModal")?.props.design ?? null, null);
+
+      await load();
+      const tree = render();
+      const section = named(tree, "CreatedDesignSection");
+      assert(section);
+      assert.deepEqual(
+        Array.from(section.props.designs, ({ id, isPublished }) => ({ id, isPublished })),
+        designRestore.expected,
+      );
+      const restoredCards = visibleCards(tree);
+      assert.equal(Boolean(designCard(restoredCards)), designRestore.expected.length > 0);
+      assert(!findElement(restoredCards, ({ props }) => props.role === "status"), "Restoration must finish even with empty or blocked storage");
+      assert.equal(named(tree, "DesignDetailModal")?.props.design ?? null, null);
+    };
+
+    await assertRestored(beforeLoad);
+    for (let visit = 0; visit < 2; visit++) {
+      clearPage();
+      const posts = await runtime.mock.fetchMockFeedPosts();
+      const publishedIds = designRestore.expected.filter(({ isPublished }) => isPublished).map(({ id }) => id);
+      assert.deepEqual(Array.from(posts.slice(runtime.mock.MOCK_FEED_POSTS.length), ({ id }) => id), publishedIds);
+      await assertRestored(render());
+    }
+    assert.equal(printRequests.length, 0);
+    clearPage();
+    console.log("PASS MyPage initial design render and restore: " + designRestore.label);
+    return;
+  }
   if (mock) {
     runtime.mock.resetMockData("EMPTY");
     await load();
     const cards = named(render(), "CreatedDesignSection");
     const design = cards.props.designs[0];
-    designCard(cards.type(cards.props)).props.onClick();
+    designCard(cards.type(cards.props)).props.onClick({ currentTarget: {} });
     let modal = named(render(), "DesignDetailModal");
     assert.equal(modal.props.design.id, design.id);
     modal.props.onTogglePublished(design.id);
@@ -528,6 +567,99 @@ async function verifyFrontendContracts() {
     assert(myPageSource.includes(statement), "MyPage: missing contract: " + statement);
   }
   console.log("PASS frontend source contract checks (no browser rendering)");
+}
+
+async function verifyMyPageDesignRestoration() {
+  const defaults = [
+    { id: "plant-tray", isPublished: true },
+    { id: "cable-hook", isPublished: false },
+    { id: "headphone-stand", isPublished: true },
+  ];
+  const retained = [{ id: "headphone-stand", isPublished: false }];
+  const key = "piston:mock-designs:v1";
+  for (const [label, stored, expected] of [
+    ["two deleted designs and saved privacy", JSON.stringify(retained), retained],
+    ["new session", null, defaults],
+    ["all designs deleted", "[]", []],
+    ["unavailable storage", new Error("Storage denied"), defaults],
+  ]) {
+    let attemptedReads = 0;
+    let attemptedWrites = 0;
+    await verifyMyPageSafety(true, {
+      label, expected,
+      sessionStorage: {
+        getItem(storageKey) {
+          if (storageKey !== key) return null;
+          attemptedReads++;
+          if (stored instanceof Error) throw stored;
+          return stored;
+        },
+        setItem() { attemptedWrites++; },
+        removeItem() { attemptedWrites++; },
+      },
+    });
+    assert.equal(attemptedReads, 1);
+    assert.equal(attemptedWrites, 0, "Initial render and restore must not mutate storage");
+  }
+}
+
+async function verifyMockDesignVisibility() {
+  const saved = new Map();
+  const sessionStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: (key) => saved.delete(key),
+  };
+  const newDocument = (mock = true) => loadPrintRuntime({
+    mock, sessionStorage, fetchImpl: () => assert.fail("Mock design updates must not fetch"),
+  });
+  let { mock, print } = await newDocument();
+  mock.resetMockData("EMPTY");
+  const builtInPosts = Array.from(mock.MOCK_FEED_POSTS, (post) => post.id);
+  const initial = (await mock.fetchMockMyDesigns()).find(({ id }) => id === "cable-hook");
+  assert.equal(initial.isPublished, false);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+
+  let designChanges = 0;
+  const unsubscribe = mock.subscribeMockDesigns(() => { designChanges++; });
+  await mock.toggleMockDesignPublish(initial.id);
+  assert.equal(designChanges, 1);
+  unsubscribe();
+  for (let visit = 0; visit < 3; visit++) {
+    const designs = await mock.fetchMockMyDesigns();
+    assert.equal(designs.find(({ id }) => id === initial.id).isPublished, true);
+    const posts = await mock.fetchMockFeedPosts();
+    const matches = posts.filter(({ id }) => id === initial.id);
+    assert.equal(matches.length, 1, "Feed must show the same ID after publishing in MyPage");
+    assert.equal(matches[0].stlUrl, initial.stlUrl);
+    assert.equal(mock.getMockPublishedDesignArtwork(initial.id).title, initial.title);
+    assert.equal(new Set(posts.map(({ id }) => id)).size, posts.length);
+    assert.deepEqual(Array.from(posts.slice(0, builtInPosts.length), ({ id }) => id), builtInPosts);
+  }
+
+  const active = await print.createPrintTask(initial.title);
+  ({ mock, print } = await newDocument());
+  assert.equal((await print.getCurrentPrintTask()).id, active.id);
+  assert((await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  await mock.toggleMockDesignPublish(initial.id);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert.equal(mock.getMockPublishedDesignArtwork(initial.id), undefined);
+  ({ mock, print } = await newDocument());
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  await mock.toggleMockDesignPublish(initial.id);
+  await mock.deleteMockDesign(initial.id);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert(!(await mock.fetchMockMyDesigns()).some(({ id }) => id === initial.id));
+  ({ mock, print } = await newDocument());
+  assert.equal((await print.getCurrentPrintTask()).id, active.id);
+  assert(!(await mock.fetchMockMyDesigns()).some(({ id }) => id === initial.id));
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert.equal(mock.getMockPublishedDesignArtwork(initial.id), undefined);
+  assert.equal(mock.getMockArtworkDetailById(builtInPosts[0]).id, builtInPosts[0]);
+  ({ mock } = await newDocument(false));
+  assert.deepEqual(Array.from(await mock.fetchMockFeedPosts(), ({ id }) => id), builtInPosts);
+  assert.equal(mock.getMockPublishedDesignArtwork("plant-tray"), undefined);
+  console.log("PASS Mock design publish, unpublish, delete, repeated reads, reload, Artwork visibility, API isolation and independent prints");
 }
 
 async function verifyMockLifecycle() {
@@ -926,10 +1058,12 @@ async function main() {
     const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
+    await verifyMyPageDesignRestoration();
     await verifyMyPageSafety(true);
     await verifyMockLifecycle();
     await verifyMockVersionPersistence();
     await verifyApiAdapter();
+    await verifyMockDesignVisibility();
     await verifyTransportIsolation();
   }
   console.log("PASS print lifecycle verification; HTTP contract requests=" + requests.length);

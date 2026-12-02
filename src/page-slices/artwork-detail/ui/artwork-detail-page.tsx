@@ -1,8 +1,9 @@
 "use client";
 
 import { ArrowLeft, Download } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useSyncExternalStore, useState } from "react";
 import type { ArtworkDetail, FilamentColor } from "@/entities/artwork";
 import { usePrinterQuery } from "@/entities/printer";
 import { usePrinterActions } from "@/features/printer-management";
@@ -10,7 +11,7 @@ import { LikeButton } from "@/features/like-artwork";
 import { PrintSettingsModal } from "@/features/print-artwork";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
-import { isMockModeEnabled } from "@/shared/mock/mock-data";
+import { getMockPublishedDesignArtwork, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
 
 interface ArtworkDetailPageProps {
   artwork: ArtworkDetail;
@@ -24,6 +25,28 @@ const FALLBACK_FILAMENT_COLORS: FilamentColor[] = [
   { name: "초록", value: "#0dcc9a" },
   { name: "파랑", value: "#5a7bff" },
 ];
+
+const getServerDesignVisibility = () => false;
+
+export function MockOwnedArtworkPage({ designId }: { designId: string }) {
+  const isPublished = useSyncExternalStore(
+    subscribeMockDesigns,
+    () => Boolean(getMockPublishedDesignArtwork(designId)),
+    getServerDesignVisibility,
+  );
+  const artwork = isPublished ? getMockPublishedDesignArtwork(designId) : undefined;
+  if (artwork) return <ArtworkDetailPage artwork={artwork} />;
+
+  return (
+    <>
+      <Header />
+      <main className="mx-auto flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-bold text-gray-950">공개된 디자인을 찾을 수 없어요.</h1>
+        <Link href="/feed" className="text-sm font-semibold text-[#5a7bff] hover:underline">Feed로 돌아가기</Link>
+      </main>
+    </>
+  );
+}
 
 export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   const router = useRouter();
