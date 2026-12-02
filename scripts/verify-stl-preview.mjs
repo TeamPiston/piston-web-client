@@ -165,7 +165,7 @@ test("STL retry loaders isolate successful data, preserve URLs and release only 
 
 test("Artwork keeps short desktop overflow scrollable and uses a responsive preview width", () => {
   const { default: ArtworkDetailPage } = load("../src/page-slices/artwork-detail/ui/artwork-detail-page.tsx", {
-    "lucide-react": {}, "next/navigation": { useRouter: () => ({}) },
+    "lucide-react": {}, "next/navigation": { useRouter: () => ({}) }, "next/link": { default: "Link" },
     react: { useState: (initial) => [initial, () => {}] },
     "@/entities/printer": { usePrinterQuery: () => ({}) },
     "@/features/printer-management": { usePrinterActions: () => ({}) },
