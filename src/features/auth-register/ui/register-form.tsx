@@ -14,7 +14,6 @@ export function RegisterForm() {
     emailValid,
     authCode,
     authError,
-    timerStr,
     handleAuthCodeChange,
     id,
     setId,
@@ -30,7 +29,6 @@ export function RegisterForm() {
     togglePasswordVisibility,
     isFormValid,
     handleEmailAuth,
-    handleAuthConfirm,
     handleSubmit,
     isMockMode,
     isRegistrationAvailable,
@@ -43,7 +41,7 @@ export function RegisterForm() {
   return (
     <form onSubmit={handleSubmit} className="box-border w-full max-w-[500px] space-y-5 text-sm">
       <DemoNotice isVisible={isMockMode}>
-        <p>회원가입 입력을 체험할 수 있어요. 실제 계정이 생성되거나 인증 메일이 발송되지 않습니다.</p>
+        <p id="register-mock-limitations">데모 모드에서는 이메일 인증 및 계정 생성이 지원되지 않습니다. 이메일과 비밀번호 입력 형식은 확인할 수 있습니다.</p>
         <p className="mt-1">실제 이메일, 개인정보, 사용 중인 비밀번호 대신 아래 가상 예시를 사용해 주세요.</p>
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
           <dt className="font-semibold">이메일</dt>
@@ -57,7 +55,12 @@ export function RegisterForm() {
       {!isRegistrationAvailable && (
         <p role="status" className="text-sm text-gray-600">회원가입 서비스 준비 중입니다. 현재 가입 및 인증코드 발송을 이용할 수 없습니다.</p>
       )}
-      <fieldset disabled={pendingAction !== null || isSignupComplete} className="space-y-5" aria-busy={pendingAction !== null}>
+      <fieldset
+        disabled={pendingAction !== null || isSignupComplete}
+        className="space-y-5"
+        aria-busy={pendingAction !== null}
+        aria-describedby={isMockMode ? "register-mock-limitations" : undefined}
+      >
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <label htmlFor="register-email" className="font-medium text-[#171717]">이메일</label>
@@ -72,7 +75,7 @@ export function RegisterForm() {
             <input
               id="register-email"
               type="email"
-              aria-describedby="register-email-description"
+              aria-describedby={isMockMode ? "register-email-description register-mock-limitations" : "register-email-description"}
               placeholder={isMockMode ? "데모 이메일을 입력해 주세요." : "이메일을 입력해 주세요."}
               value={email}
               onBlur={() => setEmailTouched(true)}
@@ -89,9 +92,9 @@ export function RegisterForm() {
             <button
               type="button"
               onClick={handleEmailAuth}
-              disabled={!emailValid || !isRegistrationAvailable}
+              disabled={isMockMode || !emailValid || !isRegistrationAvailable}
               className={`w-20 h-12 text-white rounded-md font-medium transition-colors ${
-                emailValid
+                !isMockMode && emailValid
                   ? "bg-blue-600 hover:bg-blue-700 cursor-pointer shadow-sm"
                   : "bg-gray-300 cursor-not-allowed"
               }`}
@@ -103,7 +106,7 @@ export function RegisterForm() {
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">인증번호</label>
+            <label htmlFor="register-auth-code" className="font-medium text-[#171717]">인증번호</label>
             {authError && (
               <span className="text-[11px] text-red-500 font-medium">올바른 인증번호가 아닙니다.</span>
             )}
@@ -111,33 +114,20 @@ export function RegisterForm() {
           <div className="flex min-w-0 gap-2">
             <div className="relative flex-1">
               <input
+                id="register-auth-code"
                 type="text"
                 maxLength={6}
+                disabled={isMockMode}
                 placeholder="인증번호 6자리를 입력해 주세요."
                 value={authCode}
                 onChange={(e) => handleAuthCodeChange(e.target.value)}
-                className={`w-full h-12 pl-4 pr-16 border rounded-md transition-colors focus:outline-none ${
+                className={`w-full h-12 pl-4 pr-16 border rounded-md transition-colors focus:outline-none disabled:cursor-not-allowed disabled:text-gray-500 ${
                   authError
                     ? "border-red-400 bg-red-50/10 focus:border-red-500"
                     : "border-gray-300 bg-gray-50/50 focus:border-blue-500"
                 }`}
               />
-              {isMockMode && <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-medium">
-                {timerStr}
-              </span>}
             </div>
-            {isMockMode && <button
-              type="button"
-              onClick={handleAuthConfirm}
-              disabled={authCode.length !== 6}
-              className={`w-20 h-12 text-white rounded-md font-bold transition-all ${
-                authCode.length === 6
-                  ? "bg-[#00E1AD] hover:opacity-90 cursor-pointer"
-                  : "bg-gray-300 cursor-not-allowed"
-              }`}
-            >
-              완료
-            </button>}
           </div>
           {!isMockMode && <p className="text-xs text-gray-500">인증코드는 회원가입 제출 시 서버에서 확인합니다.</p>}
         </div>
@@ -217,9 +207,9 @@ export function RegisterForm() {
 
         <button
           type="submit"
-          disabled={!isFormValid || !isRegistrationAvailable}
+          disabled={isMockMode || !isFormValid || !isRegistrationAvailable}
           className={`w-full h-12 mt-4 rounded-md font-bold text-white transition-all ${
-            isFormValid
+            !isMockMode && isFormValid
               ? "bg-blue-600 hover:bg-blue-700 cursor-pointer shadow-md"
               : "bg-gray-300 cursor-not-allowed"
           }`}
