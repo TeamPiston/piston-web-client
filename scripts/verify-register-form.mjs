@@ -44,7 +44,7 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
   const context = createContext({
     Event,
     process: { env: { NEXT_PUBLIC_USE_MOCK: String(mock), NEXT_PUBLIC_ENABLE_REGISTRATION_API: String(enabled), NEXT_PUBLIC_API_BASE_URL: "https://registration.invalid", NODE_ENV: "production" } },
-    Headers, FormData, Blob, URLSearchParams, ArrayBuffer,
+    Headers, FormData, Blob, URLSearchParams, ArrayBuffer, TextEncoder,
     console: Object.fromEntries(["log", "error", "warn", "debug", "info"].map((name) => [name, (...args) => logs.push(args)])),
     window: {
       localStorage: { getItem: () => "fixture-token", removeItem: (key) => authChanges.push(key) },
@@ -87,11 +87,11 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
   };
 }
 
-function fill(h) {
+function fill(h, email = "fixture@gsm.hs.kr", password = "Fixture123!") {
   const form = h.render();
-  form.setEmail("fixture@gsm.hs.kr");
+  form.setEmail(email);
   form.setId("fixture1");
-  form.setPassword("Fixture123!");
+  form.setPassword(password);
   form.handleAuthCodeChange("123456");
   return h.render();
 }
@@ -107,7 +107,7 @@ function nodes(tree) {
 }
 const text = (tree) => {
   if (Array.isArray(tree)) return tree.map(text).join("");
-  if (typeof tree === "string") return tree;
+  if (typeof tree === "string" || typeof tree === "number") return String(tree);
   return tree && typeof tree === "object" ? text(tree.props?.children) : "";
 };
 
@@ -119,6 +119,126 @@ test("API activation is opt-in; disabled handlers cannot issue HTTP", async () =
   await form.handleSubmit(event());
   assert.equal(h.requests.length, 0);
 });
+
+const signupEmailCases = [
+  ["student@gsm.hs.kr", true],
+  ["student@gmail.com", true],
+  ["STUDENT@GMAIL.COM", true],
+  ["student@GSM.HS.KR", true],
+  ["  student@gmail.com  ", true],
+  ["student.name@gmail.com", true],
+  ["student+test@gmail.com", true],
+  [".student@gmail.com", false],
+  ["student..name@gmail.com", false],
+  ["student.@gmail.com", false],
+  ["a".repeat(64) + "@gmail.com", true],
+  ["a".repeat(65) + "@gmail.com", false],
+  [".student@gsm.hs.kr", false],
+  ["student..name@gsm.hs.kr", false],
+  ["student.@gsm.hs.kr", false],
+  ["a".repeat(64) + "@gsm.hs.kr", true],
+  ["a".repeat(65) + "@gsm.hs.kr", false],
+  ["student@naver.com", false],
+  ["student@daum.net", false],
+  ["student@gmail.com.example.com", false],
+  ["student@notgmail.com", false],
+  ["student@@gmail.com", false],
+  ["@gmail.com", false],
+  ["stu dent@gmail.com", false],
+];
+
+for (const mock of [true, false]) {
+  for (const [email, allowed] of signupEmailCases) {
+    test("signup email " + JSON.stringify(email) + " in " + (mock ? "Mock" : "API") + " mode", async () => {
+      const h = harness({ mock });
+      const form = fill(h, email);
+      assert.equal(form.emailValid, allowed);
+      assert.equal(form.isFormValid, allowed);
+
+      const sending = form.handleEmailAuth();
+      assert.equal(h.requests.length, allowed && !mock ? 1 : 0);
+      if (allowed && !mock) {
+        assert.equal(h.requests[0].url, "https://registration.invalid/send");
+        assert.equal(JSON.parse(h.requests[0].body).email, email.trim());
+        reply(h.requests[0]);
+      }
+      await sending;
+
+      const submitting = h.render().handleSubmit(event());
+      assert.equal(h.requests.length, allowed && !mock ? 2 : 0);
+      if (allowed && !mock) {
+        assert.equal(h.requests[1].url, "https://registration.invalid/signup");
+        assert.equal(JSON.parse(h.requests[1].body).email, email.trim());
+        reply(h.requests[1]);
+      }
+      await submitting;
+      assert.equal(h.render().isSignupComplete, allowed && !mock);
+    });
+  }
+}
+
+
+const signupPasswordCases = [
+  ["4 characters", "Ab1!", false],
+  ["7 characters", "Abc123!", false],
+  ["8 characters with Gmail", "Abcd123!", true, "student@gmail.com"],
+  ["20 characters with school email", "a".repeat(19) + "!", true, "student@gsm.hs.kr"],
+  ["21 characters", "a".repeat(20) + "!", false],
+  ["no special character", "Abcde123", false],
+  ["surrogate pairs below the server minimum", "\u{1F600}".repeat(4) + "!", false],
+  ["variation selector below the server minimum", "abcde!\u2600\uFE0F", false],
+  ["a supplementary character at the server minimum", "abcdef\u{1F600}!", true],
+];
+
+for (const mock of [true, false]) {
+  for (const [name, password, allowed, email = "student@gsm.hs.kr"] of signupPasswordCases) {
+    test("signup password " + name + " in " + (mock ? "Mock" : "API") + " mode", async () => {
+      const h = harness({ mock });
+      const form = fill(h, email, password);
+      assert.equal(form.passwordValid, allowed);
+      assert.equal(form.isFormValid, allowed);
+
+      const sending = form.handleEmailAuth();
+      assert.equal(h.requests.length, mock ? 0 : 1);
+      if (!mock) {
+        assert.equal(h.requests[0].url, "https://registration.invalid/send");
+        assert.deepEqual(JSON.parse(h.requests[0].body), { email });
+        reply(h.requests[0]);
+      }
+      await sending;
+      assert.equal(h.render().authCode, "123456");
+
+      const submitting = h.render().handleSubmit(event());
+      assert.equal(h.requests.length, mock ? 0 : allowed ? 2 : 1);
+      if (allowed && !mock) {
+        assert.equal(h.requests[1].url, "https://registration.invalid/signup");
+        assert.deepEqual(JSON.parse(h.requests[1].body), { email, id: "fixture1", password, code: "123456" });
+        reply(h.requests[1]);
+      }
+      await submitting;
+      assert.equal(h.render().isSignupComplete, allowed && !mock);
+    });
+  }
+}
+
+test("correcting a short password preserves the entered email and code before signup", async () => {
+  const h = harness();
+  const form = fill(h, "student@gmail.com", "Abc123!");
+  const rejected = form.handleSubmit(event());
+  assert.equal(h.requests.length, 0);
+  await rejected;
+  h.render().setPassword("Abcd123!");
+  const corrected = h.render();
+  assert.equal(corrected.authCode, "123456");
+  assert.equal(corrected.email, "student@gmail.com");
+  const submitting = corrected.handleSubmit(event());
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].url, "https://registration.invalid/signup");
+  reply(h.requests[0]);
+  await submitting;
+  assert.equal(h.render().isSignupComplete, true);
+});
+
 
 test("send validates email, locks synchronously, reports acceptance and allows resend", async () => {
   const h = harness();
@@ -276,12 +396,64 @@ test("Mock form retains validation/confirmation and never calls HTTP even when A
   assert.equal(h.requests.length, 0);
 });
 
+test("Mock JSX keeps validation available and disables email verification and account creation", async () => {
+  for (const enabled of [false, true]) {
+    const h = harness({ mock: true, enabled, component: true });
+    for (const email of ["piston.demo.fixture+preview@gmail.com", "piston.demo.fixture@gmail.com", "fixture@gsm.hs.kr"]) {
+      const fields = nodes(h.render());
+      fields.find((node) => node.props?.id === "register-email").props.onChange({ target: { value: email } });
+      fields.find((node) => node.props?.placeholder === "아이디를 입력해 주세요.").props.onChange({ target: { value: "fixture1" } });
+      fields.find((node) => node.props?.placeholder === "비밀번호를 입력해 주세요.").props.onChange({ target: { value: "Fixture123!" } });
+
+      const tree = h.render();
+      const rendered = nodes(tree);
+      const emailInput = rendered.find((node) => node.props?.id === "register-email");
+      const fieldset = rendered.find((node) => node.type === "fieldset");
+      const code = rendered.find((node) => node.props?.placeholder === "인증번호 6자리를 입력해 주세요.");
+      const send = rendered.find((node) => node.type === "button" && text(node) === "인증");
+      const signup = rendered.find((node) => node.type === "button" && text(node) === "회원가입");
+      assert.equal(emailInput.props.value, email);
+      assert.equal(fieldset.props.disabled, false);
+      assert(!text(tree).includes("올바른 이메일 형식이 아닙니다."));
+      assert(!text(tree).includes("비밀번호는 8~20자"));
+      assert.equal(send.props.disabled, true);
+      assert.equal(signup.props.disabled, true);
+      assert.equal(code.props.disabled, true);
+      assert(!rendered.some((node) => node.type === "button" && text(node) === "완료"));
+      assert(!text(tree).includes("0:00"));
+      const notice = rendered.find((node) => node.props?.id === "register-mock-limitations");
+      assert.match(text(notice), /이메일 인증 및 계정 생성이 지원되지 않습니다/);
+      assert.match(text(notice), /이메일과 비밀번호 입력 형식은 확인할 수 있습니다/);
+      assert(fieldset.props["aria-describedby"].split(" ").includes(notice.props.id));
+      assert(emailInput.props["aria-describedby"].split(" ").includes(notice.props.id));
+      // Seed a code programmatically to isolate the Mock submit guard from the length check.
+      code.props.onChange({ target: { value: "123456" } });
+      const seededForm = h.render();
+      assert.equal(nodes(seededForm).find((node) => node.type === "button" && text(node) === "회원가입").props.disabled, true);
+      await send.props.onClick();
+      await seededForm.props.onSubmit(event());
+      assert.equal(h.requests.length, 0);
+    }
+  }
+});
+
 test("actual form JSX wires API handlers, status, disabled fields and server-side code verification", async () => {
   const h = harness({ component: true });
   let tree = h.render();
   const input = (placeholder) => nodes(tree).find((node) => node.props?.placeholder === placeholder);
-  input("학교 이메일을 입력해 주세요.").props.onChange({ target: { value: "fixture@gsm.hs.kr" } });
+  const emailInput = input("이메일을 입력해 주세요.");
+  assert.equal(emailInput.props["aria-describedby"], "register-email-description");
+  const emailDescription = nodes(tree).find((node) => node.props?.id === "register-email-description");
+  assert.equal(text(emailDescription), "@gsm.hs.kr 또는 @gmail.com 이메일을 사용할 수 있습니다.");
+  emailInput.props.onChange({ target: { value: "fixture@gsm.hs.kr" } });
   input("아이디를 입력해 주세요.").props.onChange({ target: { value: "fixture1" } });
+  assert(text(tree).includes("비밀번호 - 8자 이상"));
+  const passwordInput = input("비밀번호를 입력해 주세요.");
+  assert.equal(passwordInput.props.minLength, 8);
+  assert.equal(passwordInput.props.maxLength, 20);
+  passwordInput.props.onChange({ target: { value: "Abc123!" } });
+  tree = h.render();
+  assert(text(tree).includes("비밀번호는 8~20자이며 특수문자를 1개 이상 포함해야 합니다."));
   input("비밀번호를 입력해 주세요.").props.onChange({ target: { value: "Fixture123!" } });
   input("인증번호 6자리를 입력해 주세요.").props.onChange({ target: { value: "123456" } });
   tree = h.render();

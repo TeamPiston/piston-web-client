@@ -1,8 +1,9 @@
 "use client";
 
 import { ArrowLeft, Download } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useSyncExternalStore, useState } from "react";
 import type { ArtworkDetail, FilamentColor } from "@/entities/artwork";
 import { usePrinterQuery } from "@/entities/printer";
 import { usePrinterActions } from "@/features/printer-management";
@@ -10,7 +11,7 @@ import { LikeButton } from "@/features/like-artwork";
 import { PrintSettingsModal } from "@/features/print-artwork";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
-import { isMockModeEnabled } from "@/shared/mock/mock-data";
+import { getMockPublishedDesignArtwork, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
 
 interface ArtworkDetailPageProps {
   artwork: ArtworkDetail;
@@ -24,6 +25,28 @@ const FALLBACK_FILAMENT_COLORS: FilamentColor[] = [
   { name: "초록", value: "#0dcc9a" },
   { name: "파랑", value: "#5a7bff" },
 ];
+
+const getServerDesignVisibility = () => false;
+
+export function MockOwnedArtworkPage({ designId }: { designId: string }) {
+  const isPublished = useSyncExternalStore(
+    subscribeMockDesigns,
+    () => Boolean(getMockPublishedDesignArtwork(designId)),
+    getServerDesignVisibility,
+  );
+  const artwork = isPublished ? getMockPublishedDesignArtwork(designId) : undefined;
+  if (artwork) return <ArtworkDetailPage artwork={artwork} />;
+
+  return (
+    <>
+      <Header />
+      <main className="mx-auto flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-bold text-gray-950">공개된 디자인을 찾을 수 없어요.</h1>
+        <Link href="/feed" className="text-sm font-semibold text-[#5a7bff] hover:underline">Feed로 돌아가기</Link>
+      </main>
+    </>
+  );
+}
 
 export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   const router = useRouter();
@@ -73,7 +96,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   return (
     <>
       <Header />
-      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-hidden lg:px-12 lg:pb-0 lg:pt-[52px] 2xl:px-16">
+      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-6 lg:pt-[52px] 2xl:px-16">
         <div className="mx-auto h-12 max-w-[1600px]">
           {(isQueued || anotherPrintIsActive || printFailed) && (
             <div
@@ -112,7 +135,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
           <ArrowLeft className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
           </button>
 
-          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:h-[600px] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:overflow-hidden lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
+          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:min-h-[600px] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
           <div className="flex min-w-0 flex-col">
             <ArtworkModelPreview stlUrl={stlUrl} />
 

@@ -17,7 +17,7 @@ const allowed = new Set([
   "src/page-slices/create/model/create-api-session.ts",
   "src/page-slices/create/model/use-create-attachments.ts",
   "src/page-slices/create/model/use-create-chat-history.ts",
-  "src/features/stl-viewer/model/use-stl-model.ts",
+  "src/shared/ui/stl-model.ts",
   "src/page-slices/create/ui/components/chat-panel.tsx",
   "src/page-slices/create/ui/components/chat-message-cards.tsx",
   "src/page-slices/create/ui/components/preview-panel.tsx",
@@ -153,13 +153,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       return slots[index].callback;
     },
   };
-  const fixtureLoader = Symbol("STL loader");
+  class FixtureStlLoader {}
   const stubs = {
     "@react-three/fiber": { useLoader: { clear(loader, modelUrl) {
-      assert.equal(loader, fixtureLoader);
+      assert(FixtureStlLoader.prototype.isPrototypeOf(loader.prototype));
       clearedModels.push(modelUrl);
     } } },
-    "three/examples/jsm/loaders/STLLoader.js": { STLLoader: fixtureLoader },
+    "three/examples/jsm/loaders/STLLoader.js": { STLLoader: FixtureStlLoader },
     react,
     "react/jsx-runtime": { jsx: jsxs, jsxs, Fragment: "fragment" },
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
@@ -170,7 +170,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "next/image": { default: "Image" },
     "@/features/stl-viewer": {
       ArtworkModelPreview: "ArtworkModelPreview",
-      clearStlModel: (modelUrl) => load("src/features/stl-viewer/model/use-stl-model.ts").clearStlModel(modelUrl),
+      clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
     },
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "@/shared/mock/mock-data": { isMockModeEnabled: () => mock },

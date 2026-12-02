@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMountedRef } from "@/shared/lib";
-import { createPrintTask, getCurrentPrintTask, type PrintTask } from "@/entities/print";
+import { createPrintTask, getCurrentPrintTask, PRINT_ARTWORK_NAME, type PrintModelVersion, type PrintTask } from "@/entities/print";
 import type { PrintSuccessPhase } from "./types";
 
 interface UseCreatePrintFlowOptions {
   isGenerated: boolean;
   isPrintBlocked: boolean;
   isPrinterConnected: boolean;
+  selectedModel: Omit<PrintModelVersion, "colorMode">;
 }
 
 interface PrintSuccessState {
@@ -24,6 +25,7 @@ export function useCreatePrintFlow({
   isGenerated,
   isPrintBlocked,
   isPrinterConnected,
+  selectedModel,
 }: UseCreatePrintFlowOptions) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isPrintInProgressModalOpen, setIsPrintInProgressModalOpen] = useState(false);
@@ -173,7 +175,6 @@ export function useCreatePrintFlow({
       return;
     }
 
-    void colorMode;
     const requestEpoch = responseEpochRef.current;
     printStartInFlightEpochRef.current = requestEpoch;
     setIsPrintStarting(true);
@@ -181,7 +182,7 @@ export function useCreatePrintFlow({
 
     void (async () => {
       try {
-        await createPrintTask();
+        await createPrintTask(PRINT_ARTWORK_NAME, { ...selectedModel, colorMode });
         if (!isCurrentResponse(requestEpoch)) {
           return;
         }

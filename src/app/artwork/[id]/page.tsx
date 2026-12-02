@@ -4,7 +4,8 @@ import {
   MOCK_ARTWORK_DETAILS,
 } from "@/entities/artwork";
 import { ProtectedRoute } from "@/features/auth-guard";
-import ArtworkDetailPage from "@/pages/artwork-detail";
+import ArtworkDetailPage, { MockOwnedArtworkPage } from "@/pages/artwork-detail";
+import { isMockOwnedDesignId } from "@/shared/mock/mock-data";
 
 interface ArtworkDetailRouteProps {
   params: Promise<{ id: string }>;
@@ -18,6 +19,13 @@ export default async function ArtworkDetailRoute({
   params,
 }: ArtworkDetailRouteProps) {
   const { id } = await params;
+  if (isMockOwnedDesignId(id)) {
+    return (
+      <ProtectedRoute>
+        <MockOwnedArtworkPage designId={id} />
+      </ProtectedRoute>
+    );
+  }
   const artwork = getMockArtworkDetailById(id);
 
   if (!artwork) {

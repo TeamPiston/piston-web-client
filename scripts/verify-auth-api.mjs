@@ -21,7 +21,7 @@ let loggedIn = null;
 const context = createContext({
   AbortSignal, Event,
   process: { env: { NODE_ENV: "development", NEXT_PUBLIC_USE_MOCK: "false", NEXT_PUBLIC_API_BASE_URL: "https://auth-test.invalid" } },
-  Headers, FormData, Blob, URL, URLSearchParams, ArrayBuffer, crypto: { randomUUID },
+  Headers, FormData, Blob, URL, URLSearchParams, ArrayBuffer, TextEncoder, crypto: { randomUUID },
   console: Object.fromEntries(["log", "warn", "error", "debug", "info"].map((key) => [key, (...args) => logs.push(args)])),
   window: {
     navigator: { locks: createAuthLocks() },

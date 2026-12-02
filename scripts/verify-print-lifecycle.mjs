@@ -14,7 +14,7 @@ const args = new Set(process.argv.slice(2));
 const requests = [];
 
 // Execute the real TS modules without a Next server or generated files.
-async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "production", fetchImpl, ui }) {
+async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "production", fetchImpl, sessionStorage, ui }) {
   const paths = [
     "src/entities/print/model/print.ts",
     "src/shared/mock/mock-data.ts",
@@ -39,6 +39,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     location: { origin: "https://frontend.invalid", search: "", pathname: "/mypage", assign() {} },
     navigator: { locks: createAuthLocks() },
     localStorage: { getItem: () => null, removeItem() {} },
+    sessionStorage,
     dispatchEvent() {},
   };
   const context = createContext({
@@ -86,7 +87,7 @@ function findElement(tree, match) {
   return findElement(tree.props.children, match);
 }
 
-async function verifyMyPageSafety(mock = false) {
+async function verifyMyPageSafety(mock = false, designRestore) {
   const jsx = (type, props, key) => ({ type, props, key });
   const auth = {
     user: { id: "a", userId: "a", name: "Account A" },
@@ -111,6 +112,7 @@ async function verifyMyPageSafety(mock = false) {
   let finishRead;
   const runtime = await loadPrintRuntime({
     mock, baseUrl: "https://mypage-contract.invalid",
+    sessionStorage: designRestore?.sessionStorage,
     fetchImpl: async (url, options) => {
       const authorization = options.headers.get("Authorization");
       if (url === "https://mypage-contract.invalid/reissue") {
@@ -237,12 +239,50 @@ async function verifyMyPageSafety(mock = false) {
   const statusCard = () => named(render(), "PrintStatusSection");
   const designCard = (tree) => findElement(tree, ({ type, props }) => type === "button" && props["aria-label"]?.endsWith("상세 보기"));
   const beforeLoad = render();
+  if (designRestore) {
+    const visibleCards = (tree) => {
+      const section = named(tree, "CreatedDesignSection");
+      return section ? section.type(section.props) : tree;
+    };
+    const assertRestored = async (initial) => {
+      const initialCards = visibleCards(initial);
+      assert(!designCard(initialCards), "Design cards must wait for storage restoration");
+      assert(findElement(initialCards, ({ props }) => props.role === "status"), "Restoration must show a loading state");
+      assert.equal(named(initial, "DesignDetailModal")?.props.design ?? null, null);
+
+      await load();
+      const tree = render();
+      const section = named(tree, "CreatedDesignSection");
+      assert(section);
+      assert.deepEqual(
+        Array.from(section.props.designs, ({ id, isPublished }) => ({ id, isPublished })),
+        designRestore.expected,
+      );
+      const restoredCards = visibleCards(tree);
+      assert.equal(Boolean(designCard(restoredCards)), designRestore.expected.length > 0);
+      assert(!findElement(restoredCards, ({ props }) => props.role === "status"), "Restoration must finish even with empty or blocked storage");
+      assert.equal(named(tree, "DesignDetailModal")?.props.design ?? null, null);
+    };
+
+    await assertRestored(beforeLoad);
+    for (let visit = 0; visit < 2; visit++) {
+      clearPage();
+      const posts = await runtime.mock.fetchMockFeedPosts();
+      const publishedIds = designRestore.expected.filter(({ isPublished }) => isPublished).map(({ id }) => id);
+      assert.deepEqual(Array.from(posts.slice(runtime.mock.MOCK_FEED_POSTS.length), ({ id }) => id), publishedIds);
+      await assertRestored(render());
+    }
+    assert.equal(printRequests.length, 0);
+    clearPage();
+    console.log("PASS MyPage initial design render and restore: " + designRestore.label);
+    return;
+  }
   if (mock) {
     runtime.mock.resetMockData("EMPTY");
     await load();
     const cards = named(render(), "CreatedDesignSection");
     const design = cards.props.designs[0];
-    designCard(cards.type(cards.props)).props.onClick();
+    designCard(cards.type(cards.props)).props.onClick({ currentTarget: {} });
     let modal = named(render(), "DesignDetailModal");
     assert.equal(modal.props.design.id, design.id);
     modal.props.onTogglePublished(design.id);
@@ -266,6 +306,35 @@ async function verifyMyPageSafety(mock = false) {
     assert.equal(printRequests.length, 0);
     clearPage();
     console.log("PASS MyPage Mock design list, open, publish, delete and print lifecycle");
+
+    for (const id of ["v1", "v3"]) {
+      runtime.mock.resetMockData("EMPTY");
+      const { stlUrl, scale, color } = runtime.mock.MOCK_CREATE_FIXTURES.versions.find((version) => version.id === id);
+      const version = { id, stlUrl, scale, color, colorMode: "color" };
+      await runtime.print.createPrintTask(runtime.print.PRINT_ARTWORK_NAME, version);
+      clearPage();
+      render();
+      await load();
+      const card = statusCard();
+      const cardUi = card.type(card.props);
+      const cardContent = named(cardUi, "PrintStatusCardContent");
+      assert(findElement(cardContent.type(cardContent.props), ({ props }) =>
+        Array.isArray(props.children) && props.children[0] === "모델 버전 " && props.children[1] === id));
+      const assertPreview = (tree) => {
+        const preview = named(tree, "ArtworkModelPreview");
+        assert(preview);
+        assert.equal(preview.props.stlUrl, stlUrl);
+        assert.deepEqual(preview.props.scale, scale);
+        assert.equal(preview.props.color, color);
+      };
+      assertPreview(cardUi);
+      card.props.onSelect();
+      const detail = named(render(), "PrintStatusDetailModal");
+      assertPreview(detail.type(detail.props));
+    }
+    clearPage();
+    assert.equal(printRequests.length, 0);
+    console.log("PASS MyPage Mock card and detail pass the selected v1/v3 STL, scale and color to the viewer");
     return;
   }
   const designNotice = "디자인 관리 기능 준비 중";
@@ -404,7 +473,10 @@ async function verifyApiMutationSafety() {
   window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
   mock.resetMockData("EMPTY");
   const results = await Promise.allSettled([
-    print.createPrintTask("Fixture"),
+    print.createPrintTask("Fixture", {
+      id: "v3", stlUrl: "/pencil-holder.stl", scale: [1.15, 1.05, 1.15],
+      color: "#5a7bff", colorMode: "color",
+    }),
     print.retryPrintTask({ id: 7110, artworkName: "Fixture" }),
     print.cancelPrintTask(7110),
   ]);
@@ -421,10 +493,6 @@ async function verifyFrontendContracts() {
     readFile(resolve(ROOT_DIR, "src/page-slices/create/ui/components/preview-panel.tsx"), "utf8"),
     readFile(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx"), "utf8"),
   ]);
-  assert(
-    createSource.includes("useCreatePrintFlow({ isGenerated, isPrintBlocked, isPrinterConnected })"),
-    "Create: missing print flow integration",
-  );
   for (const statement of [
     "onPrint={handlePrintOpen}",
     "onRetryPrintCheck={handlePrintOpen}",
@@ -460,7 +528,6 @@ async function verifyFrontendContracts() {
   }
   await verifyGenerationPrintIntegration();
   console.log("PASS Create generation acceptance, print setup closure and eligibility (VM execution)");
-  assert(printFlowSource.includes("createPrintTask()"), "Create: missing print creation");
   for (const statement of [
     'setPrintSuccess({ phase: "visible", notice: { startedAt: performance.now() } })',
     'updatePhase("fading"), Math.max(0, 3500 - elapsed)',
@@ -500,6 +567,99 @@ async function verifyFrontendContracts() {
     assert(myPageSource.includes(statement), "MyPage: missing contract: " + statement);
   }
   console.log("PASS frontend source contract checks (no browser rendering)");
+}
+
+async function verifyMyPageDesignRestoration() {
+  const defaults = [
+    { id: "plant-tray", isPublished: true },
+    { id: "cable-hook", isPublished: false },
+    { id: "headphone-stand", isPublished: true },
+  ];
+  const retained = [{ id: "headphone-stand", isPublished: false }];
+  const key = "piston:mock-designs:v1";
+  for (const [label, stored, expected] of [
+    ["two deleted designs and saved privacy", JSON.stringify(retained), retained],
+    ["new session", null, defaults],
+    ["all designs deleted", "[]", []],
+    ["unavailable storage", new Error("Storage denied"), defaults],
+  ]) {
+    let attemptedReads = 0;
+    let attemptedWrites = 0;
+    await verifyMyPageSafety(true, {
+      label, expected,
+      sessionStorage: {
+        getItem(storageKey) {
+          if (storageKey !== key) return null;
+          attemptedReads++;
+          if (stored instanceof Error) throw stored;
+          return stored;
+        },
+        setItem() { attemptedWrites++; },
+        removeItem() { attemptedWrites++; },
+      },
+    });
+    assert.equal(attemptedReads, 1);
+    assert.equal(attemptedWrites, 0, "Initial render and restore must not mutate storage");
+  }
+}
+
+async function verifyMockDesignVisibility() {
+  const saved = new Map();
+  const sessionStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: (key) => saved.delete(key),
+  };
+  const newDocument = (mock = true) => loadPrintRuntime({
+    mock, sessionStorage, fetchImpl: () => assert.fail("Mock design updates must not fetch"),
+  });
+  let { mock, print } = await newDocument();
+  mock.resetMockData("EMPTY");
+  const builtInPosts = Array.from(mock.MOCK_FEED_POSTS, (post) => post.id);
+  const initial = (await mock.fetchMockMyDesigns()).find(({ id }) => id === "cable-hook");
+  assert.equal(initial.isPublished, false);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+
+  let designChanges = 0;
+  const unsubscribe = mock.subscribeMockDesigns(() => { designChanges++; });
+  await mock.toggleMockDesignPublish(initial.id);
+  assert.equal(designChanges, 1);
+  unsubscribe();
+  for (let visit = 0; visit < 3; visit++) {
+    const designs = await mock.fetchMockMyDesigns();
+    assert.equal(designs.find(({ id }) => id === initial.id).isPublished, true);
+    const posts = await mock.fetchMockFeedPosts();
+    const matches = posts.filter(({ id }) => id === initial.id);
+    assert.equal(matches.length, 1, "Feed must show the same ID after publishing in MyPage");
+    assert.equal(matches[0].stlUrl, initial.stlUrl);
+    assert.equal(mock.getMockPublishedDesignArtwork(initial.id).title, initial.title);
+    assert.equal(new Set(posts.map(({ id }) => id)).size, posts.length);
+    assert.deepEqual(Array.from(posts.slice(0, builtInPosts.length), ({ id }) => id), builtInPosts);
+  }
+
+  const active = await print.createPrintTask(initial.title);
+  ({ mock, print } = await newDocument());
+  assert.equal((await print.getCurrentPrintTask()).id, active.id);
+  assert((await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  await mock.toggleMockDesignPublish(initial.id);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert.equal(mock.getMockPublishedDesignArtwork(initial.id), undefined);
+  ({ mock, print } = await newDocument());
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  await mock.toggleMockDesignPublish(initial.id);
+  await mock.deleteMockDesign(initial.id);
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert(!(await mock.fetchMockMyDesigns()).some(({ id }) => id === initial.id));
+  ({ mock, print } = await newDocument());
+  assert.equal((await print.getCurrentPrintTask()).id, active.id);
+  assert(!(await mock.fetchMockMyDesigns()).some(({ id }) => id === initial.id));
+  assert(!(await mock.fetchMockFeedPosts()).some(({ id }) => id === initial.id));
+  assert.equal(mock.getMockPublishedDesignArtwork(initial.id), undefined);
+  assert.equal(mock.getMockArtworkDetailById(builtInPosts[0]).id, builtInPosts[0]);
+  ({ mock } = await newDocument(false));
+  assert.deepEqual(Array.from(await mock.fetchMockFeedPosts(), ({ id }) => id), builtInPosts);
+  assert.equal(mock.getMockPublishedDesignArtwork("plant-tray"), undefined);
+  console.log("PASS Mock design publish, unpublish, delete, repeated reads, reload, Artwork visibility, API isolation and independent prints");
 }
 
 async function verifyMockLifecycle() {
@@ -575,6 +735,131 @@ async function verifyMockLifecycle() {
   }
   assert.equal(fetchCount, 0);
   console.log("PASS mock operation failures preserve state; HTTP requests=0");
+}
+
+async function verifyMockVersionPersistence() {
+  let snapshot = null;
+  let printers = null;
+  let fetchCount = 0;
+  const sessionStorage = {
+    getItem(key) {
+      if (key === "piston:mock-print:v1") return snapshot;
+      if (key === "piston:mock-printers:v1") return printers;
+      return null;
+    },
+    setItem(key, value) {
+      assert.equal(key, "piston:mock-print:v1");
+      snapshot = value;
+    },
+    removeItem(key) {
+      assert.equal(key, "piston:mock-print:v1");
+      snapshot = null;
+    },
+  };
+  const newDocument = () => loadPrintRuntime({
+    mock: true,
+    sessionStorage,
+    fetchImpl() {
+      fetchCount++;
+      assert.fail("Mock printing must not reach fetch");
+    },
+  });
+  let { mock, print } = await newDocument();
+  mock.resetMockData("EMPTY");
+  const version = {
+    id: "v3", stlUrl: "/pencil-holder.stl", scale: [1.15, 1.05, 1.15],
+    color: "#5a7bff", colorMode: "monochrome",
+  };
+  const expected = structuredClone(version);
+  const assertVersion = (task) => {
+    assert.equal(task.modelUrl, expected.stlUrl);
+    assert.deepEqual(structuredClone(task.modelVersion), expected);
+  };
+  const createdUpdates = [];
+  const unsubscribeCreate = mock.subscribeMockPrint(() => createdUpdates.push(mock.getCurrentMockPrint()));
+  const started = await print.createPrintTask(print.PRINT_ARTWORK_NAME, version);
+  assertVersion(started);
+  const startedSnapshot = mock.getCurrentMockPrint();
+
+  started.modelVersion.id = "changed-create-result";
+  started.modelVersion.scale[0] = 2;
+  const queried = await print.getCurrentPrintTask();
+  assert.equal(queried.modelVersion.scale[0], expected.scale[0], "Creation result must not share its scale with the store");
+  assertVersion(queried);
+  queried.modelVersion.color = "#ffffff";
+  queried.modelVersion.scale[1] = 3;
+  assertVersion(await print.getCurrentPrintTask());
+  assertVersion(startedSnapshot);
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+  assert.equal(Reflect.set(startedSnapshot.modelVersion.scale, 0, 4), false);
+  assert.equal(Reflect.set(startedSnapshot.modelVersion, "id", "changed-snapshot"), false);
+  assert.strictEqual(mock.getCurrentMockPrint(), startedSnapshot);
+  assert.deepEqual(createdUpdates, [startedSnapshot]);
+  unsubscribeCreate();
+
+  version.id = "v1";
+  version.scale[0] = 1;
+  await assert.rejects(() => print.createPrintTask(print.PRINT_ARTWORK_NAME, version), /이미 출력 중/);
+  assertVersion(await print.getCurrentPrintTask());
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+
+  ({ mock, print } = await newDocument());
+  const restored = await print.getCurrentPrintTask();
+  assert.equal(restored.id, started.id);
+  assertVersion(restored);
+  const restoredSnapshot = mock.getCurrentMockPrint();
+
+  const updatedSnapshots = [];
+  const unsubscribe = mock.subscribeMockPrint(() => updatedSnapshots.push(mock.getCurrentMockPrint()));
+  const cancelled = await print.cancelPrintTask(restored.id);
+  assert.equal(cancelled.status, "CANCELLED");
+  const cancelledSnapshot = mock.getCurrentMockPrint();
+  assert.notStrictEqual(cancelledSnapshot, restoredSnapshot);
+  cancelled.modelVersion.colorMode = "color";
+  cancelled.modelVersion.scale[2] = 4;
+  assertVersion(await print.getCurrentPrintTask());
+  assert.deepEqual(JSON.parse(snapshot).modelVersion, expected);
+  assert.strictEqual(mock.getCurrentMockPrint(), cancelledSnapshot);
+
+  const retried = await print.retryPrintTask(cancelled);
+  assert.notEqual(retried.id, restored.id);
+  assertVersion(retried);
+  const retriedSnapshot = mock.getCurrentMockPrint();
+  assert.notStrictEqual(retriedSnapshot, cancelledSnapshot);
+  retried.modelVersion.id = "changed-retry-result";
+  retried.modelVersion.scale[0] = 5;
+  assertVersion(cancelledSnapshot);
+  assertVersion(await print.getCurrentPrintTask());
+  assertVersion(retriedSnapshot);
+  assert.strictEqual(mock.getCurrentMockPrint(), retriedSnapshot);
+  assert.deepEqual(updatedSnapshots, [cancelledSnapshot, retriedSnapshot]);
+  unsubscribe();
+
+  const saved = JSON.parse(snapshot);
+  assert.deepEqual(saved.modelVersion, expected);
+  ({ print } = await newDocument());
+  const restoredRetry = await print.getCurrentPrintTask();
+  assert.equal(restoredRetry.id, retried.id);
+  assertVersion(restoredRetry);
+  for (const modelVersion of [undefined, { ...expected, scale: [1, 0, 1] }]) {
+    snapshot = JSON.stringify({ ...saved, modelVersion });
+    ({ print } = await newDocument());
+    const legacy = await print.getCurrentPrintTask();
+    assert.equal(legacy.id, retried.id);
+    assert.equal(legacy.modelUrl, expected.stlUrl);
+    assert.equal(legacy.modelVersion, undefined);
+  }
+  printers = JSON.stringify([{
+    id: "disconnected", name: "Disconnected fixture", model: "Fixture",
+    ipAddress: "192.0.2.100", connectionStatus: "disconnected",
+  }]);
+  ({ mock, print } = await newDocument());
+  mock.resetMockData("EMPTY");
+  await assert.rejects(() => print.createPrintTask(print.PRINT_ARTWORK_NAME, expected), /연결된 프린터가 없어요/);
+  assert.equal(await print.getCurrentPrintTask(), null);
+  assert.equal(snapshot, null);
+  assert.equal(fetchCount, 0);
+  console.log("PASS Mock version snapshot isolation, subscription updates, fresh-document restore, retry, legacy, malformed metadata and disconnected printer; HTTP requests=0");
 }
 
 async function verifyApiAdapter() {
@@ -773,9 +1058,12 @@ async function main() {
     const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
+    await verifyMyPageDesignRestoration();
     await verifyMyPageSafety(true);
     await verifyMockLifecycle();
+    await verifyMockVersionPersistence();
     await verifyApiAdapter();
+    await verifyMockDesignVisibility();
     await verifyTransportIsolation();
   }
   console.log("PASS print lifecycle verification; HTTP contract requests=" + requests.length);
