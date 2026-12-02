@@ -12,7 +12,7 @@ interface ArtworkCardProps {
 
 export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
   const detailHref = "/artwork/" + artwork.id;
-  const viewerRef = useRef<HTMLAnchorElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const [shouldRenderViewer, setShouldRenderViewer] = useState(false);
 
   useEffect(() => {
@@ -43,18 +43,17 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
 
   return (
     <div className="flex h-[280px] w-full max-w-[320px] flex-col justify-between rounded-[26px] bg-white/80 p-4 shadow-sm ring-1 ring-black/[0.03] backdrop-blur-sm transition hover:shadow-md xl:h-[264px]">
-      <Link
-        href={detailHref}
+      <div
         ref={viewerRef}
-        aria-label={artwork.title + " 작품 상세 보기"}
-        className="group flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[18px] border border-gray-100/50 bg-gray-50/50"
+        className="relative isolate flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[18px] border border-gray-100/50 bg-gray-50/50"
       >
+        <Link href={detailHref} aria-label={artwork.title + " 작품 상세 보기"} className="absolute inset-0 z-10 focus-visible:-outline-offset-2" />
         {shouldRenderViewer ? (
           <StlViewer url={artwork.stlUrl} compact autoRotate interactive={false} />
         ) : (
           <div className="h-full w-full rounded-[18px] bg-[#f6f6f6]" />
         )}
-      </Link>
+      </div>
 
       <div className="mt-3 flex items-end justify-between px-1 pb-0.5">
         <Link href={detailHref} className="min-w-0">

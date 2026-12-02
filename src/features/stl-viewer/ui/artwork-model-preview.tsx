@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState, type ComponentRef } from "react";
 import { MathUtils } from "three";
+import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui";
 import type { ArtworkModelScale } from "../model/artwork-model";
 import { useStlModel } from "../model/use-stl-model";
 
@@ -12,10 +13,11 @@ interface StlMeshProps {
   color: string;
   scale: ArtworkModelScale;
   stlUrl: string;
+  loader?: StlModelLoader;
 }
 
-function StlMesh({ color, scale, stlUrl }: StlMeshProps) {
-  const geometry = useStlModel(stlUrl);
+function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
+  const geometry = useStlModel(stlUrl, loader);
 
   return (
     <mesh geometry={geometry} scale={scale} castShadow receiveShadow>
@@ -82,6 +84,7 @@ interface ArtworkModelPreviewProps {
   color?: string;
   scale?: ArtworkModelScale;
   showFullscreenControl?: boolean;
+  recoverOnError?: boolean;
   fullscreenButtonPosition?: "top-right" | "bottom-right";
   static?: boolean;
   stlUrl: string;
@@ -93,6 +96,7 @@ export function ArtworkModelPreview({
   color = "#9ca3af",
   scale = [1, 1, 1],
   showFullscreenControl = true,
+  recoverOnError = true,
   fullscreenButtonPosition = "bottom-right",
   static: isStatic = false,
   stlUrl,
@@ -133,11 +137,24 @@ export function ArtworkModelPreview({
     }
   };
 
+  const renderCanvas = (loader?: StlModelLoader) => (
+    <Canvas camera={initialCamera} frameloop={isStatic ? "demand" : "always"} shadows>
+      <ambientLight intensity={0.75} />
+      <directionalLight position={[10, 15, 8]} intensity={1.1} />
+      <Suspense fallback={null}>
+        <Center>
+          <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />
+        </Center>
+      </Suspense>
+      {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}
+    </Canvas>
+  );
+
   return (
     <div
       ref={previewRef}
       className={[
-        "relative overflow-hidden",
+        "relative isolate overflow-hidden",
         isStatic && "pointer-events-none",
         isFullscreen
           ? "h-full w-full rounded-none bg-[#f5f5f5]"
@@ -145,23 +162,14 @@ export function ArtworkModelPreview({
             ? "h-full w-full rounded-[28px] bg-[#f5f5f5]"
             : variant === "detail-compact"
               ? "h-full w-full rounded-xl bg-transparent"
-              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[328px] lg:min-h-0 lg:w-[504px] lg:rounded-[46px]",
+              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[328px] lg:min-h-0 lg:max-w-[504px] lg:rounded-[46px]",
       ].join(" ")}
     >
-      <Canvas
-        camera={initialCamera}
-        frameloop={isStatic ? "demand" : "always"}
-        shadows
-      >
-        <ambientLight intensity={0.75} />
-        <directionalLight position={[10, 15, 8]} intensity={1.1} />
-        <Suspense fallback={null}>
-          <Center>
-            <StlMesh color={color} scale={scale} stlUrl={stlUrl} />
-          </Center>
-        </Suspense>
-        {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}
-      </Canvas>
+      {recoverOnError ? (
+        <StlPreviewBoundary key={stlUrl} url={stlUrl} canRetry={!isStatic}>
+          {renderCanvas}
+        </StlPreviewBoundary>
+      ) : renderCanvas()}
 
       {showFullscreenControl && (
         <button
@@ -170,7 +178,7 @@ export function ArtworkModelPreview({
           aria-label={isFullscreen ? "전체화면 닫기" : "전체화면으로 보기"}
           title={isFullscreen ? "전체화면 닫기" : "전체화면으로 보기"}
           className={[
-            "absolute right-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white",
+            "absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white",
             fullscreenButtonPosition === "top-right" ? "top-4" : "bottom-4",
           ].join(" ")}
         >

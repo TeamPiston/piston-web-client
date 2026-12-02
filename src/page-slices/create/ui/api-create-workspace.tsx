@@ -339,6 +339,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 isPrintStatusChecking={false}
                 modelParams={{ stlUrl: model?.stlUrl ?? "", color: "#9ca3af", scale: [1, 1, 1] }}
                 printSuccessPhase="hidden"
+                recoverPreviewErrors={false}
                 onZoom={(direction) => setCameraDistance((distance) =>
                   direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4))}
               />

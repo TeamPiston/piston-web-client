@@ -73,7 +73,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   return (
     <>
       <Header />
-      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-hidden lg:px-12 lg:pb-0 lg:pt-[52px] 2xl:px-16">
+      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-6 lg:pt-[52px] 2xl:px-16">
         <div className="mx-auto h-12 max-w-[1600px]">
           {(isQueued || anotherPrintIsActive || printFailed) && (
             <div
@@ -112,7 +112,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
           <ArrowLeft className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
           </button>
 
-          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:h-[600px] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:overflow-hidden lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
+          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:min-h-[600px] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
           <div className="flex min-w-0 flex-col">
             <ArtworkModelPreview stlUrl={stlUrl} />
 
