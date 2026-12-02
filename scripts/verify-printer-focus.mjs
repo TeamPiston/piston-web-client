@@ -52,20 +52,24 @@ function modalHarness({ print = false, myPage = null } = {}) {
     HTMLElement: Element,
     getComputedStyle: (element) => ({ visibility: element.visibility }),
   };
+  const modules = new Map();
   function load(modulePath) {
+    if (modules.has(modulePath)) return modules.get(modulePath);
     const exports = {};
+    modules.set(modulePath, exports);
     const compiled = modulePath === path ? source : ts.transpileModule(readFileSync(modulePath, "utf8"), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
       fileName: modulePath,
     }).outputText;
     new Script(compiled, { filename: modulePath }).runInNewContext({ ...globals, exports, require(specifier) {
       if (specifier === "@/shared/mock/mock-data") return { isMockModeEnabled: () => true };
-      if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
       if (specifier === "@/shared/ui/demo-notice") return { DemoNotice: "DemoNotice" };
       if (specifier === "@/features/stl-viewer") return { ArtworkModelPreview: "ArtworkModelPreview" };
       if (specifier === "@/entities/session") return { AccountDeletionSessionChangedError: class extends Error {} };
       if (specifier === "@/shared/ui" || specifier === "@/shared/ui/use-native-dialog") return load(fileURLToPath(new URL("../src/shared/ui/use-native-dialog.ts", import.meta.url)));
-      if (specifier === "lucide-react") return { X: "X" };
+      if (specifier === "./delete-design-confirm-modal") return load(fileURLToPath(new URL("../src/page-slices/mypage/ui/delete-design-confirm-modal.tsx", import.meta.url)));
+      if (specifier === "lucide-react") return { X: "X", Move: "Move", Download: "Download" };
       assert.equal(specifier, "react");
       return react;
     } });
@@ -79,6 +83,7 @@ function modalHarness({ print = false, myPage = null } = {}) {
     element: () => new Element(),
     effects,
     exports,
+    loadDesignConfirmation: () => load(fileURLToPath(new URL("../src/page-slices/mypage/ui/delete-design-confirm-modal.tsx", import.meta.url))).DeleteDesignConfirmModal,
     mount(previous, getFallbackFocusTargets, returnFocusRef) {
       const dialog = new Element();
       let opened = false;
@@ -284,3 +289,72 @@ for (const isAccount of [true, false]) {
 }
 
 console.log("PASS MyPage dialogs: native semantics, safe initial focus, Escape, busy guard, opener/fallback focus, and scroll restoration");
+
+{
+  const ui = modalHarness({ myPage: "design-detail-modal" });
+  const opener = ui.element();
+  const fallback = ui.element();
+  ui.document.activeElement = opener;
+  let detailCloses = 0;
+  let confirmations = 0;
+  const tree = ui.exports.DesignDetailModal({
+    design: { id: "plant-tray", title: "Example design", stlUrl: "/models/mini-tray.stl" },
+    onClose: () => { detailCloses++; },
+    onDelete: (id) => { assert.equal(id, "plant-tray"); confirmations++; },
+    onTogglePublished() {},
+    returnFocusRef: { current: opener },
+    getFallbackFocusTargets: () => [fallback],
+  });
+  const items = flatten(tree);
+  const detail = items.find(({ type }) => type === "dialog");
+  assert(detail);
+  const title = items.find(({ props }) => props.id === detail.props["aria-labelledby"]);
+  const deleteButton = items.find(({ type, props }) => type === "button" && props.children === "삭제");
+  const confirmation = items.find(({ type }) => type === ui.loadDesignConfirmation());
+  const titleElement = ui.element();
+  title.props.ref.current = titleElement;
+  deleteButton.props.ref.current = ui.element();
+  const mountDialog = (node) => {
+    const element = ui.element();
+    element.showModal = () => { ui.document.activeElement = element; };
+    element.close = () => { ui.document.activeElement = ui.document.body; };
+    node.props.ref.current = element;
+    return ui.effects.pop()();
+  };
+  const closeDetail = mountDialog(detail);
+  assert.equal(ui.document.activeElement, titleElement);
+  assert.equal(detail.props["aria-modal"], "true");
+  const clickInside = { target: {}, currentTarget: {} };
+  detail.props.onMouseDown(clickInside);
+  assert.equal(detailCloses, 0);
+
+  let confirmationCloses = 0;
+  const confirm = ui.loadDesignConfirmation()({
+    ...confirmation.props, isOpen: true, onClose: () => { confirmationCloses++; },
+  });
+  assert.equal(confirm.type, "dialog");
+  const cancel = flatten(confirm).find(({ type, props }) => type === "button" && props.children === "취소");
+  const submit = flatten(confirm).find(({ type, props }) => type === "button" && props.children === "삭제하기");
+  cancel.props.ref.current = ui.element();
+  const closeConfirm = mountDialog(confirm);
+  assert.equal(ui.document.activeElement, cancel.props.ref.current);
+  confirm.props.onCancel({ preventDefault() {} });
+  assert.equal(confirmationCloses, 1);
+  assert.equal(detailCloses, 0);
+  assert.equal(ui.document.body.style.overflow, "hidden");
+  closeConfirm();
+  assert.equal(ui.document.activeElement, deleteButton.props.ref.current);
+  confirm.props.onMouseDown(clickInside);
+  assert.equal(confirmationCloses, 1);
+  const backdrop = {};
+  confirm.props.onMouseDown({ target: backdrop, currentTarget: backdrop });
+  assert.equal(confirmationCloses, 2);
+
+  submit.props.onClick();
+  assert.equal(confirmations, 1);
+  opener.isConnected = false;
+  closeDetail();
+  assert.equal(ui.document.activeElement, fallback);
+  assert.equal(ui.document.body.style.overflow, "auto");
+}
+console.log("PASS design dialogs: native semantics, initial focus, top-only Escape, backdrop and focus fallback");

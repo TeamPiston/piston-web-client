@@ -477,7 +477,9 @@ export const MOCK_PRINT_STATUS_LIST: readonly MockPrintTask[] = [
   },
 ];
 
-let mockDesigns = cloneDesigns(MOCK_MY_DESIGNS);
+const mockDesignStorageKey = "piston:mock-designs:v1";
+const mockDesignListeners = new Set<() => void>();
+let mockDesigns: MockMyDesign[] | undefined;
 type MockPrintState = { task: MockPrintTask | null };
 let normalPrint: MockPrintState | undefined;
 let debugPrint: (MockPrintState & { scenario: MockPrintStatus }) | undefined;
@@ -544,7 +546,7 @@ function startMockPrint(
     : (readMockPrinters() ?? MOCK_PRINTERS).find(({ connectionStatus }) => connectionStatus === "connected"));
   if (!printer) throw new Error("연결된 프린터가 없어요.");
 
-  const matchingDesign = mockDesigns.find((design) => design.title === artworkName);
+  const matchingDesign = getMockDesigns().find((design) => design.title === artworkName);
   const nextTask: MockPrintTask = {
     id: nextMockPrintId++,
     userId: MOCK_ACCOUNT_PROFILE.id,
@@ -752,26 +754,105 @@ function isLocalMockModel(url: unknown) {
   return typeof url === "string" && /^\/(?:models\/)?[\w.-]+\.stl$/i.test(url);
 }
 
+export function isMockOwnedDesignId(id: string) {
+  return isMockModeEnabled() && MOCK_MY_DESIGNS.some((design) => design.id === id);
+}
+
+function getMockDesigns() {
+  return mockDesigns ??= restoreMockDesigns() ?? cloneDesigns(MOCK_MY_DESIGNS);
+}
+
+function restoreMockDesigns() {
+  if (!isMockModeEnabled() || typeof window === "undefined") return;
+
+  try {
+    const saved = window.sessionStorage.getItem(mockDesignStorageKey);
+    if (saved === null) return;
+    const entries: unknown = JSON.parse(saved);
+    if (!Array.isArray(entries)) return;
+
+    const flags = new Map<string, boolean>();
+    for (const entry of entries) {
+      if (
+        !entry || typeof entry !== "object" || !("id" in entry) || typeof entry.id !== "string" ||
+        !("isPublished" in entry) || typeof entry.isPublished !== "boolean" ||
+        flags.has(entry.id) || !isMockOwnedDesignId(entry.id)
+      ) return;
+      flags.set(entry.id, entry.isPublished);
+    }
+    return MOCK_MY_DESIGNS.flatMap((design) => {
+      const isPublished = flags.get(design.id);
+      return isPublished === undefined ? [] : [{ ...design, isPublished }];
+    });
+  } catch {
+    // An unreadable snapshot leaves the demo with its default fixture designs.
+  }
+}
+
+function saveMockDesigns(designs: MockMyDesign[]) {
+  mockDesigns = designs;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(mockDesignStorageKey, JSON.stringify(
+        designs.map(({ id, isPublished }) => ({ id, isPublished })),
+      ));
+    } catch {
+      // All views still share the edits in this document when storage is blocked.
+    }
+  }
+  mockDesignListeners.forEach((listener) => listener());
+}
+
+export function subscribeMockDesigns(listener: () => void) {
+  mockDesignListeners.add(listener);
+  return () => { mockDesignListeners.delete(listener); };
+}
+
 export async function fetchMockMyDesigns(): Promise<MockMyDesign[]> {
-  return cloneDesigns(mockDesigns);
+  return cloneDesigns(getMockDesigns());
 }
 
 export async function toggleMockDesignPublish(designId: string): Promise<MockMyDesign | null> {
-  const design = mockDesigns.find((item) => item.id === designId);
-  if (!design) {
-    return null;
-  }
+  if (!isMockModeEnabled()) return null;
+  const designs = getMockDesigns();
+  const design = designs.find((item) => item.id === designId);
+  if (!design) return null;
 
-  design.isPublished = !design.isPublished;
-  return { ...design };
+  const next = { ...design, isPublished: !design.isPublished };
+  saveMockDesigns(designs.map((item) => item.id === designId ? next : item));
+  return { ...next };
 }
 
 export async function deleteMockDesign(designId: string) {
-  mockDesigns = mockDesigns.filter((design) => design.id !== designId);
+  if (isMockModeEnabled()) saveMockDesigns(getMockDesigns().filter((design) => design.id !== designId));
+}
+
+function toMockDesignPost(design: MockMyDesign): MockFeedPost {
+  return {
+    id: design.id,
+    title: design.title,
+    author: MOCK_ACCOUNT_PROFILE.name,
+    stlUrl: design.stlUrl,
+    description: `${design.title} · ${design.dimensions}`,
+    estimatedPrintTime: design.estimatedPrintTime,
+    filamentColors: [],
+    filamentUsage: { length: design.filamentLength, weight: design.filamentWeight },
+    colorMode: design.colorMode,
+    likedByCurrentUser: false,
+    likeCount: 0,
+    publishedAt: design.createdAt,
+  };
+}
+
+export function getMockPublishedDesignArtwork(id: string) {
+  if (!isMockModeEnabled()) return;
+  const design = getMockDesigns().find((item) => item.id === id && item.isPublished);
+  return design && toMockDesignPost(design);
 }
 
 export async function fetchMockFeedPosts(): Promise<MockFeedPost[]> {
-  return MOCK_FEED_POSTS.map((post) => ({
+  const ownedPosts = isMockModeEnabled() ? getMockDesigns().filter(({ isPublished }) => isPublished).map(toMockDesignPost) : [];
+  return [...MOCK_FEED_POSTS, ...ownedPosts].map((post) => ({
     ...post,
     filamentColors: post.filamentColors.map((color) => ({ ...color })),
     filamentUsage: { ...post.filamentUsage },
@@ -818,13 +899,16 @@ export function resetMockData(printStatus?: MockPrintStatus) {
   try {
     if (isMockModeEnabled() && typeof window !== "undefined") {
       window.sessionStorage?.removeItem(mockPrintStorageKey);
+      window.sessionStorage?.removeItem(mockDesignStorageKey);
     }
   } catch {
     // The in-memory demo is already reset.
   }
+  mockFeedLikes.clear();
   for (const post of MOCK_FEED_POSTS) {
     mockFeedLikes.set(post.id, post.likedByCurrentUser);
   }
+  mockDesignListeners.forEach((listener) => listener());
 }
 
 function getNormalPrint() {

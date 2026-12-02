@@ -20,7 +20,6 @@ import {
   fetchMockMyDesigns,
   isMockModeEnabled,
   MOCK_ACCOUNT_PROFILE,
-  MOCK_MY_DESIGNS,
   toggleMockDesignPublish,
 } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
@@ -73,13 +72,16 @@ function MyProfilePage() {
   const deleteAccountButton = useRef<HTMLButtonElement>(null);
   const printDetailsButton = useRef<HTMLButtonElement>(null);
   const printSectionHeading = useRef<HTMLHeadingElement>(null);
+  const designSectionHeading = useRef<HTMLHeadingElement>(null);
+  const designDetailsButton = useRef<HTMLButtonElement>(null);
+  const getDesignFocusFallback = useCallback(() => [designSectionHeading.current], []);
   const getPrintFocusFallback = useCallback(() => [printSectionHeading.current], []);
   const [printTask, setPrintTask] = useState<PrintTask | null | undefined>(undefined);
   const [selectedPrintTask, setSelectedPrintTask] = useState<PrintTask | null>(null);
   const [isRetryModalOpen, setIsRetryModalOpen] = useState(false);
   const [isPrintLoading, setIsPrintLoading] = useState(true);
   const [printLoadError, setPrintLoadError] = useState<PrintLoadError | null>(null);
-  const [createdDesigns, setCreatedDesigns] = useState<MyDesign[]>(() => isMock ? MOCK_MY_DESIGNS : []);
+  const [createdDesigns, setCreatedDesigns] = useState<MyDesign[] | null>(null);
   const [selectedDesign, setSelectedDesign] = useState<MyDesign | null>(null);
   const [deletionConfirmation, setDeletionConfirmation] = useState<"mock" | {
     userId: string;
@@ -201,7 +203,7 @@ function MyProfilePage() {
   const getPrintModelUrl = (task: PrintTask) => {
     if (!isMock || task.modelUrl) return task.modelUrl;
 
-    const design = createdDesigns.find(({ title }) => title === task.artworkName);
+    const design = createdDesigns?.find(({ title }) => title === task.artworkName);
     return design?.stlUrl ??
       (task.artworkName === PRINT_ARTWORK_NAME ? "/models/pencil-holder.stl" : "/models/cube.stl");
   };
@@ -278,7 +280,14 @@ function MyProfilePage() {
           />
         )}
         {isMock ? (
-          <CreatedDesignSection designs={createdDesigns} onSelect={setSelectedDesign} />
+          <CreatedDesignSection
+            designs={createdDesigns}
+            headingRef={designSectionHeading}
+            onSelect={(design, button) => {
+              designDetailsButton.current = button;
+              setSelectedDesign(design);
+            }}
+          />
         ) : (
           <section className="mt-14 pb-12">
             <h2 className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
@@ -291,10 +300,12 @@ function MyProfilePage() {
       {isMock && (
         <DesignDetailModal
           design={selectedDesign}
+          returnFocusRef={designDetailsButton}
+          getFallbackFocusTargets={getDesignFocusFallback}
           onClose={closeDesignModal}
           onDelete={(designId) => {
             void deleteMockDesign(designId);
-            setCreatedDesigns((designs) => designs.filter((design) => design.id !== designId));
+            setCreatedDesigns((designs) => designs?.filter((design) => design.id !== designId) ?? null);
             setSelectedDesign(null);
           }}
           onPrint={async (artworkName) => {
@@ -308,7 +319,7 @@ function MyProfilePage() {
               }
 
               setCreatedDesigns((designs) =>
-                designs.map((design) => design.id === designId ? nextDesign : design),
+                designs?.map((design) => design.id === designId ? nextDesign : design) ?? null,
               );
               setSelectedDesign((design) => design?.id === designId ? nextDesign : design);
             });
@@ -546,20 +557,23 @@ function PrintLoadState({
 
 function CreatedDesignSection({
   designs,
+  headingRef,
   onSelect,
 }: {
-  designs: MyDesign[];
-  onSelect: (design: MyDesign) => void;
+  designs: MyDesign[] | null;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  onSelect: (design: MyDesign, button: HTMLButtonElement) => void;
 }) {
   return (
     <section className="mt-14 pb-12">
-      <h2 className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
+      {designs === null && <p role="status" className="mt-6 text-sm text-gray-500">디자인을 불러오는 중이에요.</p>}
       <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {designs.map((design) => (
+        {designs?.map((design) => (
           <button
             key={design.id}
             type="button"
-            onClick={() => onSelect(design)}
+            onClick={(event) => onSelect(design, event.currentTarget)}
             aria-label={`${design.title} 상세 보기`}
             className="overflow-hidden rounded-2xl border border-gray-300 bg-white text-left transition-shadow hover:shadow-md"
           >
