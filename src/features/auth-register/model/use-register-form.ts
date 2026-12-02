@@ -61,7 +61,8 @@ export function useRegisterForm() {
     if (resetFeedback()) updatePassword(value);
   };
 
-  const emailValid = isValidEmail(email);
+  const normalizedEmail = email.trim();
+  const emailValid = isValidEmail(normalizedEmail);
   const idValid = isValidId(id);
   const passwordValid = isValidPassword(password);
   const isFormValid =
@@ -80,7 +81,7 @@ export function useRegisterForm() {
     setRequestError("");
     setRequestMessage("");
     try {
-      await sendVerificationCode({ email });
+      await sendVerificationCode({ email: normalizedEmail });
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
         setRequestMessage("인증코드 발송 요청이 접수되었습니다. 이메일을 확인해 주세요.");
       }
@@ -128,7 +129,7 @@ export function useRegisterForm() {
     setRequestError("");
     setRequestMessage("");
     try {
-      await signup({ email, id, password, code: authCode });
+      await signup({ email: normalizedEmail, id, password, code: authCode });
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
         signupCompleteRef.current = true;
         setIsSignupComplete(true);
