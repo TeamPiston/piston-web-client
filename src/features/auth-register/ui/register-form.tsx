@@ -3,6 +3,7 @@
 import { Eye, EyeOff } from "lucide-react";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 import { useRegisterForm } from "../model/use-register-form";
+import { MAX_SIGNUP_PASSWORD_LENGTH, MIN_SIGNUP_PASSWORD_LENGTH } from "../model/validation";
 
 export function RegisterForm() {
   const {
@@ -43,7 +44,7 @@ export function RegisterForm() {
     <form onSubmit={handleSubmit} className="box-border w-full max-w-[500px] space-y-5 text-sm">
       <DemoNotice isVisible={isMockMode}>
         <p>회원가입 입력을 체험할 수 있어요. 실제 계정이 생성되거나 인증 메일이 발송되지 않습니다.</p>
-        <p className="mt-1">실제 학교 이메일, 개인정보, 사용 중인 비밀번호 대신 아래 가상 예시를 사용해 주세요.</p>
+        <p className="mt-1">실제 이메일, 개인정보, 사용 중인 비밀번호 대신 아래 가상 예시를 사용해 주세요.</p>
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
           <dt className="font-semibold">이메일</dt>
           <dd className="wrap-anywhere">piston.demo.fixture+preview@gsm.hs.kr</dd>
@@ -59,15 +60,20 @@ export function RegisterForm() {
       <fieldset disabled={pendingAction !== null || isSignupComplete} className="space-y-5" aria-busy={pendingAction !== null}>
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">이메일</label>
+            <label htmlFor="register-email" className="font-medium text-[#171717]">이메일</label>
             {emailTouched && !emailValid && email.length > 0 && (
               <span className="text-[11px] text-red-500 font-medium">올바른 이메일 형식이 아닙니다.</span>
             )}
           </div>
+          <p id="register-email-description" className="text-xs text-gray-600">
+            @gsm.hs.kr 또는 @gmail.com 이메일을 사용할 수 있습니다.
+          </p>
           <div className="flex min-w-0 gap-2">
             <input
+              id="register-email"
               type="email"
-              placeholder={isMockMode ? "데모 이메일을 입력해 주세요." : "학교 이메일을 입력해 주세요."}
+              aria-describedby="register-email-description"
+              placeholder={isMockMode ? "데모 이메일을 입력해 주세요." : "이메일을 입력해 주세요."}
               value={email}
               onBlur={() => setEmailTouched(true)}
               onChange={(e) => {
@@ -168,15 +174,16 @@ export function RegisterForm() {
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">비밀번호 - 4자 이상</label>
+            <label className="font-medium text-[#171717]">비밀번호 - {MIN_SIGNUP_PASSWORD_LENGTH}자 이상</label>
             {passwordTouched && !passwordValid && password.length > 0 && (
-              <span className="text-[11px] text-red-500 font-medium">올바른 비밀번호 형식이 아닙니다.</span>
+              <span className="text-[11px] text-red-500 font-medium">비밀번호는 {MIN_SIGNUP_PASSWORD_LENGTH}~{MAX_SIGNUP_PASSWORD_LENGTH}자이며 특수문자를 1개 이상 포함해야 합니다.</span>
             )}
           </div>
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
-              maxLength={20}
+              minLength={MIN_SIGNUP_PASSWORD_LENGTH}
+              maxLength={MAX_SIGNUP_PASSWORD_LENGTH}
               placeholder="비밀번호를 입력해 주세요."
               value={password}
               onBlur={() => setPasswordTouched(true)}
@@ -199,12 +206,12 @@ export function RegisterForm() {
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
               <span className="text-xs text-gray-400 font-medium select-none">
-                {password.length} / 20
+                {password.length} / {MAX_SIGNUP_PASSWORD_LENGTH}
               </span>
             </div>
           </div>
           <p className="text-[11px] text-blue-600 font-medium mt-0.5 ml-auto select-none">
-            ★ 비밀번호 변경은 불가하며, 특수 문자 1개를 포함해야 합니다.
+            ★ 특수문자를 1개 이상 포함해 주세요.
           </p>
         </div>
 
