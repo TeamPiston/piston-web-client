@@ -109,6 +109,7 @@ export function createGenerationHarness({
       usePrinterQuery: () => ({ connectedPrinter: null, isPrinterConnected: connected }),
     },
     "@/entities/print": {
+      PRINT_ARTWORK_NAME: "육각형 연필꽂이",
       getCurrentPrintTask: (...args) => new Promise((resolve, reject) => queries.push({ args, resolve, reject })),
       createPrintTask: (...args) => new Promise((resolve, reject) => submissions.push({ args, resolve, reject })),
     },
@@ -246,6 +247,33 @@ export function createGenerationHarness({
 
 // Shared by generation regression and test:print; replaces the old function-location check.
 export async function verifyGenerationPrintIntegration() {
+  const versionHarness = createGenerationHarness();
+  try {
+    versionHarness.submit("연필꽂이");
+    versionHarness.advance(1800);
+    for (const [id, colorMode, nextId] of [
+      ["v1", "color", "v3"], ["v3", "monochrome", "v1"],
+    ]) {
+      versionHarness.props("VersionHistory").onSelectVersion(id);
+      const { stlUrl, scale, color } = versionHarness.props("PreviewPanel").modelParams;
+      versionHarness.props("PreviewPanel").onPrint();
+      versionHarness.queries.at(-1).resolve(null);
+      await flushResponses();
+      versionHarness.props("PrintSettingsModal").onConfirm({ colorMode });
+      const submission = versionHarness.submissions.at(-1);
+      versionHarness.props("VersionHistory").onSelectVersion(nextId);
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(submission.args[1] ?? null)),
+        { id, stlUrl, scale: Array.from(scale), color, colorMode },
+        "Create must submit the confirmed version even when the selected version later changes",
+      );
+      submission.resolve();
+      await flushResponses();
+    }
+  } finally {
+    versionHarness.unmount();
+  }
+
   for (const connected of [true, false]) {
     const harness = createGenerationHarness({ connected });
     const modal = connected ? "PrintSettingsModal" : "PrinterDisconnectedModal";

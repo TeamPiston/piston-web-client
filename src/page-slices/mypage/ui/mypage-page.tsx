@@ -395,7 +395,14 @@ function PrintStatusSection({
       <article className="mt-6 flex w-full flex-col gap-6 rounded-2xl border border-gray-300 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
         <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl bg-[#f6f6f6] sm:w-40" aria-hidden="true">
           {modelUrl && (
-            <ArtworkModelPreview stlUrl={modelUrl} variant="detail-compact" showFullscreenControl={false} static />
+            <ArtworkModelPreview
+              stlUrl={modelUrl}
+              color={printTask.modelVersion?.color}
+              scale={printTask.modelVersion?.scale}
+              variant="detail-compact"
+              showFullscreenControl={false}
+              static
+            />
           )}
         </div>
         {isFailed ? (
@@ -458,6 +465,9 @@ function PrintStatusCardContent({
         {badgeText}
       </span>
       <span className="mt-4 block text-xl font-bold text-gray-950">{printTask.artworkName}</span>
+      {printTask.modelVersion && (
+        <span className="mt-1 block text-xs text-gray-500">모델 버전 {printTask.modelVersion.id}</span>
+      )}
       <span className="mt-4 flex items-center justify-between gap-4">
         <span className="text-lg font-bold text-gray-950">{progress}%</span>
         {isFailed ? (

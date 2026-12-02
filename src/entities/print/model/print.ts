@@ -7,6 +7,7 @@ import {
   isMockModeEnabled,
   retryMockPrint,
   withMockFallback,
+  type MockPrintModelVersion,
   type MockPrintPersistenceWarning,
 } from "@/shared/mock/mock-data";
 
@@ -22,11 +23,14 @@ export type PrintStatus =
   | "CANCELED"
   | "EMPTY";
 
+export type PrintModelVersion = MockPrintModelVersion;
+
 export interface PrintTask {
   id: number;
   userId: string;
   artworkName: string;
   modelUrl?: string;
+  modelVersion?: PrintModelVersion;
   printerId?: string;
   printerName?: string;
   persistenceWarning?: MockPrintPersistenceWarning;
@@ -118,9 +122,9 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   };
 }
 
-export async function createPrintTask(artworkName = PRINT_ARTWORK_NAME) {
+export async function createPrintTask(artworkName = PRINT_ARTWORK_NAME, modelVersion?: PrintModelVersion) {
   requireMockPrintActions();
-  return createMockPrintTask(artworkName);
+  return createMockPrintTask(artworkName, undefined, modelVersion);
 }
 
 export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: AuthSnapshot) {

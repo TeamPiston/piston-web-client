@@ -101,7 +101,17 @@ export default function CreateWorkspace() {
     handlePrintInProgressModalClose,
     closePrintSetup,
     resetPrintFlow,
-  } = useCreatePrintFlow({ isGenerated, isPrintBlocked, isPrinterConnected });
+  } = useCreatePrintFlow({
+    isGenerated,
+    isPrintBlocked,
+    isPrinterConnected,
+    selectedModel: {
+      id: selectedVersionId,
+      stlUrl: currentModelParams.stlUrl,
+      scale: currentModelParams.scale,
+      color: currentModelParams.color,
+    },
+  });
   const [cameraDistance, setCameraDistance] = useState(42);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
   const printButtonRef = useRef<HTMLButtonElement>(null);
