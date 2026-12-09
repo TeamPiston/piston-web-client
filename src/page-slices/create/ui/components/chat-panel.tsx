@@ -15,6 +15,9 @@ import {
 
 interface ChatPanelProps {
   historyControls?: React.ReactNode;
+  historyMenuExpanded?: boolean;
+  historyMessageCount?: number;
+  messageListRef?: React.RefObject<HTMLDivElement | null>;
   composerControls?: React.ReactNode;
   composerControlsDisabled?: boolean;
   feedback?: React.ReactNode;
@@ -44,6 +47,9 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   historyControls,
+  historyMenuExpanded,
+  historyMessageCount,
+  messageListRef,
   composerControls,
   composerControlsDisabled,
   feedback,
@@ -79,12 +85,20 @@ export function ChatPanel({
         type="button"
         onClick={onToggleHistory}
         aria-label="대화 메뉴 열기"
+        aria-expanded={historyMenuExpanded}
+        aria-controls={historyMenuExpanded === undefined ? undefined : "create-chat-history-menu"}
         title="대화 메뉴"
         className="absolute left-6 top-6 flex h-12 w-12 items-center justify-center rounded-lg border border-gray-300 text-gray-950 transition-colors hover:bg-gray-50"
       >
         <Menu className="h-6 w-6" aria-hidden="true" />
       </button>
 
+      {historyMenuExpanded !== undefined && (
+        <p id="create-chat-history-menu" hidden={!historyMenuExpanded}
+          className="mx-auto mb-3 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
+          불러온 채팅 기록 {historyMessageCount}개
+        </p>
+      )}
       {historyControls}
       <DemoNotice isVisible={isMockModeEnabled()} className="mx-auto mb-3 w-full max-w-[480px] shrink-0">
         <p>3D 모델 생성과 출력은 데모 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.</p>
@@ -99,10 +113,15 @@ export function ChatPanel({
         ].join(" ")}
       >
         {isGenerated || isLoading || messages.length > 0 ? (
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-1 pt-4">
+          <div
+            ref={messageListRef}
+            className={`min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-1 pt-4${messageListRef ? " [overflow-anchor:none]" : ""}`}
+          >
             {messages.map((message) => (
               <div
                 key={message.id}
+                data-chat-id={messageListRef ? message.id : undefined}
+                tabIndex={messageListRef ? -1 : undefined}
                 className={message.role === "user" ? "flex justify-end" : "flex justify-start"}
               >
                 {message.isCopyrightIssue && message.copyrightWarning ? (

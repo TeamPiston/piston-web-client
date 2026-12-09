@@ -58,7 +58,7 @@ function memoryStorage() {
 
 function harness({ mock = false, authenticated = false, storage = memoryStorage(),
   auth = { account: scope, reauthenticatedAccount: null }, localStorage = memoryStorage(),
-  fetchResponse, getHistory } = {}) {
+  fetchResponse, getHistory, prepareLayout } = {}) {
   const getVerifiedAccountScope = (purpose) =>
     purpose === "reauthentication" ? auth.reauthenticatedAccount : auth.account;
   const loaded = new Map();
@@ -72,11 +72,17 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   let cursor = 0;
   let mounted = true;
   let scopedKey;
+  let historyCommit;
+  let nextHistoryCommit;
   const jsxs = (type, props, key) => ({ type, props, key });
   function renderPanels(tree) {
     if (Array.isArray(tree)) return tree.map(renderPanels);
     if (!tree?.props) return tree;
     const { type, props } = tree;
+    if (type?.name === "ChatHistoryCommit") {
+      nextHistoryCommit = { type, props };
+      return renderPanels(props.children);
+    }
     if (typeof type === "function" && ["ChatPanel", "PreviewPanel", "VersionHistory"].includes(type.name)) {
       return renderPanels(type(props));
     }
@@ -99,6 +105,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       }
     }
     slots.length = 0;
+    historyCommit = undefined;
     effects.clear();
     mounted = false;
   }
@@ -111,8 +118,18 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       mounted = true;
     }
     cursor = 0;
-    const tree = entry.type(entry.props);
+    nextHistoryCommit = undefined;
+    const tree = renderPanels(entry.type(entry.props));
     if (commit) {
+      const previousProps = historyCommit?.props;
+      let snapshot = null;
+      if (nextHistoryCommit) {
+        historyCommit ??= new nextHistoryCommit.type();
+        historyCommit.props = nextHistoryCommit.props;
+        if (previousProps) snapshot = historyCommit.getSnapshotBeforeUpdate(previousProps);
+      }
+      prepareLayout?.(tree);
+      if (previousProps && nextHistoryCommit) historyCommit.componentDidUpdate(previousProps, {}, snapshot);
       for (const phase of phases) {
         for (const { index, phase: kind, setup, dependencies } of pendingEffects) {
           if (phase !== kind) continue;
@@ -122,7 +139,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       }
     }
     pendingEffects.length = 0;
-    return renderPanels(tree);
+    return tree;
   }
   const react = {
     Component: class {},
@@ -342,11 +359,11 @@ test("verified API route selects the keyed workspace and restoring auth does not
   assert.equal(h.calls.length, 0);
 });
 
-function apiHarness(respond) {
+function apiHarness(respond, prepareLayout) {
   const localStorage = memoryStorage();
   localStorage.setItem(sessionKey, sessionRecord("session-a"));
   const requests = [];
-  const h = harness({ localStorage, fetchResponse(address, options) {
+  const h = harness({ localStorage, prepareLayout, fetchResponse(address, options) {
     const url = new URL(address);
     assert.equal(url.origin, "https://blocked.invalid");
     assert.match(url.pathname, /^\/(?:chats\/messages|meshy\/(?:text-to-3d|image-to-3d|tasks\/[a-z-]+))$/);
@@ -357,6 +374,399 @@ function apiHarness(respond) {
   const render = () => h.renderBoundWorkspace(bound);
   return { h, bound, localStorage, requests, render };
 }
+
+const historyRow = (id) => ({
+  chatId: String(id), role: id % 2 === 0 ? "ASSISTANT" : "USER", message: "History " + id,
+  imageUrl: null, jobId: null, createdAt: new Date(Date.UTC(2026, 0, 1, 10, id)).toISOString(),
+});
+const historyRows = (first, count) => Array.from({ length: count }, (_, index) => historyRow(first + index));
+const moreHistoryLabel = "이전 채팅 기록 더 보기";
+
+function fixtureChatLayout({ inner = true, innerHeight = 320, headerHeight = 0, errorHeight = () => 0 } = {}) {
+  const scrollCalls = [];
+  function scrollBy({ top, behavior }) {
+    scrollCalls.push({ target: this, top, behavior });
+    this.scrollTop = Math.max(0, Math.min(this.scrollTop + top, this.scrollHeight - this.clientHeight));
+  }
+  const documentElement = { clientHeight: Math.max(420, innerHeight + 180), scrollHeight: 10000, scrollTop: 0, scrollBy };
+  const body = {};
+  const document = {
+    scrollingElement: documentElement, documentElement, body, activeElement: body,
+    defaultView: { getComputedStyle: (element) => ({ overflowY: element.overflowY ?? "visible" }) },
+  };
+  const header = { getBoundingClientRect: () => ({ top: 0, bottom: headerHeight }) };
+  const main = { parentElement: { querySelector: () => header } };
+  let rows = [];
+  let noticeHeight = 0;
+  let actionRef, endRef;
+  const focusable = (measure) => ({
+    ownerDocument: document,
+    getBoundingClientRect: measure,
+    closest: () => main,
+    focus(options) {
+      assert.equal(options.preventScroll, true);
+      document.activeElement = this;
+    },
+  });
+  const action = { ownerDocument: document };
+  const end = focusable(() => ({ top: 70 - documentElement.scrollTop, bottom: 90 - documentElement.scrollTop }));
+  const list = {
+    ownerDocument: document, overflowY: "auto",
+    scrollTop: 0, clientTop: 0, scrollBy,
+    closest: () => main,
+    getBoundingClientRect: () => ({ top: 100 + noticeHeight - documentElement.scrollTop }),
+    querySelectorAll: () => rows,
+  };
+  return {
+    prepareLayout(tree) {
+      const notice = find(tree, ({ props }) => props.id === "create-chat-history-error");
+      noticeHeight = notice ? errorHeight(notice.props.children) : 0;
+      const listProps = find(tree, ({ props }) => props.ref && props.className?.includes("[overflow-anchor:none]"))?.props;
+      const newActionRef = find(tree, ({ type, props }) => type === "button" && props.ref &&
+        (props.children === moreHistoryLabel || props.children === "다시 시도"))?.props.ref;
+      const newEndRef = find(tree, ({ type, props }) => type === "p" && props.ref && props.tabIndex === -1)?.props.ref;
+      if (actionRef && actionRef !== newActionRef) {
+        actionRef.current = null;
+        if (document.activeElement === action) document.activeElement = body;
+      }
+      if (endRef && endRef !== newEndRef) endRef.current = null;
+      actionRef = newActionRef;
+      endRef = newEndRef;
+      if (actionRef) actionRef.current = action;
+      if (endRef) endRef.current = end;
+      if (listProps) listProps.ref.current = list;
+      const children = listProps?.children.flat().filter((child) => child?.props?.["data-chat-id"]) ?? [];
+      list.scrollHeight = children.length * 65;
+      list.clientHeight = inner ? innerHeight - noticeHeight : list.scrollHeight;
+      rows = Array.from(children, ({ props }, index) => ({
+        dataset: { chatId: props["data-chat-id"] },
+        ...focusable(() => {
+          const top = list.getBoundingClientRect().top + index * 65 - list.scrollTop;
+          return { top, bottom: top + 65 };
+        }),
+      }));
+    },
+    scroller: inner ? list : documentElement,
+    scrollCalls, document, action, end,
+    ids: () => Array.from(rows, ({ dataset }) => dataset.chatId),
+    position: (id) => rows.find(({ dataset }) => dataset.chatId === id)?.getBoundingClientRect().top,
+  };
+}
+
+test("older history is reachable with the menu closed and preserves the current visible chat after a 30-to-40 prepend", async () => {
+  const layout = fixtureChatLayout();
+  let finishOlder;
+  const { requests, render } = apiHarness((url, { method }) => {
+    assert.equal(method, "GET");
+    assert.equal(url.searchParams.get("size"), "30");
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    assert.equal(url.searchParams.get("cursor"), "11");
+    return new Promise((resolve) => { finishOlder = resolve; });
+  }, layout.prepareLayout);
+
+  render();
+  await tick();
+  const initial = render();
+  assert.equal(layout.scroller.scrollTop, 0);
+  assert.equal(layout.ids().length, 30);
+  const menu = find(initial, ({ props }) => props["aria-label"] === "대화 메뉴 열기").props;
+  assert.equal(menu["aria-expanded"], false);
+  const more = button(initial, moreHistoryLabel);
+  assert(more);
+  menu.onClick();
+  assert.equal(find(render(), ({ props }) => props.id === menu["aria-controls"]).props.hidden, false);
+  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  more.onClick();
+  more.onClick();
+  assert.equal(requests.length, 2, "Double activation before a render still sends one older-page read");
+  assert.equal(button(render(), moreHistoryLabel)["aria-disabled"], true);
+
+  layout.scroller.scrollTop = 34;
+  finishOlder(Response.json({ hasNext: false, nextCursor: null, chats: [...historyRows(1, 10), historyRow(11)].reverse() }));
+  await tick();
+  // These final gestures happen after the response, while the committed DOM still contains 30 rows.
+  layout.scroller.scrollTop = 67;
+  layout.scroller.scrollTop = 82;
+  const previousPosition = layout.position("12");
+  const final = render();
+  assert.deepEqual(layout.ids(), historyRows(1, 40).map(({ chatId }) => chatId));
+  assert.equal(layout.position("12"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 732);
+  render();
+  assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [650]);
+  assert.equal(button(final, moreHistoryLabel), undefined);
+  assert(find(final, ({ props }) => props.children === "이전 채팅 기록이 더 이상 없어요."));
+  more.onClick();
+  assert.equal(requests.length, 2);
+});
+
+test("the same page restores into a newly overflowing list and clamps at the end of the range", async () => {
+  for (const innerHeight of [1950, 2050]) {
+    const layout = fixtureChatLayout({ innerHeight, headerHeight: 150 });
+    const { render } = apiHarness((url) => Response.json(url.searchParams.has("cursor")
+      ? { hasNext: false, nextCursor: null, chats: historyRows(1, 10) }
+      : { hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const initial = render();
+    const before = layout.position("11");
+    assert(layout.scroller.scrollHeight <= layout.scroller.clientHeight);
+    button(initial, moreHistoryLabel).onClick();
+    await tick();
+    render();
+    assert.equal(layout.scroller.scrollTop, 2600 - innerHeight);
+    assert.equal(layout.position("11"), before + innerHeight - 1950);
+    assert.deepEqual(layout.scrollCalls.map(({ target, top }) => [target === layout.scroller, top]), [[true, 650]]);
+    assert.equal(layout.document.scrollingElement.scrollTop, 0);
+  }
+});
+
+test("pagination keeps one focused action through failure and retry, then focuses the terminal notice", async () => {
+  const layout = fixtureChatLayout();
+  let olderReads = 0;
+  const { render } = apiHarness((url) => {
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    if (++olderReads === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+  }, layout.prepareLayout);
+  render();
+  await tick();
+  const more = button(render(), moreHistoryLabel);
+  layout.document.activeElement = more.ref.current;
+  more.onClick();
+  assert.equal(button(render(), moreHistoryLabel).ref.current, layout.action);
+  await tick();
+  const failed = render();
+  const retry = button(failed, "다시 시도");
+  assert.equal(retry.ref, more.ref);
+  assert.equal(layout.document.activeElement, retry.ref.current);
+  assert.equal(retry["aria-describedby"], "create-chat-history-error");
+  retry.onClick();
+  const retrying = button(render(), "다시 시도");
+  assert.equal(retrying.ref.current, layout.action);
+  assert.equal(retrying["aria-disabled"], true);
+  assert.equal(layout.document.activeElement, layout.action);
+  await tick();
+  render();
+  assert.equal(more.ref.current, null);
+  assert.equal(layout.document.activeElement, layout.end);
+});
+
+test("an initial load retry keeps focus until the empty history status is shown", async () => {
+  const layout = fixtureChatLayout();
+  let reads = 0;
+  const { render } = apiHarness(() => ++reads === 1 ? new Response(null, { status: 503 })
+    : Response.json({ hasNext: false, nextCursor: null, chats: [] }), layout.prepareLayout);
+  render();
+  await tick();
+  const retry = button(render(), "다시 시도");
+  layout.document.activeElement = retry.ref.current;
+  retry.onClick();
+  assert.equal(button(render(), "다시 시도").ref.current, layout.document.activeElement);
+  await tick();
+  render();
+  assert.equal(layout.document.activeElement, layout.end);
+  assert.deepEqual(layout.scrollCalls, []);
+});
+
+test("a terminal page respects a new focus target and keeps mobile focus on a visible row", async () => {
+  for (const movesFocus of [false, true]) {
+    const layout = fixtureChatLayout({ inner: false, headerHeight: 65 });
+    let finishOlder;
+    const { render } = apiHarness((url) => url.searchParams.has("cursor")
+      ? new Promise((resolve) => { finishOlder = resolve; })
+      : Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const more = button(render(), moreHistoryLabel);
+    layout.document.activeElement = more.ref.current;
+    more.onClick();
+    const otherControl = {};
+    if (movesFocus) layout.document.activeElement = otherControl;
+    finishOlder(Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) }));
+    await tick();
+    render();
+    assert.equal(layout.position("11"), 100);
+    assert.equal(layout.scroller.scrollTop, 650);
+    if (movesFocus) assert.equal(layout.document.activeElement, otherControl);
+    else assert.equal(layout.document.activeElement.dataset.chatId, "11");
+  }
+});
+
+test("pending pagination cannot scroll or focus a remounted or different-account workspace", async () => {
+  for (const changeAccount of [false, true]) {
+    const layout = fixtureChatLayout();
+    let finishOlder, olderSignal;
+    const h = harness({ prepareLayout: layout.prepareLayout, getHistory: ({ cursor, signal }) => {
+      if (cursor) {
+        olderSignal = signal;
+        return new Promise((resolve) => { finishOlder = resolve; });
+      }
+      return Promise.resolve({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    } });
+    h.renderWorkspace();
+    await tick();
+    const more = button(h.renderWorkspace(), moreHistoryLabel);
+    layout.document.activeElement = more.ref.current;
+    more.onClick();
+    const newScope = changeAccount ? "other-account" : scope;
+    if (!changeAccount) h.unmount();
+    h.renderWorkspace(h.transport, newScope);
+    assert(olderSignal.aborted);
+    finishOlder({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+    await tick();
+    const newTree = h.renderWorkspace(h.transport, newScope);
+    assert(button(newTree, moreHistoryLabel));
+    assert.equal(layout.ids().length, 30);
+    assert.deepEqual(layout.scrollCalls, []);
+    assert.equal(layout.document.activeElement, layout.document.body);
+  }
+});
+
+test("older-page errors and repeated retries keep the reading position with wrapped notices", async () => {
+  for (const inner of [false, true]) {
+    let noticeHeight = 20;
+    const layout = fixtureChatLayout({ inner, errorHeight: () => noticeHeight, headerHeight: 65 });
+    const pages = [new Response(null, { status: 503 }), new Response(null, { status: 503 }),
+      Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) })];
+    const { render, requests } = apiHarness((url) => url.searchParams.has("cursor")
+      ? pages.shift()
+      : Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const more = button(render(), moreHistoryLabel);
+    layout.scroller.scrollTop = 115;
+    layout.document.activeElement = more.ref.current;
+    const before = layout.position("14");
+    more.onClick();
+    await tick();
+    const failed = render();
+    assert.equal(layout.position("14"), before, "The first error notice must not displace the reader");
+    assert.equal(button(failed, "다시 시도").ref.current, layout.document.activeElement);
+
+    noticeHeight = 60;
+    button(failed, "다시 시도").onClick();
+    assert.equal(button(render(), "다시 시도")["aria-disabled"], true);
+    assert.equal(layout.position("14"), before, "Hiding the error during retry must not shift the row");
+    await tick();
+    const failedAgain = render();
+    assert.equal(layout.position("14"), before, "A wrapped notice must not shift the row");
+    assert.equal(button(failedAgain, "다시 시도").ref.current, layout.document.activeElement);
+
+    button(failedAgain, "다시 시도").onClick();
+    render();
+    assert.equal(layout.position("14"), before);
+    await tick();
+    const final = render();
+    assert.equal(layout.position("14"), before);
+    assert.equal(layout.ids().length, 40);
+    assert.equal(button(final, moreHistoryLabel), undefined);
+    assert.notEqual(layout.document.activeElement, layout.document.body);
+    render();
+    assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [20, -20, 60, -60, 650]);
+    assert.deepEqual(requests.map(({ url }) => url.searchParams.get("cursor")), [null, "11", "11", "11"]);
+  }
+});
+
+test("a fast retry combines removal of the error and prepending rows in one scroll correction", async () => {
+  const layout = fixtureChatLayout({ inner: false, errorHeight: () => 60, headerHeight: 65 });
+  let olderReads = 0;
+  const { render } = apiHarness((url) => {
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    if (++olderReads === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+  }, layout.prepareLayout);
+  render();
+  await tick();
+  const more = button(render(), moreHistoryLabel);
+  layout.scroller.scrollTop = 115;
+  const before = layout.position("14");
+  more.onClick();
+  await tick();
+  button(render(), "다시 시도").onClick();
+  await tick();
+  render();
+  assert.equal(layout.position("14"), before);
+  assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [60, 590]);
+});
+
+test("invalid continuation retries the same cursor and empty or duplicate pages advance without adding rows", async () => {
+  const layout = fixtureChatLayout();
+  const pages = [
+    { chats: historyRows(11, 30), hasNext: true, nextCursor: "11" },
+    { chats: [], hasNext: true, nextCursor: "11" },
+    { chats: [], hasNext: true, nextCursor: "9" },
+    { chats: [historyRow(11)], hasNext: true, nextCursor: "8" },
+    { chats: historyRows(1, 10), hasNext: false, nextCursor: null },
+  ];
+  const { render, requests } = apiHarness(() => Response.json(pages.shift()), layout.prepareLayout);
+  render();
+  await tick();
+  for (const label of [moreHistoryLabel, "다시 시도", moreHistoryLabel]) {
+    button(render(), label).onClick();
+    await tick();
+    render();
+    assert.equal(layout.ids().length, 30);
+  }
+  button(render(), moreHistoryLabel).onClick();
+  await tick();
+  render();
+  assert.deepEqual(layout.ids(), historyRows(1, 40).map(({ chatId }) => chatId));
+  assert.deepEqual(requests.map(({ url }) => url.searchParams.get("cursor")), [null, "11", "11", "9", "8"]);
+});
+
+test("a nonempty first page without a continuation shows the end of history immediately", async () => {
+  const { render, requests } = apiHarness(() =>
+    Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 2) }));
+  render();
+  await tick();
+  const final = render();
+  assert.equal(button(final, moreHistoryLabel), undefined);
+  assert(find(final, ({ props }) => props.children === "이전 채팅 기록이 더 이상 없어요."));
+  assert.equal(requests.length, 1);
+});
+
+test("a failed older-page read leaves the mobile document position alone and retries the same cursor", async () => {
+  const layout = fixtureChatLayout({ inner: false });
+  let olderCalls = 0;
+  const { requests, render } = apiHarness((url, { method }) => {
+    assert.equal(method, "GET");
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    assert.equal(url.searchParams.get("cursor"), "11");
+    if (++olderCalls === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(2, 9) });
+  }, layout.prepareLayout);
+
+  render();
+  await tick();
+  const initial = render();
+  layout.scroller.scrollTop = 61;
+  const previousPosition = layout.position("11");
+  const more = button(initial, moreHistoryLabel);
+  more.onClick();
+  await tick();
+  const failed = render();
+  assert.equal(layout.position("11"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 61);
+  assert.equal(layout.ids().length, 30);
+  assert(find(failed, ({ props }) => props.role === "alert" && JSON.stringify(props.children).includes("채팅 기록을 불러오지 못했어요")));
+  button(failed, "다시 시도").onClick();
+  await tick();
+  const final = render();
+  assert.deepEqual(layout.ids(), historyRows(2, 39).map(({ chatId }) => chatId));
+  assert.match(find(final, ({ props }) => props["data-chat-id"] === "2").props.className, /justify-start/);
+  assert.equal(layout.position("11"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 646);
+  assert.equal(requests.length, 3);
+});
 
 test("authenticated chat history requests older cursor pages and user submission sends one billable multipart POST", async () => {
   const row = (chatId, message) => ({
@@ -389,8 +799,7 @@ test("authenticated chat history requests older cursor pages and user submission
   form.onSubmit(formEvent());
   await tick();
   assert(find(render(), ({ props }) => props.children === "Synthetic answer"));
-  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
-  button(render(), "이전 채팅 기록 더 보기").onClick();
+  button(render(), moreHistoryLabel).onClick();
   await tick();
   const visible = JSON.stringify(render());
   assert(visible.indexOf("Older message") < visible.indexOf("Latest message"));
@@ -1519,13 +1928,14 @@ test("a regular Meshy 404 leaves a GET recovery action and permits a separate pa
 });
 
 test("chat history refresh keeps distinct equal text and ignores a late initial GET", async () => {
+  const layout = fixtureChatLayout();
   let sendHistory, sendReply, sendRefreshed;
   let reads = 0;
   const { render, requests } = apiHarness((_, options) => new Promise((resolve) => {
     if (options.method === "POST") sendReply = resolve;
     else if (++reads === 1) sendHistory = resolve;
     else sendRefreshed = resolve;
-  }));
+  }), layout.prepareLayout);
   const text = "Repeated fixture text";
   const row = (chatId, role, message) => ({
     chatId, role, message, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z",
@@ -1546,6 +1956,7 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   sendHistory(Response.json({ hasNext: false, nextCursor: null, chats: [row("99", "USER", "Stale row")] }));
   await tick();
   const encoded = JSON.stringify(render());
+  assert.equal(layout.scroller.scrollTop, 0);
   assert.equal(encoded.split(text).length - 1, 2);
   assert.equal(encoded.split("Fixture reply").length - 1, 1);
   assert.equal(encoded.includes("Stale row"), false);
@@ -1553,6 +1964,7 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
 });
 
 test("a failed chat refresh keeps the preexisting rows and renders the user only once", async () => {
+  const layout = fixtureChatLayout({ inner: false, errorHeight: () => 60 });
   let acceptChat;
   let reads = 0;
   const text = "Fixture user row";
@@ -1563,7 +1975,7 @@ test("a failed chat refresh keeps the preexisting rows and renders the user only
       { chatId: "1", role: "ASSISTANT", message: "Earlier fixture", imageUrl: null, jobId: null, createdAt: "2026-01-01T09:00:00Z" },
       { chatId: "2", role: "USER", message: text, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z" },
     ] });
-  });
+  }, layout.prepareLayout);
   render();
   element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: text } });
@@ -1577,6 +1989,7 @@ test("a failed chat refresh keeps the preexisting rows and renders the user only
   assert(find(ui, ({ props }) => props.children === "Current fixture answer"));
   assert.equal(JSON.stringify(ui).split(text).length - 1, 1);
   assert(button(ui, "다시 시도"));
+  assert.deepEqual(layout.scrollCalls, [], "A latest-page error must not use the older-page correction");
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
 });
 

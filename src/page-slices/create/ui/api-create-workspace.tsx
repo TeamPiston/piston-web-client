@@ -2,7 +2,7 @@
 
 import {
   Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
-  type FormEvent, type KeyboardEvent, type ReactNode,
+  type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { Header } from "@/widgets/header";
 import { clearStlModel } from "@/features/stl-viewer";
@@ -109,13 +109,123 @@ class PreviewErrorBoundary extends Component<{ children: ReactNode; fallback: Re
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
+function getChatScrollViewport(element: HTMLElement) {
+  const document = element.ownerDocument;
+  const root = document.scrollingElement;
+  const view = document.defaultView;
+  if (!root || !view) return null;
+
+  let scroller = root;
+  let top = 0;
+  let bottom = document.documentElement.clientHeight;
+  for (let ancestor: HTMLElement | null = element; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+    const { overflowY } = view.getComputedStyle(ancestor);
+    if (overflowY === "visible") continue;
+
+    const clipTop = ancestor.getBoundingClientRect().top + ancestor.clientTop;
+    top = Math.max(top, clipTop);
+    bottom = Math.min(bottom, clipTop + ancestor.clientHeight);
+    if (scroller === root && /^(auto|scroll|overlay)$/.test(overflowY) && ancestor.scrollHeight > ancestor.clientHeight) {
+      scroller = ancestor;
+    }
+  }
+
+  const header = element.closest("main")?.parentElement?.querySelector(":scope > header");
+  const headerBounds = header?.getBoundingClientRect();
+  if (headerBounds && headerBounds.top <= top) top = Math.max(top, headerBounds.bottom);
+  return { scroller, top, bottom };
+}
+
+function isVisibleInChatViewport(element: HTMLElement, viewport: { top: number; bottom: number }) {
+  const bounds = element.getBoundingClientRect();
+  return viewport.top < viewport.bottom && bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+}
+
+interface ChatHistoryCommitProps {
+  revision: number;
+  olderPageNotice: string | null;
+  hasAction: boolean;
+  listRef: RefObject<HTMLDivElement | null>;
+  actionRef: RefObject<HTMLButtonElement | null>;
+  endRef: RefObject<HTMLParagraphElement | null>;
+  children: ReactNode;
+}
+
+type ChatHistoryCommitSnapshot = {
+  anchor: { chatId: string; top: number } | null;
+  focusedAction: HTMLButtonElement | null;
+};
+
+// Read the old layout in React's before-mutation phase, after a pending scroll can no longer interleave with this commit.
+class ChatHistoryCommit extends Component<ChatHistoryCommitProps, Record<string, never>, ChatHistoryCommitSnapshot | null> {
+  getSnapshotBeforeUpdate(previous: ChatHistoryCommitProps): ChatHistoryCommitSnapshot | null {
+    const { revision, olderPageNotice, hasAction, listRef, actionRef } = this.props;
+    const action = actionRef.current;
+    const focusedAction = !hasAction && action?.ownerDocument.activeElement === action ? action : null;
+    const list = listRef.current;
+    let anchor = null;
+    // A wrapped older-page error can move every row when it appears or is hidden for a retry.
+    const noticeChanged = olderPageNotice !== null && olderPageNotice !== previous.olderPageNotice &&
+      Boolean(olderPageNotice || previous.olderPageNotice);
+    if (list && (previous.revision !== revision || noticeChanged)) {
+      const viewport = getChatScrollViewport(list);
+      if (viewport) {
+        for (const row of list.querySelectorAll<HTMLElement>("[data-chat-id]")) {
+          const chatId = row.dataset.chatId;
+          if (chatId && isVisibleInChatViewport(row, viewport)) {
+            anchor = { chatId, top: row.getBoundingClientRect().top };
+            break;
+          }
+        }
+      }
+    }
+    return anchor || focusedAction ? { anchor, focusedAction } : null;
+  }
+
+  componentDidUpdate(
+    _previous: ChatHistoryCommitProps,
+    _state: Record<string, never>,
+    snapshot: ChatHistoryCommitSnapshot | null,
+  ) {
+    if (!snapshot) return;
+    const { anchor, focusedAction } = snapshot;
+    const list = this.props.listRef.current;
+    const row = anchor && list && Array.from(list.querySelectorAll<HTMLElement>("[data-chat-id]"))
+      .find((element) => element.dataset.chatId === anchor.chatId);
+    if (anchor && list && row) {
+      const viewport = getChatScrollViewport(list);
+      // The current scroller can differ from the original one. scrollBy clamps to its available range.
+      const delta = row.getBoundingClientRect().top - anchor.top;
+      if (delta !== 0) viewport?.scroller.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    const end = this.props.endRef.current;
+    if (!focusedAction || !end) return;
+    const document = end.ownerDocument;
+    if (document.activeElement && document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement && document.activeElement !== focusedAction) return;
+
+    const viewport = getChatScrollViewport(end);
+    const target = row && viewport && !isVisibleInChatViewport(end, viewport) ? row : end;
+    target.focus({ preventScroll: true });
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
+
 function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
   const chatState = useSyncExternalStore(chatFlow.subscribe, chatFlow.getSnapshot, chatFlow.getSnapshot);
   const meshyState = useSyncExternalStore(meshyFlow.subscribe, meshyFlow.getSnapshot, meshyFlow.getSnapshot);
+  const messageList = useRef<HTMLDivElement>(null);
+  const historyAction = useRef<HTMLButtonElement>(null);
+  const historyEnd = useRef<HTMLParagraphElement>(null);
   const history = useCreateChatHistory(getHistory);
-  const { refreshLatest } = history;
+  const { refreshLatest, olderPageRevision, loading: historyLoading } = history;
+  const hasHistoryAction = history.hasMore || Boolean(history.error);
   const attachments = useCreateAttachments();
   const [kind, setKind] = useState<CreateApiAction["kind"] | null>(null);
   const [draft, setDraft] = useState("");
@@ -237,14 +347,30 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     setShowHistory(false);
   }
 
-  const historyControls = getHistory && (showHistory || history.loading || history.error) && (
-    <div className="mx-auto mb-3 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
-      {history.loading ? <p role="status">채팅 기록을 불러오는 중이에요.</p> :
-        history.error ? <p role="alert">{history.error}{" "}
-          <button type="button" onClick={history.retry} className="text-blue-700 underline">다시 시도</button>
-        </p> : history.hasMore ? (
-          <button type="button" onClick={history.loadMore} className="text-blue-700 underline">이전 채팅 기록 더 보기</button>
-        ) : <p>이전 채팅 기록이 더 이상 없어요.</p>}
+  const historyControls = getHistory && (
+    <div className="mx-auto mb-3 min-h-6 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
+      {hasHistoryAction ? (
+        <button
+          ref={historyAction}
+          type="button"
+          onClick={historyLoading ? undefined : history.error ? history.retry : history.loadMore}
+          aria-disabled={historyLoading}
+          aria-describedby={history.error && !historyLoading ? "create-chat-history-error" : undefined}
+          className="text-blue-700 underline aria-disabled:cursor-wait aria-disabled:text-gray-500"
+        >
+          {history.error ? "다시 시도" : "이전 채팅 기록 더 보기"}
+        </button>
+      ) : (
+        <p ref={historyEnd} tabIndex={-1} role={historyLoading || olderPageRevision > 0 ? "status" : undefined}>
+          {historyLoading ? "채팅 기록을 불러오는 중이에요." : "이전 채팅 기록이 더 이상 없어요."}
+        </p>
+      )}
+      {history.error && !historyLoading && (
+        <p id="create-chat-history-error" role="alert">{history.error}</p>
+      )}
+      {hasHistoryAction && (
+        <span role="status" className="sr-only">{historyLoading ? "채팅 기록을 불러오는 중이에요." : ""}</span>
+      )}
     </div>
   );
 
@@ -294,30 +420,42 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         <div className="grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-cols-[280px_minmax(0,1fr)_280px] xl:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)_360px]">
           <aside aria-hidden="true" className="relative hidden min-h-0 border-r border-gray-200 bg-white xl:block" />
           <section className="grid min-h-[calc(100dvh-var(--header-height))] min-w-0 lg:grid-cols-2 xl:min-h-0 xl:grid-rows-[minmax(0,1fr)]">
-            <ChatPanel
-              {...attachments}
-              draft={draft}
-              draftTextareaRef={textarea}
-              isGenerated={!!model}
-              isLoading={busy}
-              showLoadingCard={false}
-              isPrintBlocked={false}
-              messages={messages}
-              historyControls={historyControls}
-              composerControls={composerControls}
-              composerControlsDisabled={!canSelectAction}
-              feedback={status}
-              submissionDisabled={!submissionEnabled}
-              onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
-              onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
-              onDragOver={attachments.handleDragOver}
-              onFileChange={attachments.handleFileChange}
-              onInputKeyDown={handleComposerKeyDown}
-              onPaste={attachments.handlePaste}
-              onRemoveAttachment={attachments.handleRemoveAttachment}
-              onSubmit={handleSubmit}
-              onToggleHistory={() => setShowHistory(!showHistory)}
-            />
+            <ChatHistoryCommit
+              revision={olderPageRevision}
+              olderPageNotice={history.olderPageNotice}
+              hasAction={hasHistoryAction}
+              listRef={messageList}
+              actionRef={historyAction}
+              endRef={historyEnd}
+            >
+              <ChatPanel
+                {...attachments}
+                draft={draft}
+                draftTextareaRef={textarea}
+                isGenerated={!!model}
+                isLoading={busy}
+                showLoadingCard={false}
+                isPrintBlocked={false}
+                messages={messages}
+                historyControls={historyControls}
+                messageListRef={getHistory ? messageList : undefined}
+                historyMenuExpanded={getHistory ? showHistory : undefined}
+                historyMessageCount={history.chats.length}
+                composerControls={composerControls}
+                composerControlsDisabled={!canSelectAction}
+                feedback={status}
+                submissionDisabled={!submissionEnabled}
+                onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
+                onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
+                onDragOver={attachments.handleDragOver}
+                onFileChange={attachments.handleFileChange}
+                onInputKeyDown={handleComposerKeyDown}
+                onPaste={attachments.handlePaste}
+                onRemoveAttachment={attachments.handleRemoveAttachment}
+                onSubmit={handleSubmit}
+                onToggleHistory={() => setShowHistory(!showHistory)}
+              />
+            </ChatHistoryCommit>
             <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
               <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
