@@ -302,6 +302,17 @@ else {
             assert.deepEqual(h.routes, []);
         });
 
+        test("account deletion copy describes file cleanup without guaranteeing it", async () => {
+            const h = harness();
+            await apiReady(h);
+            h.open();
+            const texts = nodes(h.modal()).map((node) => node.props?.children).filter((value) => typeof value === "string");
+            assert(texts.some((value) => value.includes("대화·출력 기록")));
+            assert(texts.some((value) => value.includes("일부 파일이 남을 수 있어요")));
+            assert(!texts.some((value) => /모두 삭제|피드에 공유한 게시물/.test(value)));
+            assert.equal(h.requests.length, 0);
+        });
+
         test("API confirmation issues one authenticated DELETE, then clears the session without server logout", async () => {
             let finish;
             const h = harness(() => new Promise((resolve) => { finish = resolve; }));

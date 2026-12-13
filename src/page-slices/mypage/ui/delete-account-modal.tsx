@@ -79,16 +79,13 @@ export function DeleteAccountModal({ isOpen, blockedMessage, onClose, onConfirm,
             id="delete-account-description"
             className="mt-3 text-xs leading-5 text-gray-500"
           >
-            탈퇴하면 계정과 함께 아래 내용이 모두 삭제되며
-            <br />
-            되돌릴 수 없어요.
+            탈퇴하면 계정과 대화·출력 기록, 등록한 프린터 정보가 삭제되며 되돌릴 수 없어요.
           </p>
         </div>
 
         <ul className="my-4 list-[square] space-y-1 rounded-xl bg-gray-50 p-4 pl-8 text-xs text-gray-700">
-          <li>생성한 3D 디자인과 대화 기록</li>
-          <li>출력 기록과 진행 중인 출력</li>
-          <li>피드에 공유한 게시물</li>
+          <li>진행 중인 출력 작업은 취소될 수 있어요.</li>
+          <li>생성 모델과 채팅 첨부 파일의 정리를 시도하며, 일부 파일이 남을 수 있어요.</li>
         </ul>
 
         {(blockedMessage || errorMessage) && (

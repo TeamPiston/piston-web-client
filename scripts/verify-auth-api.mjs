@@ -85,7 +85,7 @@ for (const [operation, path, body] of [[signup, "/signup", input], [sendVerifica
   assert.equal(last.headers.has("Authorization"), false);
   assert.equal(last.headers.get("Content-Type"), "application/json");
   assert.deepEqual(JSON.parse(last.body), body);
-  for (const status of [400, 401, 500]) {
+  for (const status of [400, 401, 409, 429, 500]) {
     response = () => json(status);
     await assert.rejects(() => operation(body), (error) => error instanceof ApiError && error.status === status);
   }
@@ -99,7 +99,9 @@ assert.deepEqual(events, []);
 assert.deepEqual(redirects, []);
 for (const status of [200, 201, 202]) {
   response = () => json(status);
-  assert.equal(await sendVerificationCode({ email: input.email }), undefined);
+  for (const [operation, request] of [[sendVerificationCode, { email: input.email }], [signup, input]]) {
+    await assert.rejects(() => operation(request), (error) => error.status === status && error.kind === "response");
+  }
 }
 response = () => json(401);
 await assert.rejects(() => apiClient.get("/protected-fixture"), (error) => error.status === 401);
@@ -138,7 +140,10 @@ register.setId("fixture1");
 register.setPassword("Fixture123!");
 register.handleAuthCodeChange("1234567");
 register = render(useRegisterForm);
-assert.equal(register.authCode, "123456");
+assert.equal(register.authCode, "1234567");
+assert.equal(register.isFormValid, false);
+register.handleAuthCodeChange("123456");
+register = render(useRegisterForm);
 assert.equal(register.isFormValid, true);
 register.handleEmailAuth();
 register.handleSubmit({ preventDefault() {} });

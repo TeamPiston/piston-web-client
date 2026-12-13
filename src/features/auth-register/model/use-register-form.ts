@@ -3,9 +3,35 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/shared/api";
 import { useMountedRef } from "@/shared/lib";
+import { isValidAccountPassword } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { sendVerificationCode, signup } from "../api/register";
-import { isValidEmail, isValidId, isValidPassword } from "./validation";
+import { isValidEmail, isValidId, isValidVerificationCode } from "./validation";
+
+const registrationErrors = {
+  send: {
+    400: "이메일 주소가 올바른지 확인해 주세요.",
+    409: "이미 가입된 이메일입니다. 로그인하거나 계정 찾기를 이용해 주세요.",
+  },
+  signup: {
+    400: "입력 정보를 확인해 주세요.",
+    401: "인증코드가 올바르지 않거나 만료되었습니다. 코드를 확인하거나 다시 발송해 주세요.",
+    409: "이미 사용 중인 이메일 또는 아이디가 있습니다.",
+  },
+} satisfies Record<"send" | "signup", Record<number, string>>;
+
+function getRegistrationError(error: unknown, action: keyof typeof registrationErrors) {
+  if (error instanceof ApiError) {
+    if (error.kind === "network") return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    if (error.status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+    const messages: Readonly<Partial<Record<number, string>>> = registrationErrors[action];
+    const message = messages[error.status];
+    if (message) return message;
+  }
+  return action === "send"
+    ? "인증코드 발송 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    : "회원가입을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+}
 
 export function useRegisterForm() {
   const [email, updateEmail] = useState("");
@@ -26,6 +52,7 @@ export function useRegisterForm() {
   const [isSignupComplete, setIsSignupComplete] = useState(false);
   const activeRequestRef = useRef<{ action: "send" | "signup"; valid: boolean } | null>(null);
   const signupCompleteRef = useRef(false);
+  const authCodeRef = useRef("");
   const mountedRef = useMountedRef();
   const isMockMode = isMockModeEnabled();
   const isRegistrationAvailable = isMockMode ||
@@ -33,12 +60,22 @@ export function useRegisterForm() {
 
   useEffect(() => {
     setPendingAction(activeRequestRef.current?.action ?? null);
+    setAuthCode(authCodeRef.current);
     // A sent POST can still complete on the server. Invalidate UI delivery but
     // keep ownership until it settles, including during effect reconnection.
     return () => {
-      if (activeRequestRef.current) activeRequestRef.current.valid = false;
+      const request = activeRequestRef.current;
+      if (request) request.valid = false;
+      // A send that outlives this screen may already have replaced its code.
+      if (request?.action === "send") authCodeRef.current = "";
     };
   }, []);
+
+  const updateAuthCode = (value: string) => {
+    authCodeRef.current = value;
+    setAuthCode(value);
+    setAuthError(false);
+  };
 
   const resetFeedback = () => {
     if (activeRequestRef.current !== null) return false;
@@ -52,7 +89,7 @@ export function useRegisterForm() {
   const setEmail = (value: string) => {
     if (!resetFeedback()) return;
     updateEmail(value);
-    if (!isMockMode) setAuthCode("");
+    if (!isMockMode) updateAuthCode("");
   };
   const setId = (value: string) => {
     if (resetFeedback()) updateId(value);
@@ -64,9 +101,9 @@ export function useRegisterForm() {
   const normalizedEmail = email.trim();
   const emailValid = isValidEmail(normalizedEmail);
   const idValid = isValidId(id);
-  const passwordValid = isValidPassword(password);
-  const isFormValid =
-    emailValid && idValid && passwordValid && authCode.length === 6 && !authError;
+  const passwordValid = isValidAccountPassword(password);
+  const authCodeValid = isValidVerificationCode(authCode);
+  const isFormValid = emailValid && idValid && passwordValid && authCodeValid && !authError;
 
   const handleEmailAuth = async () => {
     if (!mountedRef.current || activeRequestRef.current !== null || signupCompleteRef.current) return;
@@ -83,13 +120,21 @@ export function useRegisterForm() {
     try {
       await sendVerificationCode({ email: normalizedEmail });
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
+        updateAuthCode("");
         setRequestMessage("인증코드 발송 요청이 접수되었습니다. 이메일을 확인해 주세요.");
       }
     } catch (error) {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
-        setRequestError(error instanceof ApiError && error.kind === "network"
-          ? "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."
-          : "인증코드를 요청하지 못했습니다. 이메일을 확인하고 다시 시도해 주세요.");
+        const message = getRegistrationError(error, "send");
+        const rejectedBeforeIssuing = error instanceof ApiError && error.kind === "http" &&
+          [400, 409, 429].includes(error.status);
+        if (rejectedBeforeIssuing) {
+          setRequestError(message);
+        } else {
+          // A delivery or transport failure may happen after the server replaces the code.
+          updateAuthCode("");
+          setRequestError(message + " 발송 여부를 확인할 수 없습니다. 가장 최근 이메일을 확인하거나 다시 발송해 주세요.");
+        }
       }
     } finally {
       if (activeRequestRef.current === request) {
@@ -108,8 +153,7 @@ export function useRegisterForm() {
 
   const handleAuthCodeChange = (value: string) => {
     if (!resetFeedback()) return;
-    setAuthCode(value.slice(0, 6));
-    if (authError) setAuthError(false);
+    updateAuthCode(value);
   };
 
   const togglePasswordVisibility = () => {
@@ -119,7 +163,8 @@ export function useRegisterForm() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!mountedRef.current || activeRequestRef.current !== null || signupCompleteRef.current) return;
-    if (!isFormValid) return;
+    // The send lock can be released before React commits the cleared input.
+    if (!isFormValid || authCodeRef.current !== authCode) return;
     if (isMockMode) return;
     if (!isRegistrationAvailable) return;
 
@@ -137,13 +182,7 @@ export function useRegisterForm() {
       }
     } catch (error) {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
-        let message = "회원가입을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.";
-        if (error instanceof ApiError) {
-          if (error.kind === "network") message = "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
-          else if (error.status === 400) message = "입력 정보와 이메일 인증코드를 확인해 주세요.";
-          else if (error.status === 409) message = "이미 사용 중인 정보가 있습니다. 이메일과 아이디를 확인해 주세요.";
-        }
-        setRequestError(message);
+        setRequestError(getRegistrationError(error, "signup"));
       }
     } finally {
       if (activeRequestRef.current === request) {
@@ -163,6 +202,7 @@ export function useRegisterForm() {
     setEmailTouched,
     emailValid,
     authCode,
+    authCodeValid,
     authError,
     timerStr,
     handleAuthCodeChange,
