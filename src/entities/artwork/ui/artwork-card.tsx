@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { StlViewer } from "@/shared/ui";
+import { StlViewer } from "@/shared/ui/stl-preview";
 import type { Artwork } from "../model/artwork";
 
 interface ArtworkCardProps {

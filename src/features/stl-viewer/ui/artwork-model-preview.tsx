@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState, type ComponentRef } from "react";
 import { MathUtils } from "three";
-import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui";
+import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui/stl-preview";
 import type { ArtworkModelScale } from "../model/artwork-model";
 import { useStlModel } from "../model/use-stl-model";
 

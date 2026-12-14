@@ -1,11 +1,10 @@
 "use client";
 
 import {
-  Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { Header } from "@/widgets/header";
-import { clearStlModel } from "@/features/stl-viewer";
 import {
   canRecheckCreateApiTask,
   canSubmitCreateApiAction,
@@ -20,7 +19,7 @@ import type { ChatMessage, DesignVersion } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
 import { useCreateChatHistory, type GetCreateHistory } from "../model/use-create-chat-history";
 import { ChatPanel } from "./components/chat-panel";
-import { PreviewPanel } from "./components/preview-panel";
+import { loadArtworkViewer, PreviewPanel } from "./components/preview-panel";
 import { VersionHistory } from "./components/version-history";
 
 const stoppedMessages = {
@@ -215,6 +214,17 @@ class ChatHistoryCommit extends Component<ChatHistoryCommitProps, Record<string,
   }
 }
 
+interface PreviewRetryScope {
+  sessionId?: string;
+  requestScope?: string;
+}
+
+interface PreviewRetry {
+  scope: PreviewRetryScope;
+  modelId: string;
+  stlUrl: string;
+}
+
 function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
@@ -237,6 +247,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [previewRetry, setPreviewRetry] = useState<PreviewRetry | null>(null);
+  const activePreviewRetry = useRef<PreviewRetry | null>(null);
+  const previewRetryScope = useRef<PreviewRetryScope | null>(null);
+  const currentModelId = useRef("");
   const chatFeedback = describeState(chatState);
   const meshyFeedback = describeState(meshyState);
   const feedback = [chatFeedback, meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback];
@@ -247,6 +261,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const canSelectAction = !busy && (chatEnabled || meshyEnabled);
   const submissionEnabled = !busy && (kind === "chat" ? chatEnabled : kind ? meshyEnabled : canSelectAction);
   const model = models.find(({ id }) => id === selectedModel);
+  const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
+    previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
+    previewRetry.scope.requestScope === requestScope;
   const serverIds = new Set(history.chats.map(({ chatId }) => chatId));
   const messages: ChatMessage[] = [
     ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
@@ -255,6 +272,28 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     })),
     ...receivedReplies.filter(({ id }) => !serverIds.has(id)),
   ];
+
+  const invalidatePreviewRetry = useCallback(() => {
+    if (!activePreviewRetry.current) return;
+    activePreviewRetry.current = null;
+    setPreviewRetry(null);
+  }, []);
+
+  const selectPreviewModel = useCallback((id: string) => {
+    if (currentModelId.current !== id) {
+      currentModelId.current = id;
+      invalidatePreviewRetry();
+    }
+    setSelectedModel(id);
+  }, [invalidatePreviewRetry]);
+
+  useLayoutEffect(() => {
+    previewRetryScope.current = { sessionId, requestScope };
+    return () => {
+      previewRetryScope.current = null;
+      activePreviewRetry.current = null;
+    };
+  }, [requestScope, sessionId]);
 
   useLayoutEffect(() => {
     chatFlow.setAccountVerifier(getVerifiedAccountScope);
@@ -283,7 +322,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
         id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
       }]);
-      setSelectedModel(taskId);
+      selectPreviewModel(taskId);
       setCameraDistance(42);
     });
     chatFlow.restore();
@@ -294,7 +333,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [chatFlow, meshyFlow, refreshLatest]);
+  }, [chatFlow, meshyFlow, refreshLatest, selectPreviewModel]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -303,6 +342,36 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     input.style.height = Math.min(input.scrollHeight, 200) + "px";
     input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";
   }, [draft]);
+
+  async function retryStlPreview(button: HTMLButtonElement, target: DesignVersion) {
+    const scope = previewRetryScope.current;
+    const { id: modelId, stlUrl } = target;
+    if (!scope || scope.sessionId !== sessionId || scope.requestScope !== requestScope ||
+      !requestScope || !stlUrl || activePreviewRetry.current || !button.isConnected) return;
+
+    const isCurrent = () => previewRetryScope.current === scope && currentModelId.current === modelId &&
+      getVerifiedAccountScope?.("request") === requestScope;
+    if (!isCurrent()) return;
+
+    const attempt: PreviewRetry = { scope, modelId, stlUrl };
+    activePreviewRetry.current = attempt;
+    setPreviewRetry(attempt);
+    try {
+      const { clearStlModel } = await loadArtworkViewer();
+      if (activePreviewRetry.current !== attempt || !isCurrent() || !button.isConnected) return;
+      clearStlModel(attempt.stlUrl);
+      setPreviewAttempt((current) => current + 1);
+    } catch {
+      // Keep the current STL error visible so the user can try again.
+    } finally {
+      if (activePreviewRetry.current === attempt) {
+        activePreviewRetry.current = null;
+        if (previewRetryScope.current === scope) {
+          setPreviewRetry((current) => current === attempt ? null : current);
+        }
+      }
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -326,6 +395,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
     const flow = kind === "chat" ? chatFlow : meshyFlow;
     if (!flow.submit(action)) return;
+    if (action.kind !== "chat") invalidatePreviewRetry();
     setInputError("");
     setDraft("");
     attachments.resetAttachments();
@@ -338,6 +408,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }
 
   function handleNewChat() {
+    invalidatePreviewRetry();
     chatFlow.reset();
     meshyFlow.reset();
     setKind(null);
@@ -460,13 +531,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
               <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
                 {model?.stlUrl && <button
-                  type="button" className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-                  onClick={() => {
-                    if (!model.stlUrl) return;
-                    clearStlModel(model.stlUrl);
-                    setPreviewAttempt((current) => current + 1);
-                  }}
-                >미리보기 다시 시도</button>}
+                  type="button"
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60"
+                  disabled={isRetryingPreview}
+                  aria-busy={isRetryingPreview}
+                  onClick={(event) => retryStlPreview(event.currentTarget, model)}
+                >{isRetryingPreview ? "미리보기 다시 불러오는 중…" : "미리보기 다시 시도"}</button>}
               </section>
             )}>
               <PreviewPanel
@@ -486,7 +556,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           <VersionHistory
             isGenerated={models.length > 0}
             selectedVersionId={selectedModel}
-            onSelectVersion={setSelectedModel}
+            onSelectVersion={selectPreviewModel}
             versions={models}
             showAutosave={false}
           />
