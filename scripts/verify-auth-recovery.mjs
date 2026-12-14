@@ -10,7 +10,7 @@ import { createAuthLocks } from "./test-auth-locks.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tick = () => new Promise((done) => setImmediate(done));
-const codes = { token: "fixture-token+123", password: "  Synthetic-Password!  " };
+const codes = { token: "fixture-token+123", password: "  Fixture-Pass!  " };
 const email = "Fixture@example.invalid";
 const endpoints = ["/find-id", "/find-password", "/reset-password"];
 const authEndpoints = ["/login", "/api/users/me", "/logout", "/reissue", "/protected-fixture"];
@@ -289,7 +289,7 @@ test("reset validates every input, prevents concurrent submission and navigates 
   const h = harness({ endpoint: "reset", respond: () => new Promise((resolve) => { finish = resolve; }) });
   for (const [fields, message] of [
     [["", codes.password], /코드를 입력/],
-    [[codes.token, "short"], /8자 이상/],
+    [[codes.token, "short"], /8~20자/],
     [[codes.token, codes.password, "different"], /일치하지/],
   ]) {
     fillReset(h, ...fields);
@@ -312,6 +312,33 @@ test("reset validates every input, prevents concurrent submission and navigates 
     assert.equal(find(h.render(), (node) => node.props?.id === id).props.value, "");
   }
   assert.deepEqual(h.logs, []);
+});
+
+test("reset enforces the shared password and token bounds without truncating or trimming the password", async () => {
+  const h = harness({ endpoint: "reset", respond: noContent });
+  for (const password of ["abcdef!", "a".repeat(20) + "!", "Abcde123",
+    "\u{1F600}".repeat(4) + "!", "abcde!\u2600\uFE0F"]) {
+    fillReset(h, codes.token, password);
+    submit(h);
+    assert.match(alert(h), /8~20자이며 특수문자/);
+    assert.equal(h.requests.length, 0);
+  }
+  fillReset(h, " " + "x".repeat(129) + " ");
+  submit(h);
+  assert.match(alert(h), /128자 이내/);
+  assert.equal(h.requests.length, 0);
+  for (const password of ["abcdefg!", "a".repeat(19) + "!",
+    "a".repeat(17) + "\u{1F600}\uFE0F\u2600\uFE0F!", codes.password]) {
+    const valid = harness({ endpoint: "reset", respond: noContent });
+    const token = "x".repeat(128);
+    fillReset(valid, " " + token + " ", password);
+    submit(valid);
+    await tick();
+    assert.equal(valid.requests.length, 1);
+    assert.deepEqual(JSON.parse(valid.requests[0].body), { token, newPassword: password });
+    assert.deepEqual(valid.routes, ["/login"]);
+    assert.deepEqual(valid.logs, []);
+  }
 });
 
 test("reset handles invalid or expired codes, rate limits, and network failure without logging secrets", async () => {

@@ -1,9 +1,9 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
+import { ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, MAX_ACCOUNT_PASSWORD_LENGTH } from "@/shared/lib/account-password-policy";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 import { useRegisterForm } from "../model/use-register-form";
-import { MAX_SIGNUP_PASSWORD_LENGTH, MIN_SIGNUP_PASSWORD_LENGTH } from "../model/validation";
 
 export function RegisterForm() {
   const {
@@ -13,6 +13,7 @@ export function RegisterForm() {
     setEmailTouched,
     emailValid,
     authCode,
+    authCodeValid,
     authError,
     handleAuthCodeChange,
     id,
@@ -37,6 +38,8 @@ export function RegisterForm() {
     requestMessage,
     isSignupComplete,
   } = useRegisterForm();
+
+  const invalidAuthCode = authError || (authCode.length > 0 && !authCodeValid);
 
   return (
     <form onSubmit={handleSubmit} className="box-border w-full max-w-[500px] space-y-5 text-sm">
@@ -107,8 +110,8 @@ export function RegisterForm() {
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <label htmlFor="register-auth-code" className="font-medium text-[#171717]">인증번호</label>
-            {authError && (
-              <span className="text-[11px] text-red-500 font-medium">올바른 인증번호가 아닙니다.</span>
+            {invalidAuthCode && (
+              <span id="register-code-error" className="text-[11px] text-red-500 font-medium">인증번호는 숫자 6자리로 입력해 주세요.</span>
             )}
           </div>
           <div className="flex min-w-0 gap-2">
@@ -116,13 +119,16 @@ export function RegisterForm() {
               <input
                 id="register-auth-code"
                 type="text"
-                maxLength={6}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-invalid={invalidAuthCode}
+                aria-describedby={invalidAuthCode ? "register-code-error" : undefined}
                 disabled={isMockMode}
                 placeholder="인증번호 6자리를 입력해 주세요."
                 value={authCode}
                 onChange={(e) => handleAuthCodeChange(e.target.value)}
                 className={`w-full h-12 pl-4 pr-16 border rounded-md transition-colors focus:outline-none disabled:cursor-not-allowed disabled:text-gray-500 ${
-                  authError
+                  invalidAuthCode
                     ? "border-red-400 bg-red-50/10 focus:border-red-500"
                     : "border-gray-300 bg-gray-50/50 focus:border-blue-500"
                 }`}
@@ -164,16 +170,18 @@ export function RegisterForm() {
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">비밀번호 - {MIN_SIGNUP_PASSWORD_LENGTH}자 이상</label>
-            {passwordTouched && !passwordValid && password.length > 0 && (
-              <span className="text-[11px] text-red-500 font-medium">비밀번호는 {MIN_SIGNUP_PASSWORD_LENGTH}~{MAX_SIGNUP_PASSWORD_LENGTH}자이며 특수문자를 1개 이상 포함해야 합니다.</span>
-            )}
+            <label htmlFor="register-password" className="font-medium text-[#171717]">비밀번호</label>
           </div>
+          <p id="register-password-policy" className={passwordTouched && !passwordValid && password.length > 0
+            ? "text-[11px] font-medium text-red-500" : "text-xs text-gray-600"}>
+            {ACCOUNT_PASSWORD_GUIDANCE}
+          </p>
           <div className="relative">
             <input
+              id="register-password"
+              aria-describedby="register-password-policy"
+              aria-invalid={passwordTouched && !passwordValid && password.length > 0}
               type={showPassword ? "text" : "password"}
-              minLength={MIN_SIGNUP_PASSWORD_LENGTH}
-              maxLength={MAX_SIGNUP_PASSWORD_LENGTH}
               placeholder="비밀번호를 입력해 주세요."
               value={password}
               onBlur={() => setPasswordTouched(true)}
@@ -196,7 +204,7 @@ export function RegisterForm() {
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
               <span className="text-xs text-gray-400 font-medium select-none">
-                {password.length} / {MAX_SIGNUP_PASSWORD_LENGTH}
+                {countValidatorCharacters(password)} / {MAX_ACCOUNT_PASSWORD_LENGTH}
               </span>
             </div>
           </div>
