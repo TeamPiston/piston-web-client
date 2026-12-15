@@ -58,7 +58,7 @@ function memoryStorage() {
 
 function harness({ mock = false, authenticated = false, storage = memoryStorage(),
   auth = { account: scope, reauthenticatedAccount: null }, localStorage = memoryStorage(),
-  fetchResponse, getHistory, prepareLayout } = {}) {
+  fetchResponse, getHistory, prepareLayout, loadViewerModule } = {}) {
   const getVerifiedAccountScope = (purpose) =>
     purpose === "reauthentication" ? auth.reauthenticatedAccount : auth.account;
   const loaded = new Map();
@@ -83,7 +83,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       nextHistoryCommit = { type, props };
       return renderPanels(props.children);
     }
-    if (typeof type === "function" && ["ChatPanel", "PreviewPanel", "VersionHistory"].includes(type.name)) {
+    if (typeof type === "function" && ["ChatPanel", "GeneratedPreview", "PreviewPanel", "VersionHistory"].includes(type.name)) {
       return renderPanels(type(props));
     }
     return { ...tree, props: { ...props, children: renderPanels(props.children) } };
@@ -143,6 +143,8 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   }
   const react = {
     Component: class {},
+    Suspense: "Suspense",
+    lazy: () => "ArtworkModelPreview",
     useState(initial) {
       assert(mounted);
       const index = cursor++;
@@ -185,9 +187,12 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "@/entities/session": { useAuth: () => typeof authenticated === "object" ? authenticated : { isLoggedIn: authenticated } },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
     "next/image": { default: "Image" },
-    "@/features/stl-viewer": {
-      ArtworkModelPreview: "ArtworkModelPreview",
-      clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
+    get "@/features/stl-viewer"() {
+      const viewer = {
+        ArtworkModelPreview: "ArtworkModelPreview",
+        clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
+      };
+      return loadViewerModule ? loadViewerModule(viewer) : viewer;
     },
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "@/shared/mock/mock-data": { isMockModeEnabled: () => mock },
@@ -288,9 +293,9 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     conflict(id) {
       return new (load(aliases["@/features/generate-3d-model"]).MeshyTaskConflictError)(this.error(409), id);
     },
-    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true) {
+    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true, sessionId) {
       return renderScoped(load(uiPath).ApiCreateWorkspace({
-        transport: injected, requestScope, getVerifiedAccountScope: verifier, getHistory,
+        transport: injected, requestScope, sessionId, getVerifiedAccountScope: verifier, getHistory,
       }), commit);
     },
     renderPage() {
@@ -2023,9 +2028,200 @@ test("STL retry remounts the failed preview and clears the same signed URL witho
   boundary.state = initial.type.getDerivedStateFromError(new Error("Fixture STL failure"));
   const retry = button(boundary.render(), "미리보기 다시 시도");
   assert(retry);
-  retry.onClick();
+  const retryButton = { isConnected: true };
+  const staleRetry = retry.onClick({ currentTarget: retryButton });
+  retryButton.isConnected = false;
+  await staleRetry;
+  assert.deepEqual(h.clearedModels, []);
+  assert.equal(getBoundary().key, initial.key);
+
+  await retry.onClick({ currentTarget: { isConnected: true } });
   assert.deepEqual(h.clearedModels, [modelUrl]);
   assert.notEqual(getBoundary().key, initial.key);
   assert.equal(element(h.renderWorkspace(), "ArtworkModelPreview").stlUrl, modelUrl);
   assert.deepEqual(h.calls.map(({ method }) => method), ["generateTextTo3D", "getMeshyTaskStatus"]);
+});
+
+function previewRetryFixture({ sessionId, verifyScope, localStorage } = {}) {
+  const imports = [];
+  const h = harness({
+    localStorage,
+    loadViewerModule(viewer) {
+      return new Promise((resolve, reject) => {
+        imports.push({ succeed: () => resolve(viewer), fail: () => reject(new Error("Fixture chunk failure")) });
+      });
+    },
+  });
+  const verifier = localStorage && sessionId ? h.bindApi(sessionId, scope).getVerifiedAccountScope : verifyScope;
+  const render = () => h.renderWorkspace(h.transport, scope, verifier, true, sessionId);
+  const startGeneration = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    const index = h.calls.length;
+    element(render(), "form").onSubmit(formEvent());
+    assert.equal(h.calls[index].method, "generateTextTo3D");
+    return index;
+  };
+  const modelUrl = (id) => url + "?signature=" + id;
+  const finishGeneration = async (index, id) => {
+    h.calls[index].resolve({ taskId: id });
+    await tick();
+    h.advance(5000);
+    h.calls[index + 1].resolve({ taskId: id, status: "SUCCEEDED", modelUrl: modelUrl(id) });
+    await tick();
+  };
+  const boundary = () => find(render(), ({ type }) => type?.name === "PreviewErrorBoundary");
+  function retryButton() {
+    const entry = boundary();
+    const failed = new entry.type(entry.props);
+    failed.props = entry.props;
+    failed.state = entry.type.getDerivedStateFromError(new Error("Fixture STL error"));
+    return element(failed.render(), "button");
+  }
+  const retry = (control = retryButton()) => control.onClick({ currentTarget: { isConnected: true } });
+
+  return { h, imports, render, startGeneration, finishGeneration, modelUrl, boundary, retryButton, retry };
+}
+
+test("STL retry locks synchronously and shows a busy control until one signed URL is cleared", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const control = f.retryButton();
+  const first = f.retry(control);
+  const second = f.retry(control);
+  await tick();
+  // Settle every import even when reviewing an implementation that admits both.
+  const imports = f.imports.length;
+  const busy = f.retryButton().disabled;
+  for (const pending of f.imports) pending.succeed();
+  await Promise.all([first, second]);
+
+  assert.equal(imports, 1, "a second click before React renders must not start another retry");
+  assert.equal(busy, true);
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+  assert.equal(Number(f.boundary().key.split(":").at(-1)) - Number(initialKey.split(":").at(-1)), 1);
+  assert.equal(f.retryButton().disabled, false);
+});
+
+test("STL retry ignores a previous selection and its completion does not unlock the newer retry", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  await f.finishGeneration(f.startGeneration(), "second");
+  const older = f.retry();
+  await tick();
+  const selector = find(f.render(), ({ type, key }) => type === "button" && key === "first");
+  assert(selector, "the earlier model must remain selectable");
+  selector.props.onClick();
+  const newer = f.retry();
+  await tick();
+  assert.equal(f.imports.length, 2);
+  f.imports[0].succeed();
+  await older;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.retryButton().disabled, true);
+  f.imports[1].succeed();
+  await newer;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+});
+
+test("STL retry cannot clear the visible result after a new generation starts", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const retry = f.retry();
+  await tick();
+  f.startGeneration();
+  f.imports[0].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.retryButton().disabled, false);
+  assert.equal(element(f.render(), "ArtworkModelPreview").stlUrl, f.modelUrl("first"));
+});
+
+for (const transition of ["page exit", "account switch before render"]) {
+  test("STL retry ignores a late import after " + transition, async () => {
+    const f = previewRetryFixture();
+    await f.finishGeneration(f.startGeneration(), "first");
+    const retry = f.retry();
+    await tick();
+    if (transition === "page exit") f.h.unmount();
+    else f.h.auth.account = "new-account";
+    f.imports[0].succeed();
+    await retry;
+    assert.deepEqual(f.h.clearedModels, []);
+  });
+}
+
+test("STL retry rejection releases the lock and leaves the same model available for a retry", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const failed = f.retry();
+  await tick();
+  f.imports[0].fail();
+  await failed;
+  assert.equal(f.boundary().key, initialKey);
+  assert.equal(f.retryButton().disabled, false);
+  assert.deepEqual(f.h.clearedModels, []);
+  const retry = f.retry();
+  await tick();
+  f.imports[1].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+});
+
+test("STL retry checks the live session even when the same account is signed in again", async () => {
+  let signedInSession = "first-session";
+  const f = previewRetryFixture({
+    sessionId: "first-session",
+    verifyScope: () => signedInSession === "first-session" ? scope : null,
+  });
+  await f.finishGeneration(f.startGeneration(), "first");
+  const retry = f.retry();
+  await tick();
+  signedInSession = "replacement-session";
+  f.imports[0].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, []);
+});
+
+test("STL retry clears its busy control after an auth storage read failure and can retry after recovery", async () => {
+  const sessionId = "fixture-retry-session";
+  const storage = memoryStorage();
+  storage.setItem(sessionKey, sessionRecord(sessionId));
+  let storageUnavailable = false;
+  const f = previewRetryFixture({
+    sessionId,
+    localStorage: {
+      ...storage,
+      getItem(key) {
+        if (storageUnavailable && key === sessionKey) throw new Error("Fixture auth storage read failure");
+        return storage.getItem(key);
+      },
+    },
+  });
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const blocked = f.retry();
+  await tick();
+  assert.equal(f.retryButton().disabled, true);
+
+  storageUnavailable = true;
+  f.imports[0].succeed();
+  await blocked;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.boundary().key, initialKey, "no retry can render without a verified session");
+  assert.equal(f.retryButton().disabled, false, "the settled request must clear its busy control");
+  await f.retry();
+  assert.equal(f.imports.length, 1, "a released control must not bypass the live session check");
+
+  storageUnavailable = false;
+  const recovered = f.retry();
+  await tick();
+  assert.equal(f.imports.length, 2);
+  f.imports[1].succeed();
+  await recovered;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+  assert.equal(Number(f.boundary().key.split(":").at(-1)) - Number(initialKey.split(":").at(-1)), 1);
+  assert.equal(f.retryButton().disabled, false);
 });
