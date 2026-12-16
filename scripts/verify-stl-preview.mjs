@@ -10,7 +10,7 @@ import * as reactJsx from "react/jsx-runtime";
 import ts from "typescript";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
-function load(relative, stubs, jsxRuntime) {
+function load(relative, stubs, jsxRuntime, globals = {}) {
   const path = fileURLToPath(new URL(relative, import.meta.url));
   const source = ts.transpileModule(readFileSync(path, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -18,7 +18,7 @@ function load(relative, stubs, jsxRuntime) {
   }).outputText;
   const exports = {};
   const jsx = (type, props, key) => ({ type, props, key });
-  new Script(source, { filename: path }).runInNewContext({ exports, require(name) {
+  new Script(source, { filename: path }).runInNewContext({ ...globals, exports, require(name) {
     if (name === "react/jsx-runtime") return jsxRuntime ?? { jsx, jsxs: jsx };
     assert(Object.hasOwn(stubs, name), "Unexpected viewer dependency: " + name);
     return stubs[name];
@@ -38,6 +38,12 @@ const { ArtworkModelPreview } = load("../src/features/stl-viewer/ui/artwork-mode
   "@react-three/fiber": { Canvas: "Canvas" }, "lucide-react": { Maximize2: "Maximize2", Minimize2: "Minimize2" },
   three: { MathUtils: {} }, "../model/use-stl-model": { useStlModel() {} },
   "@/shared/ui/stl-preview": { StlPreviewBoundary: "StlPreviewBoundary" },
+});
+
+const { StlViewer } = load("../src/shared/ui/stl-viewer.tsx", {
+  react: { Suspense: "Suspense" }, "@react-three/drei": { Center: "Center", OrbitControls: "OrbitControls" },
+  "@react-three/fiber": { Canvas: "Canvas" }, "./stl-model": { useStlModel() {} },
+  "./stl-preview-boundary": { StlPreviewBoundary: "StlPreviewBoundary" },
 });
 
 test("fullscreen position is explicit and independent of viewer variant", () => {
@@ -66,11 +72,6 @@ test("preview errors are bounded outside Canvas and keyed to the model URL", () 
   assert.equal(find(externallyHandled, "StlPreviewBoundary"), undefined);
   assert(find(externallyHandled, "Canvas"));
 
-  const { StlViewer } = load("../src/shared/ui/stl-viewer.tsx", {
-    react: { Suspense: "Suspense" }, "@react-three/drei": { Center: "Center", OrbitControls: "OrbitControls" },
-    "@react-three/fiber": { Canvas: "Canvas" }, "./stl-model": { useStlModel() {} },
-    "./stl-preview-boundary": { StlPreviewBoundary: "StlPreviewBoundary" },
-  });
   const thumbnail = StlViewer({ url: "/model.stl", compact: true, interactive: false });
   assert(find(thumbnail, "StlPreviewBoundary"));
   assert.equal(find(thumbnail, "Canvas").props["aria-hidden"], true);
@@ -153,6 +154,33 @@ test("STL retry loaders isolate successful data, preserve URLs and release only 
     view.setFloat32(96, value, true);
     assert.throws(() => read(model.createStlRetryLoader()), /valid triangles/);
   }
+  const feedPreview = (paused) => find(StlViewer({ url, compact: true, paused }), "StlPreviewBoundary");
+  const mountedFeedPreview = feedPreview(false);
+  const feedBoundary = new StlPreviewBoundary(mountedFeedPreview.props);
+  try {
+    fixture = new Error("Feed STL load failed");
+    assert.throws(() => read(model.createStlRetryLoader()), /Feed STL load failed/);
+    feedBoundary.setState(StlPreviewBoundary.getDerivedStateFromError());
+    for (const paused of [true, false]) {
+      const nextPreview = feedPreview(paused);
+      assert.equal(nextPreview.key, mountedFeedPreview.key);
+      feedBoundary.props = nextPreview.props;
+      assert.equal(find(feedBoundary.render(), "p").props.role, "alert");
+    }
+    fixture = data;
+    find(feedBoundary.render(), "button").props.onClick();
+    const loader = feedBoundary.state.retryLoader;
+    assert(read(loader).getAttribute("position").count > 0);
+    for (const paused of [true, false]) {
+      feedBoundary.props = feedPreview(paused).props;
+      const canvas = feedBoundary.render();
+      assert.equal(canvas.props.frameloop, paused ? "never" : "always");
+      assert.equal(find(canvas, node => node.type?.name === "StlMesh").props.loader, loader);
+    }
+  } finally {
+    feedBoundary.componentWillUnmount();
+  }
+
   fixture = new ArrayBuffer(1);
   assert.throws(() => read(model.createStlRetryLoader()));
   fixture = new TextEncoder().encode("solid empty\n" + " ".repeat(120) + "endsolid empty").buffer;
@@ -452,4 +480,281 @@ test("starting a new Create conversation discards the rejected lazy viewer", asy
   assert.equal(viewer.props.stlUrl, "/second.stl");
   assert.equal(find(zoomed, "a").props.href, "/second.stl");
   assert.equal(f.imports.length, 2);
+});
+
+function createFeedCard({ supportsIntersectionObserver = true } = {}) {
+  const observers = [];
+  const frames = new Map();
+  const states = [];
+  const refs = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let effect;
+  let updates = 0;
+  let frameId = 0;
+
+  class Observer {
+    constructor(callback, options) {
+      this.callback = callback;
+      this.options = options;
+      this.disconnectCount = 0;
+      observers.push(this);
+    }
+    observe(target) { this.target = target; }
+    disconnect() { this.disconnectCount++; }
+    deliver(...entries) { this.callback(entries); }
+  }
+
+  const { ArtworkCard } = load("../src/entities/artwork/ui/artwork-card.tsx", {
+    react: {
+      useRef: () => {
+        const index = refIndex++;
+        return refs[index] ??= { current: {} };
+      },
+      useEffect: setup => { effect = setup; },
+      useState: initial => {
+        const index = stateIndex++;
+        states[index] ??= initial;
+        return [states[index], value => {
+          updates++;
+          states[index] = value;
+        }];
+      },
+    },
+    "next/link": { default: "Link" },
+    "@/shared/ui/stl-preview": { StlViewer: "StlViewer" },
+  }, undefined, {
+    window: supportsIntersectionObserver ? { IntersectionObserver: Observer } : {},
+    IntersectionObserver: Observer,
+    getComputedStyle: () => ({ getPropertyValue: name => {
+      assert.equal(name, "--header-height");
+      return "100px";
+    } }),
+    requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame: id => { frames.delete(id); },
+  });
+
+  const artwork = { id: "1", title: "Fixture", stlUrl: "/feed.stl?signature=fixture" };
+  const render = () => {
+    stateIndex = 0;
+    refIndex = 0;
+    return ArtworkCard({ artwork });
+  };
+  const view = render();
+  return {
+    artwork, observers, frames, view, mount: () => effect(),
+    viewer: () => find(render(), "StlViewer")?.props,
+    get updates() { return updates; },
+  };
+}
+
+const visibleEntry = { isIntersecting: true, intersectionRect: { width: 20, height: 5 } };
+const edgeEntry = { isIntersecting: true, intersectionRect: { width: 20, height: 0 } };
+const outsideEntry = { isIntersecting: false, intersectionRect: { width: 0, height: 0 } };
+
+test("Feed separates near-viewport mounting from visible frame rendering", () => {
+  const card = createFeedCard();
+  assert.equal(card.viewer(), undefined);
+  const cleanup = card.mount();
+  const [proximity, visibility] = card.observers;
+  assert.equal(proximity.options.rootMargin, "200px");
+  assert(visibility, "Rendering needs an ongoing visibility observer");
+  assert.equal(visibility.options.rootMargin, "-100px 0px 0px");
+  assert(visibility.options.threshold > 0);
+  assert.equal(visibility.target, find(card.view, "Link").props.ref.current);
+  assert.notEqual(visibility.target, proximity.target);
+
+  proximity.deliver(outsideEntry);
+  assert.equal(card.viewer(), undefined);
+  proximity.deliver(visibleEntry);
+  assert.equal(proximity.disconnectCount, 1);
+  assert.equal(card.viewer().paused, true);
+  visibility.deliver(edgeEntry);
+  assert.equal(card.viewer().paused, true);
+
+  for (let pass = 0; pass < 3; pass++) {
+    // The latest record controls rendering during a quick scroll reversal.
+    visibility.deliver(outsideEntry, visibleEntry);
+    assert.equal(card.viewer().paused, false);
+    assert.equal(card.viewer().url, card.artwork.stlUrl);
+    const updates = card.updates;
+    visibility.deliver(visibleEntry);
+    assert.equal(card.updates, updates);
+    visibility.deliver(visibleEntry, pass === 0 ? edgeEntry : outsideEntry);
+    assert.equal(card.viewer().paused, true);
+  }
+  assert.equal(visibility.disconnectCount, 0);
+  cleanup();
+  assert.equal(visibility.disconnectCount, 1);
+});
+
+test("Feed ignores queued observer callbacks after cleanup and resets on a new card", () => {
+  const card = createFeedCard();
+  const cleanup = card.mount();
+  const [oldProximity, oldVisibility] = card.observers;
+  cleanup();
+
+  // Replay the setup and cleanup order used by Strict Mode.
+  const cleanupReplay = card.mount();
+  const [proximity, visibility] = card.observers.slice(2);
+  oldProximity.deliver(visibleEntry);
+  oldVisibility.deliver(visibleEntry);
+  assert.equal(card.updates, 0);
+  assert.equal(card.viewer(), undefined);
+
+  visibility.deliver(visibleEntry);
+  proximity.deliver(visibleEntry);
+  assert.equal(card.viewer().paused, false);
+  cleanupReplay();
+  const updates = card.updates;
+  visibility.deliver(outsideEntry);
+  assert.equal(card.updates, updates);
+
+  // Search removal and restoration mounts a new card with the same fixture.
+  const restored = createFeedCard();
+  assert.equal(restored.viewer(), undefined);
+  const cleanupRestored = restored.mount();
+  restored.observers[0].deliver(visibleEntry);
+  assert.equal(restored.viewer().paused, true);
+  cleanupRestored();
+});
+
+test("Feed retains the existing drawing behavior without IntersectionObserver", () => {
+  const card = createFeedCard({ supportsIntersectionObserver: false });
+  const cleanup = card.mount();
+  assert.equal(card.viewer(), undefined);
+  const queued = [...card.frames.values()][0];
+  cleanup();
+  assert.equal(card.frames.size, 0);
+  queued();
+  assert.equal(card.updates, 0);
+
+  const cleanupReplay = card.mount();
+  [...card.frames.values()][0]();
+  assert.equal(card.viewer().paused, false);
+  assert.equal(card.observers.length, 0);
+  cleanupReplay();
+});
+
+test("STL viewer switches frame policy without changing the Canvas or retry boundary identity", () => {
+  const url = "/feed.stl?signature=fixture";
+  const existing = StlViewer({ url });
+  assert.equal(find(existing, "Canvas").props.frameloop, "always");
+  assert.equal(find(existing, "OrbitControls").props.enableRotate, true);
+
+  const retryLoader = {};
+  for (const paused of [true, false, true, false]) {
+    const view = StlViewer({ url, paused, compact: true, autoRotate: true, interactive: false });
+    const boundary = find(view, "StlPreviewBoundary");
+    assert.equal(boundary.key, url);
+    assert.equal(boundary.props.url, url);
+    const canvas = boundary.props.children(retryLoader);
+    assert.equal(canvas.type, "Canvas");
+    assert.equal(canvas.key, undefined);
+    assert.equal(canvas.props.frameloop, paused ? "never" : "always");
+    const controls = find(canvas, "OrbitControls");
+    assert.equal(controls.key, undefined);
+    assert.equal(controls.props.autoRotate, true);
+    assert.equal(controls.props.enableRotate, false);
+    assert.equal(find(canvas, node => node.type?.name === "StlMesh").props.loader, retryLoader);
+  }
+});
+
+test("R3F stops settled frames offscreen and resumes an already loaded model", async (t) => {
+  const { createRoot } = await import("@react-three/fiber");
+  const { OrbitControls } = await import("three-stdlib");
+  const { Mesh } = await import("three");
+
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancel = globalThis.cancelAnimationFrame;
+  t.after(() => {
+    if (previousRaf) globalThis.requestAnimationFrame = previousRaf;
+    else delete globalThis.requestAnimationFrame;
+    if (previousCancel) globalThis.cancelAnimationFrame = previousCancel;
+    else delete globalThis.cancelAnimationFrame;
+  });
+  const callbacks = new Map();
+  let nextId = 0;
+  let time = 100;
+  t.mock.method(performance, "now", () => time);
+  globalThis.requestAnimationFrame = callback => {
+    callbacks.set(++nextId, callback);
+    return nextId;
+  };
+  globalThis.cancelAnimationFrame = id => { callbacks.delete(id); };
+  function step() {
+    time += 16;
+    const queued = [...callbacks.values()];
+    callbacks.clear();
+    for (const callback of queued) callback(time);
+  }
+
+  // The real R3F scheduler drives a renderer substitute without a WebGL context.
+  const canvas = {};
+  const rendered = [];
+  const gl = { domElement: canvas, render: scene => rendered.push([...scene.children]), setPixelRatio() {}, setSize() {} };
+  const root = createRoot(canvas);
+  let onCreated;
+  const created = new Promise(resolve => { onCreated = resolve; });
+  const configure = (paused) => {
+    const viewer = StlViewer({ url: "/feed.stl", compact: true, autoRotate: true, interactive: false, paused });
+    const { frameloop, camera } = find(viewer, "Canvas").props;
+    return root.configure({ gl, camera, frameloop, size: { width: 200, height: 120 }, onCreated });
+  };
+
+  try {
+    await configure(true);
+    const store = root.render(null);
+    await created;
+    const { camera, scene, invalidate } = store.getState();
+    const controls = new OrbitControls(camera);
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.8;
+    const onChange = () => invalidate();
+    controls.addEventListener("change", onChange);
+    const deltas = [];
+    const unsubscribe = store.getState().internal.subscribe({
+      current: (_state, delta) => { deltas.push(delta); controls.update(); },
+    }, -1, store);
+    try {
+      step();
+      const fixture = readFileSync(new URL("../public/models/cube.stl", import.meta.url));
+      const bytes = fixture.buffer.slice(fixture.byteOffset, fixture.byteOffset + fixture.byteLength);
+      const model = await Promise.resolve().then(() => new Mesh(new STLLoader().parse(bytes)));
+      scene.add(model);
+      invalidate();
+      step();
+      assert.equal(rendered.length, 0, "An STL finishing offscreen must not draw");
+
+      await configure(false);
+      step();
+      assert.deepEqual(rendered.at(-1), [model]);
+      await configure(true);
+      step();
+      step();
+      const pausedAt = rendered.length;
+      const position = camera.position.clone();
+      time += 10_000;
+      step();
+      assert.equal(rendered.length, pausedAt);
+      assert(camera.position.equals(position));
+
+      await configure(false);
+      step();
+      assert.equal(rendered.length, pausedAt + 1);
+      assert.deepEqual(rendered.at(-1), [model]);
+      assert.equal(store.getState().gl, gl);
+      assert.equal(store.getState().camera, camera);
+      assert.equal(store.getState().scene, scene);
+      assert(deltas.at(-1) >= 0 && deltas.at(-1) <= 0.02);
+      const movement = camera.position.distanceTo(position);
+      assert(movement > 0 && movement < 1, "Resuming must advance rotation by one frame");
+    } finally {
+      unsubscribe();
+      controls.removeEventListener("change", onChange);
+      controls.dispose();
+    }
+  } finally {
+    root.unmount();
+  }
 });
