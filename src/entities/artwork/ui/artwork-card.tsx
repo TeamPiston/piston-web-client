@@ -13,32 +13,68 @@ interface ArtworkCardProps {
 export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
   const detailHref = "/artwork/" + artwork.id;
   const viewerRef = useRef<HTMLDivElement>(null);
+  const previewBoundsRef = useRef<HTMLAnchorElement>(null);
   const [shouldRenderViewer, setShouldRenderViewer] = useState(false);
+  const [isViewerVisible, setIsViewerVisible] = useState(false);
 
   useEffect(() => {
     const viewerElement = viewerRef.current;
+    const previewBounds = previewBoundsRef.current;
 
-    if (!viewerElement) {
+    if (!viewerElement || !previewBounds) {
       return;
     }
 
-    if (!("IntersectionObserver" in window)) {
-      const frameId = globalThis.requestAnimationFrame(() => setShouldRenderViewer(true));
-      return () => globalThis.cancelAnimationFrame(frameId);
+    let active = true;
+    if (typeof window.IntersectionObserver !== "function") {
+      const frameId = globalThis.requestAnimationFrame(() => {
+        if (!active) return;
+        setIsViewerVisible(true);
+        setShouldRenderViewer(true);
+      });
+      return () => {
+        active = false;
+        globalThis.cancelAnimationFrame(frameId);
+      };
     }
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
+    const proximityObserver = new window.IntersectionObserver(
+      (entries) => {
+        if (active && entries.some((entry) => entry.isIntersecting)) {
           setShouldRenderViewer(true);
-          observer.disconnect();
+          proximityObserver.disconnect();
         }
       },
       { rootMargin: "200px" },
     );
 
-    observer.observe(viewerElement);
-    return () => observer.disconnect();
+    // The viewport root also clips to the desktop main scroller. Exclude the
+    // sticky header that covers the top of the mobile document viewport.
+    const headerHeight = getComputedStyle(viewerElement).getPropertyValue("--header-height").trim() || "0px";
+    let lastVisibility: boolean | undefined;
+    const visibilityObserver = new window.IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!active || !entry) return;
+
+        const { width, height } = entry.intersectionRect;
+        const isVisible = entry.isIntersecting && width > 0 && height > 0;
+        if (isVisible !== lastVisibility) {
+          lastVisibility = isVisible;
+          setIsViewerVisible(isVisible);
+        }
+      },
+      // Edge contact can already be intersecting at ratio zero.
+      { rootMargin: `-${headerHeight} 0px 0px`, threshold: Number.EPSILON },
+    );
+
+    proximityObserver.observe(viewerElement);
+    visibilityObserver.observe(previewBounds);
+    return () => {
+      active = false;
+      proximityObserver.disconnect();
+      visibilityObserver.disconnect();
+    };
   }, []);
 
   return (
@@ -47,9 +83,20 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
         ref={viewerRef}
         className="relative isolate flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[18px] border border-gray-100/50 bg-gray-50/50"
       >
-        <Link href={detailHref} aria-label={artwork.title + " 작품 상세 보기"} className="absolute inset-0 z-10 focus-visible:-outline-offset-2" />
+        <Link
+          ref={previewBoundsRef}
+          href={detailHref}
+          aria-label={artwork.title + " 작품 상세 보기"}
+          className="absolute inset-0 z-10 focus-visible:-outline-offset-2"
+        />
         {shouldRenderViewer ? (
-          <StlViewer url={artwork.stlUrl} compact autoRotate interactive={false} />
+          <StlViewer
+            url={artwork.stlUrl}
+            compact
+            autoRotate
+            interactive={false}
+            paused={!isViewerVisible}
+          />
         ) : (
           <div className="h-full w-full rounded-[18px] bg-[#f6f6f6]" />
         )}
