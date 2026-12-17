@@ -39,7 +39,8 @@ export type CreateApiState =
   | { phase: "idle" | "restoring" | "storage-unavailable" | "uncertain" }
   | { phase: "submitting"; kind: CreateRequestKind }
   | { phase: "pending" | "waiting-to-resume"; taskId: string }
-  | { phase: "succeeded"; result: SentChatMessage | Extract<MeshyTaskStatus, { status: "SUCCEEDED" }> }
+  | { phase: "succeeded"; result: SentChatMessage }
+  | { phase: "succeeded"; result: Extract<MeshyTaskStatus, { status: "SUCCEEDED" }>; origin: "created" | "recovered" }
   | { phase: "failed"; taskId: string; failureReason?: string }
   | { phase: "observing-stopped"; taskId: string; reason: ObservationStop }
   | { phase: "rejected"; message: string };
@@ -48,6 +49,7 @@ interface Operation {
   controller: AbortController;
   timer: ReturnType<typeof setTimeout> | null;
   unsubscribe: (() => void) | null;
+  createdMeshyTask?: string;
 }
 
 interface Lookup {
@@ -279,13 +281,15 @@ export function createApiGenerationFlow(
     if (!persist(request.id, null)) return;
     lookups.delete(key);
     complete(operation, result.status === "SUCCEEDED"
-      ? { phase: "succeeded", result }
+      ? { phase: "succeeded", result, origin: operation.createdMeshyTask === taskId ? "created" : "recovered" }
       : { phase: "failed", taskId, failureReason: result.failureReason });
   }
 
   function accept(operation: Operation, request: SavedCreateRequest, taskId: string, status: "accepted" | "conflict") {
     if (active !== operation) return;
     const next = { ...request, status, taskId };
+    // Only a successful creation response proves ownership by this live operation.
+    if (status === "accepted") operation.createdMeshyTask = taskId;
     if (persist(request.id, next)) schedule(operation, next);
   }
 

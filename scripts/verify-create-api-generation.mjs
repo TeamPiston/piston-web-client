@@ -92,7 +92,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   function registerEffect(phase, setup, dependencies) {
     const index = cursor++;
     const previous = effects.get(index);
-    if (!previous || dependencies.length !== previous.dependencies.length ||
+    if (!previous || !dependencies || !previous.dependencies || dependencies.length !== previous.dependencies.length ||
       dependencies.some((value, position) => !Object.is(value, previous.dependencies[position]))) {
       pendingEffects.push({ index, phase, setup, dependencies });
     }
@@ -184,6 +184,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
     "@/shared/ui": { PistonLogo: "PistonLogo" },
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
+
     "@/entities/session": { useAuth: () => typeof authenticated === "object" ? authenticated : { isLoggedIn: authenticated } },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
     "next/image": { default: "Image" },
@@ -293,9 +294,10 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     conflict(id) {
       return new (load(aliases["@/features/generate-3d-model"]).MeshyTaskConflictError)(this.error(409), id);
     },
-    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true, sessionId) {
+    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true, sessionId, printSimulation) {
+      const ModelAction = printSimulation ? function FixtureModelAction() { return null; } : undefined;
       return renderScoped(load(uiPath).ApiCreateWorkspace({
-        transport: injected, requestScope, sessionId, getVerifiedAccountScope: verifier, getHistory,
+        transport: injected, requestScope, sessionId, getVerifiedAccountScope: verifier, getHistory, ModelAction,
       }), commit);
     },
     renderPage() {
@@ -2224,4 +2226,90 @@ test("STL retry clears its busy control after an auth storage read failure and c
   assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
   assert.equal(Number(f.boundary().key.split(":").at(-1)) - Number(initialKey.split(":").at(-1)), 1);
   assert.equal(f.retryButton().disabled, false);
+});
+
+test("simulation opens only for a generated current conversation model and loses authorization on reset or unmount", async () => {
+  const h = harness();
+  const injected = { controller: {}, printers: { status: "ready", printers: [{ id: "3", name: "가짜 프린터" }] } };
+  let verified = true;
+  const render = (simulation = injected) => h.renderWorkspace(
+    h.transport, scope, () => verified ? scope : null, true, "fixture-session", simulation,
+  );
+  const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
+  assert.equal(action(render()), undefined);
+  const generate = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    element(render(), "form").onSubmit(formEvent());
+  };
+  generate();
+  assert.equal(action(render()), undefined);
+  h.calls[0].resolve({ taskId: "test-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId: "test-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+
+  assert.equal(action(render(null)), undefined, "ordinary API workspace must not expose the simulation");
+  const modelAction = action(render()).props;
+  assert.equal(modelAction.model.id, "test-meshy");
+  assert.equal(modelAction.getCurrent().sessionId, "fixture-session");
+  verified = false;
+  assert.equal(modelAction.getCurrent(), null);
+  verified = true;
+  button(render(), "입력 초기화").onClick();
+  assert.equal(modelAction.getCurrent(), null);
+  assert.equal(action(render()), undefined);
+
+  h.advance(5000);
+  generate();
+  h.calls[2].resolve({ taskId: "test-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[3].resolve({ taskId: "test-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(action(render()), undefined, "a returned task from the previous conversation is ineligible");
+
+  generate();
+  h.calls[4].resolve({ taskId: "fresh-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[5].resolve({ taskId: "fresh-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.ok(action(render()));
+  h.unmount();
+  assert.equal(modelAction.getCurrent(), null);
+});
+
+test("a conflict cannot make an earlier conversation model eligible after route reentry", async () => {
+  const h = harness();
+  const injected = { controller: {}, printers: { status: "ready", printers: [{ id: "3", name: "fixture" }] } };
+  const render = () => h.renderWorkspace(h.transport, scope, () => scope, true, "fixture-session", injected);
+  const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
+  const generate = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    element(render(), "form").onSubmit(formEvent());
+  };
+  generate();
+  h.calls[0].resolve({ taskId: "old-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId: "old-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.ok(action(render()));
+  button(render(), "입력 초기화").onClick();
+  assert.equal(action(render()), undefined);
+  h.unmount();
+  h.advance(5000);
+  generate();
+  h.calls[2].reject(h.conflict("old-meshy"));
+  await tick();
+  h.advance(5000);
+  h.calls[3].resolve({ taskId: "old-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  const tree = render();
+  assert.equal(action(tree), undefined, "a recovered task has no current-conversation proof");
+  const preview = find(tree, ({ type }) => type?.name === "PreviewErrorBoundary");
+  assert.match(preview.key, /^old-meshy:/, "the recovered task remains available for STL preview");
 });

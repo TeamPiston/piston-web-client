@@ -73,7 +73,7 @@ type GeneratedPreviewProps = Pick<PreviewPanelProps, "cameraDistance" | "modelPa
   children: ReactNode;
 };
 
-function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewErrors, children }: GeneratedPreviewProps) {
+export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewErrors, children }: GeneratedPreviewProps) {
   const [{ attempt, Viewer }, setViewer] = useState(() => ({ attempt: 0, Viewer: lazy(loadArtworkModelPreview) }));
 
   function retryViewer() {
