@@ -26,11 +26,16 @@ function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
   );
 }
 
+const ZOOM_DAMPING = 10;
+
 function PreviewOrbitControls({ cameraDistance }: { cameraDistance: number }) {
   const camera = useThree((state) => state.camera);
+  const invalidate = useThree((state) => state.invalidate);
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const previousDistanceRef = useRef(cameraDistance);
   const targetDistanceRef = useRef<number | null>(null);
+  const zoomRequestedAtRef = useRef<number | null>(null);
+  const previousZoomDeltaRef = useRef(0);
 
   useEffect(() => {
     const distanceChange = cameraDistance - previousDistanceRef.current;
@@ -40,25 +45,57 @@ function PreviewOrbitControls({ cameraDistance }: { cameraDistance: number }) {
       return;
     }
 
+    if (targetDistanceRef.current === null) {
+      zoomRequestedAtRef.current = performance.now();
+      previousZoomDeltaRef.current = 0;
+    }
     targetDistanceRef.current = MathUtils.clamp(
       (targetDistanceRef.current ?? controls.getDistance()) + distanceChange,
       controls.minDistance,
       controls.maxDistance,
     );
-  }, [cameraDistance]);
+    if (!document.hidden) invalidate();
+  }, [cameraDistance, invalidate]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      previousZoomDeltaRef.current = 0;
+      if (document.hidden || targetDistanceRef.current === null) return;
+      // Resume from the visibility transition, excluding time spent in the background.
+      zoomRequestedAtRef.current = performance.now();
+      invalidate();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    handleVisibilityChange();
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [invalidate]);
 
   // Update distance before OrbitControls applies its rotation and pan damping.
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     const targetDistance = targetDistanceRef.current;
-    if (!controls || targetDistance === null) {
+    if (!controls || targetDistance === null || document.hidden) {
       return;
     }
 
-    let nextDistance = MathUtils.damp(controls.getDistance(), targetDistance, 10, delta);
+    // Only the first zoom frame can include time before the user's request.
+    const requestedAt = zoomRequestedAtRef.current;
+    zoomRequestedAtRef.current = null;
+    const elapsed = requestedAt === null ? delta : Math.min(delta, (performance.now() - requestedAt) / 1000);
+    // Five damping time constants cover virtually the entire zoom. Allow a sustained
+    // slower cadence too, while smoothly discounting an unexpectedly long visible gap.
+    const regularInterval = Math.max(5 / ZOOM_DAMPING, previousZoomDeltaRef.current);
+    const overrun = Math.max(0, elapsed / regularInterval - 1);
+    const frameDelta = elapsed / (1 + overrun * overrun);
+    // Adapt to repeated slow frames without trusting an isolated stall as the new cadence.
+    previousZoomDeltaRef.current = Math.min(elapsed, regularInterval + frameDelta);
+    let nextDistance = MathUtils.damp(controls.getDistance(), targetDistance, ZOOM_DAMPING, frameDelta);
     if (Math.abs(nextDistance - targetDistance) < 0.01) {
       nextDistance = targetDistance;
       targetDistanceRef.current = null;
+    } else {
+      // Programmatic zoom must continue even below OrbitControls' change threshold.
+      invalidate();
     }
 
     camera.position.sub(controls.target).setLength(nextDistance).add(controls.target);
@@ -74,6 +111,8 @@ function PreviewOrbitControls({ cameraDistance }: { cameraDistance: number }) {
       maxDistance={90}
       onStart={() => {
         targetDistanceRef.current = null;
+        zoomRequestedAtRef.current = null;
+        previousZoomDeltaRef.current = 0;
       }}
     />
   );
@@ -138,7 +177,7 @@ export function ArtworkModelPreview({
   };
 
   const renderCanvas = (loader?: StlModelLoader) => (
-    <Canvas camera={initialCamera} frameloop={isStatic ? "demand" : "always"} shadows>
+    <Canvas camera={initialCamera} frameloop="demand" shadows>
       <ambientLight intensity={0.75} />
       <directionalLight position={[10, 15, 8]} intensity={1.1} />
       <Suspense fallback={null}>

@@ -5,7 +5,8 @@ import { Script } from "node:vm";
 import { Writable } from "node:stream";
 import test from "node:test";
 import * as React from "react";
-import { renderToPipeableStream } from "react-dom/server";
+import { renderToPipeableStream, renderToString } from "react-dom/server";
+import { createRequire } from "node:module";
 import * as reactJsx from "react/jsx-runtime";
 import ts from "typescript";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
@@ -56,6 +57,7 @@ test("fullscreen position is explicit and independent of viewer variant", () => 
     assert.match(top.props.className, /top-4/);
     assert.doesNotMatch(top.props.className, /bottom-4/);
     assert.equal(find(render(undefined), "Canvas").props.camera.position[2], 42);
+    assert.equal(find(render(undefined), "Canvas").props.frameloop, "demand");
   }
 });
 
@@ -68,6 +70,8 @@ test("preview errors are bounded outside Canvas and keyed to the model URL", () 
   assert(find(boundary, "Canvas"));
   const staticPreview = ArtworkModelPreview({ stlUrl: "/model.stl", static: true });
   assert.equal(find(staticPreview, "StlPreviewBoundary").props.canRetry, false);
+  assert.equal(find(staticPreview, "Canvas").props.frameloop, "demand");
+  assert.equal(find(staticPreview, node => node.type?.name === "PreviewOrbitControls"), undefined);
   const externallyHandled = ArtworkModelPreview({ stlUrl: "/model.stl", recoverOnError: false });
   assert.equal(find(externallyHandled, "StlPreviewBoundary"), undefined);
   assert(find(externallyHandled, "Canvas"));
@@ -756,6 +760,383 @@ test("R3F stops settled frames offscreen and resumes an already loaded model", a
       controls.dispose();
     }
   } finally {
-    root.unmount();
+    // Finish root removal and the global scheduler's queued frame before restoring RAF.
+    const previousAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      await React.act(async () => { root.unmount(); });
+      step();
+    } finally {
+      if (previousAct === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+      else globalThis.IS_REACT_ACT_ENVIRONMENT = previousAct;
+    }
+  }
+});
+
+test("interactive previews wake on model, camera and input changes and settle back to idle", async (t) => {
+  // Use the installed R3F reconciler and Drei controls. Replace only the DOM,
+  // WebGL renderer and network-dependent STL loader with local fixtures.
+  const require = createRequire(import.meta.url);
+  const fiber = require("@react-three/fiber");
+  const three = require("three");
+  const { Center } = require("@react-three/drei/core/Center.cjs.js");
+  const { OrbitControls } = require("@react-three/drei/core/OrbitControls.cjs.js");
+  fiber.extend({
+    AmbientLight: three.AmbientLight, DirectionalLight: three.DirectionalLight,
+    Group: three.Group, Mesh: three.Mesh, MeshStandardMaterial: three.MeshStandardMaterial,
+  });
+
+  const previous = {
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  const callbacks = new Map();
+  let nextId = 0;
+  let time = 100;
+  t.mock.method(performance, "now", () => time);
+  globalThis.requestAnimationFrame = callback => {
+    callbacks.set(++nextId, callback);
+    return nextId;
+  };
+  globalThis.cancelAnimationFrame = id => callbacks.delete(id);
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  function step(elapsed = 16) {
+    time += elapsed;
+    const queued = [...callbacks.values()];
+    callbacks.clear();
+    for (const callback of queued) callback(time);
+  }
+  function settle(elapsed = 16) {
+    for (let i = 0; callbacks.size && i < 500; i++) step(elapsed);
+    assert.equal(callbacks.size, 0, "Settled scene must stop requesting animation frames");
+  }
+
+  function eventTarget() {
+    const listeners = new Map();
+    return {
+      listeners,
+      addEventListener(type, listener) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(listener);
+      },
+      removeEventListener(type, listener) { listeners.get(type)?.delete(listener); },
+      emit(type, event) {
+        for (const listener of listeners.get(type) ?? []) listener({ type, preventDefault() {}, ...event });
+      },
+      listenerCount(type) {
+        return type ? (listeners.get(type)?.size ?? 0) : [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
+      },
+    };
+  }
+  const ownerDocument = { ...eventTarget(), hidden: false };
+  const canvas = {
+    ...eventTarget(), ownerDocument, style: {}, clientWidth: 300, clientHeight: 200,
+    releasePointerCapture() {},
+  };
+  const renders = [];
+  const sizes = [];
+  const gl = {
+    domElement: canvas,
+    render(scene) {
+      const models = [];
+      scene.traverseVisible(object => { if (object.isMesh) models.push(object); });
+      renders.push(models);
+    },
+    setPixelRatio() {},
+    setSize(width, height) { sizes.push([width, height]); },
+  };
+
+  const raw = readFileSync(new URL("../public/models/cube.stl", import.meta.url));
+  const geometry = new STLLoader().parse(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const replacement = geometry.clone();
+  let finishLoad;
+  const pendingGeometry = new Promise(resolve => { finishLoad = resolve; });
+  let canvasProps;
+  const { ArtworkModelPreview: InteractivePreview } = load("../src/features/stl-viewer/ui/artwork-model-preview.tsx", {
+    react: React,
+    "@react-three/fiber": { ...fiber, Canvas: props => { canvasProps = props; return null; } },
+    "@react-three/drei": { Center, OrbitControls },
+    "lucide-react": { Maximize2: () => null, Minimize2: () => null },
+    three,
+    "../model/use-stl-model": {
+      useStlModel: url => url === "/initial.stl" ? React.use(pendingGeometry) : replacement,
+    },
+    "@/shared/ui/stl-preview": {},
+  }, reactJsx, { performance, document: ownerDocument });
+  function sceneProps(props = {}) {
+    renderToString(React.createElement(InteractivePreview, {
+      stlUrl: "/initial.stl", variant: "create", recoverOnError: false, ...props,
+    }));
+    return canvasProps;
+  }
+
+  const first = sceneProps();
+  const root = fiber.createRoot(canvas);
+  let store;
+  const commit = async props => {
+    await React.act(async () => { store = root.render(props.children); });
+  };
+  try {
+    await root.configure({ gl, camera: first.camera, frameloop: first.frameloop, size: { width: 300, height: 200 } });
+    await commit(first);
+    const { camera, scene, controls } = store.getState();
+    assert(controls?.enableDamping);
+    assert.equal(store.getState().internal.subscribers.length, 2);
+
+    settle();
+    assert.equal(store.getState().frameloop, "demand");
+    assert.equal(renders.at(-1).length, 0);
+    let count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "Waiting for a suspended STL must remain idle");
+    await React.act(async () => { finishLoad(geometry); await pendingGeometry; });
+    settle();
+    assert(renders.length > count, "Resolving a suspended STL must request a frame");
+    assert.equal(renders.at(-1)[0].geometry, geometry);
+    const mesh = renders.at(-1)[0];
+
+    const initialDistance = controls.getDistance();
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "Loaded idle model must not render");
+    await commit(sceneProps({ cameraDistance: 38 }));
+    assert(callbacks.size > 0, "A zoom button must wake an idle canvas");
+    step();
+    const firstMovement = initialDistance - controls.getDistance();
+    assert(firstMovement > 0 && firstMovement < 2, "Idle elapsed time must not snap the zoom to its target");
+    await commit(sceneProps({ cameraDistance: 34 }));
+    // At a high refresh rate, the final steps can be smaller than the controls change threshold.
+    settle(8);
+    assert(Math.abs(controls.getDistance() - (initialDistance - 8)) < 1e-6, "Consecutive zoom targets must settle exactly");
+    assert.equal(renders.at(-1)[0], mesh);
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count);
+
+    // Repeat the consecutive zoom with slow frames, while keeping the prior high-refresh regression.
+    await commit(sceneProps({ cameraDistance: 38 }));
+    step();
+    await commit(sceneProps({ cameraDistance: 42 }));
+    const slowZoomStart = time;
+    const beforeSlowFrame = controls.getDistance();
+    step(100);
+    const afterSlowFrame = controls.getDistance();
+    settle(100);
+    t.diagnostic("100ms frame interval: consecutive zoom settled in " + (time - slowZoomStart) + "ms (simulated clock)");
+    assert(Math.abs(controls.getDistance() - initialDistance) < 1e-6);
+    assert(Math.abs(afterSlowFrame - three.MathUtils.damp(beforeSlowFrame, initialDistance, 10, 0.1)) < 1e-6,
+      "Active zoom must use the actual elapsed time between slow frames");
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "Slow zoom completion must return to idle");
+
+    const intervals = [8.3, 16.7, 33.3, 50, 100, 200, 249, 250, 251, 300, 499, 500, 501];
+    const timingResults = [];
+    for (const interval of intervals) {
+      await commit(sceneProps({ cameraDistance: 38 }));
+      step();
+      await commit(sceneProps({ cameraDistance: 34 }));
+      const started = time;
+      const target = initialDistance - 8;
+      const beforeFrame = controls.getDistance();
+      step(interval);
+      const afterFrame = controls.getDistance();
+      settle(interval);
+      const remaining = Math.abs(beforeFrame - target);
+      const expected = three.MathUtils.damp(beforeFrame, target, 10, interval / 1000);
+      timingResults.push({
+        interval, duration: time - started,
+        progress: Math.abs(afterFrame - beforeFrame) / remaining,
+        expectedProgress: Math.abs(expected - beforeFrame) / remaining,
+        requiredTime: Math.log(remaining / 0.01) * 100,
+      });
+      assert(Math.abs(controls.getDistance() - target) < 1e-6);
+      await commit(sceneProps({ cameraDistance: 42 }));
+      settle();
+      assert(Math.abs(controls.getDistance() - initialDistance) < 1e-6);
+    }
+    for (const result of timingResults) {
+      t.diagnostic(result.interval + "ms interval: " + result.duration.toFixed(1) +
+        "ms to settle; first frame " + (result.progress * 100).toFixed(2) + "% (simulated clock)");
+    }
+    for (const { interval, duration, progress, expectedProgress, requiredTime } of timingResults) {
+      assert(Math.abs(progress - expectedProgress) < 1e-6, "Active interpolation must reflect " + interval + "ms");
+      assert(duration >= requiredTime - 1e-6 && duration <= requiredTime + 2 * interval + 1e-6,
+        "Completion must track elapsed time, allowing frame quantization and a final control redraw");
+    }
+
+    await commit(sceneProps({ cameraDistance: 34 }));
+    step();
+    const variableTarget = initialDistance - 8;
+    for (const interval of [8.3, 33.3, 100, 249, 251, 50, 300, 16.7]) {
+      if (!callbacks.size) break;
+      const beforeFrame = controls.getDistance();
+      const expected = three.MathUtils.damp(beforeFrame, variableTarget, 10, interval / 1000);
+      step(interval);
+      assert(Math.abs(controls.getDistance() - (Math.abs(expected - variableTarget) < 0.01 ? variableTarget : expected)) < 1e-6,
+        "Irregular frame intervals must continue interpolation without a boundary discontinuity");
+    }
+    settle();
+    assert(Math.abs(controls.getDistance() - variableTarget) < 1e-6);
+    await commit(sceneProps({ cameraDistance: 42 }));
+    settle();
+    assert(Math.abs(controls.getDistance() - initialDistance) < 1e-6);
+
+    // Ignore a long suspension even if the zoom has already started before the pause.
+    await commit(sceneProps({ cameraDistance: 34 }));
+    const beforeWake = controls.getDistance();
+    step();
+    const afterWake = controls.getDistance();
+    assert(Math.abs(afterWake - three.MathUtils.damp(beforeWake, initialDistance - 8, 10, 0.016)) < 1e-6,
+      "Time spent idle before the zoom request must not be counted toward the first step");
+    step();
+    const beforePause = controls.getDistance();
+    step(10_000);
+    const afterPause = controls.getDistance();
+    assert(afterPause < beforePause && afterPause > (beforePause + initialDistance - 8) / 2,
+      "A background pause during zoom must not snap the camera to its target");
+    step(10_000);
+    const afterSecondPause = controls.getDistance();
+    assert(afterSecondPause < afterPause && afterSecondPause > (afterPause + initialDistance - 8) / 2,
+      "An isolated stall must not become a new full-duration frame budget");
+    settle();
+    assert(Math.abs(controls.getDistance() - (initialDistance - 8)) < 1e-6);
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "A resumed zoom must also return to idle");
+
+    // Unlike a slow visible frame, a visibility transition establishes an actual pause.
+    assert.equal(ownerDocument.listenerCount("visibilitychange"), 1);
+    await commit(sceneProps({ cameraDistance: 42 }));
+    step();
+    const beforeHidden = controls.getDistance();
+    ownerDocument.hidden = true;
+    ownerDocument.emit("visibilitychange", {});
+    step(10_000);
+    assert.equal(controls.getDistance(), beforeHidden, "A hidden page must not advance button zoom");
+    settle();
+    assert.equal(callbacks.size, 0);
+    ownerDocument.hidden = false;
+    ownerDocument.emit("visibilitychange", {});
+    assert(callbacks.size > 0, "Visibility restoration must wake the pending zoom");
+    step();
+    assert(Math.abs(controls.getDistance() - three.MathUtils.damp(beforeHidden, initialDistance, 10, 0.016)) < 1e-6,
+      "Only time after visibility restoration contributes to the first resumed frame");
+    settle();
+    assert(Math.abs(controls.getDistance() - initialDistance) < 1e-6);
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "Visibility restoration must not create a perpetual loop");
+
+    await commit(sceneProps({ cameraDistance: 34 }));
+    step();
+    const beforeExtremeFrame = controls.getDistance();
+    step(1000);
+    assert(controls.getDistance() < beforeExtremeFrame);
+    step(1000);
+    assert(Math.abs(controls.getDistance() - variableTarget) < 1e-6,
+      "The observed sustained cadence should be incorporated instead of extending every slow frame");
+    settle(1000);
+    await commit(sceneProps({ cameraDistance: 42 }));
+    settle();
+
+    ownerDocument.hidden = true;
+    ownerDocument.emit("visibilitychange", {});
+    const hiddenIdleDistance = controls.getDistance();
+    await commit(sceneProps({ cameraDistance: 34 }));
+    assert.equal(callbacks.size, 0, "A zoom requested while hidden must wait for visibility");
+    step(10_000);
+    assert.equal(controls.getDistance(), hiddenIdleDistance);
+    ownerDocument.hidden = false;
+    ownerDocument.emit("visibilitychange", {});
+    assert(callbacks.size > 0);
+    settle();
+    assert(Math.abs(controls.getDistance() - variableTarget) < 1e-6);
+    ownerDocument.hidden = true;
+    ownerDocument.emit("visibilitychange", {});
+    ownerDocument.hidden = false;
+    ownerDocument.emit("visibilitychange", {});
+    assert.equal(callbacks.size, 0, "A visibility transition with no pending zoom must stay idle");
+
+    const pointer = (pointerId, pointerType, x, y) => ({
+      pointerId, pointerType, button: 0, clientX: x, clientY: y, pageX: x, pageY: y,
+    });
+    await commit(sceneProps({ cameraDistance: 30 }));
+    step();
+    const interruptedDistance = controls.getDistance();
+    canvas.emit("pointerdown", pointer(1, "mouse", 100, 100));
+    ownerDocument.emit("pointermove", pointer(1, "mouse", 125, 115));
+    ownerDocument.emit("pointerup", pointer(1, "mouse", 125, 115));
+    const releasePosition = camera.position.clone();
+    count = renders.length;
+    settle();
+    assert(renders.length > count + 1, "Drei change events must sustain drag damping");
+    assert(camera.position.distanceTo(releasePosition) > 0.1, "Camera must keep moving after drag release");
+    assert(Math.abs(controls.getDistance() - interruptedDistance) < 1e-6, "Direct manipulation must cancel a pending button zoom");
+    assert.equal(ownerDocument.listenerCount(), 1);
+    assert.equal(ownerDocument.listenerCount("visibilitychange"), 1);
+
+    const wheelDistance = controls.getDistance();
+    canvas.emit("wheel", { deltaY: -100 });
+    count = renders.length;
+    settle();
+    assert(renders.length > count);
+    assert(controls.getDistance() < wheelDistance);
+
+    const pinchDistance = controls.getDistance();
+    canvas.emit("pointerdown", pointer(2, "touch", 100, 100));
+    canvas.emit("pointerdown", pointer(3, "touch", 150, 100));
+    ownerDocument.emit("pointermove", pointer(3, "touch", 180, 100));
+    ownerDocument.emit("pointerup", pointer(3, "touch", 180, 100));
+    ownerDocument.emit("pointerup", pointer(2, "touch", 100, 100));
+    count = renders.length;
+    settle();
+    assert(renders.length > count);
+    assert(controls.getDistance() < pinchDistance);
+    assert.equal(ownerDocument.listenerCount(), 1);
+    assert.equal(ownerDocument.listenerCount("visibilitychange"), 1);
+
+    count = renders.length;
+    await commit(sceneProps({ cameraDistance: 30, stlUrl: "/replacement.stl", color: "#ff0000", scale: [2, 1, 1] }));
+    settle();
+    assert(renders.length > count, "Model and material changes must wake a settled canvas");
+    assert.equal(renders.at(-1)[0], mesh);
+    assert.equal(mesh.geometry, replacement);
+    assert.equal(mesh.material.color.getHexString(), "ff0000");
+    assert.equal(mesh.scale.x, 2);
+
+    count = renders.length;
+    store.getState().setSize(400, 400);
+    settle();
+    assert(renders.length > count, "Resizing must wake the canvas");
+    assert.deepEqual(sizes.at(-1), [400, 400]);
+    assert.equal(camera.aspect, 1);
+    assert.equal(store.getState().camera, camera);
+    assert.equal(store.getState().scene, scene);
+    assert.equal(store.getState().gl, gl);
+    assert.equal(store.getState().controls, controls);
+
+    count = renders.length;
+    step(10_000);
+    assert.equal(renders.length, count, "Interaction, model updates and resizing must return to idle");
+    // Dispose during an in-progress drag, including document-level subscriptions.
+    canvas.emit("pointerdown", pointer(4, "mouse", 100, 100));
+    assert.equal(ownerDocument.listenerCount("pointermove"), 1);
+    assert.equal(ownerDocument.listenerCount("pointerup"), 1);
+    await React.act(async () => { root.render(null); });
+    assert.equal(canvas.listenerCount(), 0);
+    assert.equal(ownerDocument.listenerCount(), 0);
+    assert.equal(store.getState().internal.subscribers.length, 0);
+    settle();
+  } finally {
+    await React.act(async () => { root.unmount(); });
+    step();
   }
 });
