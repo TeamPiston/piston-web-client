@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import ts from "typescript";
+import { memo } from "react";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hookPath = "src/page-slices/create/model/use-create-attachments.ts";
@@ -56,6 +57,7 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     }
   }
   const react = {
+    memo,
     useState(initial) {
       const slot = cursor++;
       if (!(slot in slots)) {

@@ -179,13 +179,13 @@ export default function CreateWorkspace() {
     }
   };
 
-  const handleZoom = (direction: "in" | "out") => {
+  const handleZoom = useCallback((direction: "in" | "out") => {
     setCameraDistance((currentDistance) =>
       direction === "in"
         ? Math.max(26, currentDistance - 4)
         : Math.min(70, currentDistance + 4),
     );
-  };
+  }, []);
 
   const handleNewChat = () => {
     resetGeneration();

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { Header } from "@/widgets/header";
@@ -15,7 +15,7 @@ import {
   type GetVerifiedCreateAccountScope,
 } from "../model/create-api-generation-flow";
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
-import type { ChatMessage, DesignVersion } from "../model/types";
+import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
 import { useCreateChatHistory, type GetCreateHistory } from "../model/use-create-chat-history";
 import { ChatPanel } from "./components/chat-panel";
@@ -282,14 +282,24 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
     previewRetry.scope.requestScope === requestScope;
-  const serverIds = new Set(history.chats.map(({ chatId }) => chatId));
-  const messages: ChatMessage[] = [
-    ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
-      id: chatId, role: role === "USER" ? "user" : "assistant",
-      content: imageUrl ? message + "\n이미지 첨부" : message,
-    })),
-    ...receivedReplies.filter(({ id }) => !serverIds.has(id)),
-  ];
+  const messages = useMemo<ChatMessage[]>(() => {
+    const serverIds = new Set(history.chats.map(({ chatId }) => chatId));
+    return [
+      ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
+        id: chatId, role: role === "USER" ? "user" : "assistant",
+        content: imageUrl ? message + "\n이미지 첨부" : message,
+      })),
+      ...receivedReplies.filter(({ id }) => !serverIds.has(id)),
+    ];
+  }, [history.chats, receivedReplies]);
+  const stlUrl = model?.stlUrl ?? "";
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
+    stlUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl]);
+  const handleZoom = useCallback((direction: "in" | "out") => {
+    setCameraDistance((distance) =>
+      direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
+  }, []);
 
   useLayoutEffect(() => {
     if (!modelActionContext) return;
@@ -592,11 +602,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 isPrintBlocked
                 isPrintCheckFailed={false}
                 isPrintStatusChecking={false}
-                modelParams={{ stlUrl: model?.stlUrl ?? "", color: "#9ca3af", scale: [1, 1, 1] }}
+                modelParams={modelParams}
                 printSuccessPhase="hidden"
                 recoverPreviewErrors={false}
-                onZoom={(direction) => setCameraDistance((distance) =>
-                  direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4))}
+                onZoom={handleZoom}
               />
             </PreviewErrorBoundary>
             {ModelAction && modelActionContext && model?.stlUrl && (
