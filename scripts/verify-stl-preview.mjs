@@ -227,6 +227,7 @@ test("Create loads the viewer only for a generated model and reserves its space"
   const { PreviewPanel } = load("../src/page-slices/create/ui/components/preview-panel.tsx", {
     react: {
       Component: class {},
+      memo: React.memo,
       Suspense: "Suspense",
       lazy(load) {
         loadViewer = load;
@@ -242,12 +243,12 @@ test("Create loads the viewer only for a generated model and reserves its space"
     "@/shared/ui": { PistonLogo: "PistonLogo" },
   });
   const inputs = { modelParams: { stlUrl: "/model.stl" }, printSuccessPhase: "hidden" };
-  const empty = PreviewPanel({ ...inputs, isGenerated: false });
+  const empty = PreviewPanel.type({ ...inputs, isGenerated: false });
   assert(find(empty, "PistonLogo"));
   assert.equal(find(empty, "Suspense"), undefined);
   assert.equal(viewerImports, 0);
 
-  const generated = renderGeneratedPreview(PreviewPanel({ ...inputs, isGenerated: true }), ({ type, props }) => type(props));
+  const generated = renderGeneratedPreview(PreviewPanel.type({ ...inputs, isGenerated: true }), ({ type, props }) => type(props));
   assert.equal(viewerImports, 0);
   const { fallback } = find(generated, "Suspense").props;
   assert.equal(fallback.props.role, "status");
@@ -273,7 +274,7 @@ function previewFixture() {
   }
   const { PreviewPanel } = load("../src/page-slices/create/ui/components/preview-panel.tsx", {
     react: {
-      Component, lazy: React.lazy, Suspense: "Suspense",
+      Component, lazy: React.lazy, memo: React.memo, Suspense: "Suspense",
       useState(initialize) {
         const owner = component;
         if (!state.has(owner)) state.set(owner, initialize());
@@ -295,7 +296,7 @@ function previewFixture() {
   });
   function render(props = {}) {
     component = "panel";
-    const panel = PreviewPanel({
+    const panel = PreviewPanel.type({
       isGenerated: true, cameraDistance: 42,
       modelParams: { stlUrl: "/fixture.stl" }, printSuccessPhase: "hidden", ...props,
     });

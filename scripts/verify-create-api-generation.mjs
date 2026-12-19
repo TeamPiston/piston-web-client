@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import ts from "typescript";
+import { memo } from "react";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modelPath = "src/page-slices/create/model/create-api-generation-flow.ts";
@@ -74,6 +75,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   let scopedKey;
   let historyCommit;
   let nextHistoryCommit;
+  const memoProps = new Map();
   const jsxs = (type, props, key) => ({ type, props, key });
   function renderPanels(tree) {
     if (Array.isArray(tree)) return tree.map(renderPanels);
@@ -82,6 +84,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     if (type?.name === "ChatHistoryCommit") {
       nextHistoryCommit = { type, props };
       return renderPanels(props.children);
+    }
+    // Keep rendering memoized components for the existing DOM contract tests,
+    // but record their actual default comparison inputs for bailout regressions.
+    if (type?.$$typeof === Symbol.for("react.memo")) {
+      assert.equal(type.compare, null, "Use React's default shallow prop comparison");
+      memoProps.set(type.type.name, props);
+      return renderPanels(type.type(props));
     }
     if (typeof type === "function" && ["ChatPanel", "GeneratedPreview", "PreviewPanel", "VersionHistory"].includes(type.name)) {
       return renderPanels(type(props));
@@ -119,6 +128,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     }
     cursor = 0;
     nextHistoryCommit = undefined;
+    memoProps.clear();
     const tree = renderPanels(entry.type(entry.props));
     if (commit) {
       const previousProps = historyCommit?.props;
@@ -143,6 +153,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   }
   const react = {
     Component: class {},
+    memo,
     Suspense: "Suspense",
     lazy: () => "ArtworkModelPreview",
     useState(initial) {
@@ -162,6 +173,15 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     useEffect: (setup, dependencies) => registerEffect("passive", setup, dependencies),
     useLayoutEffect: (setup, dependencies) => registerEffect("layout", setup, dependencies),
     useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
+    useMemo(calculate, deps) {
+      const index = cursor++;
+      const previous = slots[index];
+      if (!previous || deps.length !== previous.deps.length ||
+          deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+        slots[index] = { value: calculate(), deps };
+      }
+      return slots[index].value;
+    },
     useCallback(callback, deps) {
       if (!deps) return callback;
       const index = cursor++;
@@ -260,6 +280,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     })]));
   return {
     calls, transport, storage, auth, clearedModels,
+    memoProps: (name) => memoProps.get(name),
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
     renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a") {
       return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId }));
@@ -388,6 +409,71 @@ const historyRow = (id) => ({
 });
 const historyRows = (first, count) => Array.from({ length: count }, (_, index) => historyRow(first + index));
 const moreHistoryLabel = "이전 채팅 기록 더 보기";
+
+function assertStableMemoProps(before, after) {
+  assert(before && after, "Expected a React.memo boundary");
+  assert.deepEqual(Object.keys(after), Object.keys(before));
+  for (const key of Object.keys(before)) {
+    assert(Object.is(after[key], before[key]), "Unexpected changed memo prop: " + key);
+  }
+}
+
+test("draft edits preserve API message-list and empty-preview memo inputs while pagination updates rows", async () => {
+  const { h, render, requests } = apiHarness((url, options) => {
+    assert.equal(options.method, "GET");
+    return Response.json(url.searchParams.has("cursor")
+      ? { hasNext: false, nextCursor: null, chats: historyRows(1, 10) }
+      : { hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+  });
+  render();
+  await tick();
+  let tree = render();
+  const list = h.memoProps("ChatMessageList");
+  const preview = h.memoProps("PreviewPanel");
+  assert.equal(list.messages.length, 30);
+  assert.equal(preview.isGenerated, false);
+  for (const draft of ["안", "안녕", "안녕하세요", ""]) {
+    element(tree, "textarea").onChange({ currentTarget: { value: draft } });
+    tree = render();
+    assert.equal(element(tree, "textarea").value, draft);
+    assertStableMemoProps(list, h.memoProps("ChatMessageList"));
+    assertStableMemoProps(preview, h.memoProps("PreviewPanel"));
+  }
+  assert.equal(requests.length, 1, "Typing alone must not dispatch a request");
+  button(tree, moreHistoryLabel).onClick();
+  await tick();
+  render();
+  const expanded = h.memoProps("ChatMessageList");
+  assert.notEqual(expanded.messages, list.messages);
+  assert.deepEqual(Array.from(expanded.messages, ({ id }) => id), Array.from({ length: 40 }, (_, i) => String(i + 1)));
+  assertStableMemoProps(preview, h.memoProps("PreviewPanel"));
+  assert.equal(requests.length, 2);
+  h.unmount();
+});
+
+test("draft edits preserve a generated API preview while zoom and model changes update it", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  let tree = f.render();
+  const first = f.h.memoProps("PreviewPanel");
+  assert.equal(first.isGenerated, true);
+  assert.equal(first.modelParams.stlUrl, f.modelUrl("first"));
+  element(tree, "textarea").onChange({ currentTarget: { value: "New unsent draft" } });
+  tree = f.render();
+  assertStableMemoProps(first, f.h.memoProps("PreviewPanel"));
+  first.onZoom("in");
+  f.render();
+  const zoomed = f.h.memoProps("PreviewPanel");
+  assert.equal(zoomed.cameraDistance, 38);
+  assert.equal(zoomed.modelParams, first.modelParams);
+  await f.finishGeneration(f.startGeneration(), "second");
+  f.render();
+  const second = f.h.memoProps("PreviewPanel");
+  assert.equal(second.modelParams.stlUrl, f.modelUrl("second"));
+  assert.equal(second.cameraDistance, 42);
+  assert.notEqual(second.modelParams, first.modelParams);
+  f.h.unmount();
+});
 
 function fixtureChatLayout({ inner = true, innerHeight = 320, headerHeight = 0, errorHeight = () => 0 } = {}) {
   const scrollCalls = [];

@@ -2,7 +2,7 @@
 
 import { CornerDownLeft, Menu, Plus, X } from "lucide-react";
 import Image from "next/image";
-import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from "react";
+import { memo, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 import type { AttachedImage, ChatMessage } from "../../model/types";
@@ -45,6 +45,60 @@ interface ChatPanelProps {
   onToggleHistory: () => void;
 }
 
+type ChatMessageListProps = Pick<ChatPanelProps,
+  "messageListRef" | "messages" | "isLoading" | "showLoadingCard" | "isPrintBlocked" | "onAutoFix">;
+
+const ChatMessageList = memo(function ChatMessageList({
+  messageListRef, messages, isLoading, showLoadingCard, isPrintBlocked, onAutoFix,
+}: ChatMessageListProps) {
+  const latestPrintWarningId = [...messages].reverse().find((message) => message.hasPrintIssue)?.id;
+
+  return (
+    <div
+      ref={messageListRef}
+      className={`min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-1 pt-4${messageListRef ? " [overflow-anchor:none]" : ""}`}
+    >
+      {messages.map((message) => (
+        <div
+          key={message.id}
+          data-chat-id={messageListRef ? message.id : undefined}
+          tabIndex={messageListRef ? -1 : undefined}
+          className={message.role === "user" ? "flex justify-end" : "flex justify-start"}
+        >
+          {message.isCopyrightIssue && message.copyrightWarning ? (
+            <CopyrightWarningCard warning={message.copyrightWarning} />
+          ) : message.printCorrection ? (
+            <PrintCorrectionCard correction={message.printCorrection} />
+          ) : message.hasPrintIssue && message.printWarning ? (
+            <PrintWarningCard
+              warning={message.printWarning}
+              isDisabled={
+                isLoading ||
+                !isPrintBlocked ||
+                message.isPrintIssueResolved === true ||
+                message.id !== latestPrintWarningId
+              }
+              onAutoFix={() => onAutoFix?.(message.id)}
+            />
+          ) : (
+            <p
+              className={[
+                "max-w-[88%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-6",
+                message.role === "user"
+                  ? "rounded-br-md bg-[#5a7bff] text-white"
+                  : "rounded-bl-md border border-gray-200 bg-white text-gray-950",
+              ].join(" ")}
+            >
+              {message.content}
+            </p>
+          )}
+        </div>
+      ))}
+      {isLoading && showLoadingCard && <AiLoadingCard />}
+    </div>
+  );
+});
+
 export function ChatPanel({
   historyControls,
   historyMenuExpanded,
@@ -77,7 +131,6 @@ export function ChatPanel({
   onToggleHistory,
 }: ChatPanelProps) {
   const composerDisabled = isLoading || submissionDisabled;
-  const latestPrintWarningId = [...messages].reverse().find((message) => message.hasPrintIssue)?.id;
 
   return (
     <section className="relative flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-20 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
@@ -113,48 +166,14 @@ export function ChatPanel({
         ].join(" ")}
       >
         {isGenerated || isLoading || messages.length > 0 ? (
-          <div
-            ref={messageListRef}
-            className={`min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-1 pt-4${messageListRef ? " [overflow-anchor:none]" : ""}`}
-          >
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                data-chat-id={messageListRef ? message.id : undefined}
-                tabIndex={messageListRef ? -1 : undefined}
-                className={message.role === "user" ? "flex justify-end" : "flex justify-start"}
-              >
-                {message.isCopyrightIssue && message.copyrightWarning ? (
-                  <CopyrightWarningCard warning={message.copyrightWarning} />
-                ) : message.printCorrection ? (
-                  <PrintCorrectionCard correction={message.printCorrection} />
-                ) : message.hasPrintIssue && message.printWarning ? (
-                  <PrintWarningCard
-                    warning={message.printWarning}
-                    isDisabled={
-                      isLoading ||
-                      !isPrintBlocked ||
-                      message.isPrintIssueResolved === true ||
-                      message.id !== latestPrintWarningId
-                    }
-                    onAutoFix={() => onAutoFix?.(message.id)}
-                  />
-                ) : (
-                  <p
-                    className={[
-                      "max-w-[88%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-6",
-                      message.role === "user"
-                        ? "rounded-br-md bg-[#5a7bff] text-white"
-                        : "rounded-bl-md border border-gray-200 bg-white text-gray-950",
-                    ].join(" ")}
-                  >
-                    {message.content}
-                  </p>
-                )}
-              </div>
-            ))}
-            {isLoading && showLoadingCard && <AiLoadingCard />}
-          </div>
+          <ChatMessageList
+            messageListRef={messageListRef}
+            messages={messages}
+            isLoading={isLoading}
+            showLoadingCard={showLoadingCard}
+            isPrintBlocked={isPrintBlocked}
+            onAutoFix={onAutoFix}
+          />
         ) : (
           <div className="flex flex-1 items-end justify-center pb-3">
             <h1 className="text-center text-xl font-medium text-gray-950">

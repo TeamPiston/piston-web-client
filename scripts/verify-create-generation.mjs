@@ -39,6 +39,34 @@ test("an accepted prompt invalidates a pending print check without blocking a ne
   assert.equal(harness.props("PreviewPanel").isPrintStatusChecking, false);
 });
 
+test("Mock draft edits keep message and preview props stable without stale warning or zoom state", (context) => {
+  const harness = workspace(context);
+  generate(harness, "얇은 연필꽂이");
+  const beforeChat = harness.props("ChatPanel");
+  const beforePreview = harness.props("PreviewPanel");
+  assert.equal(beforeChat.isPrintBlocked, true);
+  for (const draft of ["다", "다음", "다음 디자인", ""]) {
+    harness.props("ChatPanel").onDraftChange(draft);
+    const chat = harness.props("ChatPanel");
+    assert.equal(chat.draft, draft);
+    assert.equal(chat.messages, beforeChat.messages);
+    assert.equal(chat.onAutoFix, beforeChat.onAutoFix);
+    const preview = harness.props("PreviewPanel");
+    for (const key of Object.keys(beforePreview)) {
+      assert(Object.is(preview[key], beforePreview[key]), "Unexpected changed preview prop: " + key);
+    }
+  }
+  beforePreview.onZoom("in");
+  assert.equal(harness.props("PreviewPanel").cameraDistance, 38);
+  assert.equal(harness.props("PreviewPanel").modelParams, beforePreview.modelParams);
+  beforeChat.onAutoFix(beforeChat.messages.at(-1).id);
+  const corrected = harness.props("ChatPanel");
+  assert.equal(corrected.isPrintBlocked, false);
+  assert.notEqual(corrected.messages, beforeChat.messages);
+  assert.notEqual(corrected.onAutoFix, beforeChat.onAutoFix);
+  assert.equal(harness.props("PreviewPanel").isPrintBlocked, false);
+});
+
 test("first generation keeps message order, 1800 ms loading, three versions and v3 selection", (context) => {
   const harness = workspace(context);
   assert.equal(history(harness).selectedVersionId, "v3");

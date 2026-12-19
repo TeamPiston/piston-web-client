@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, Minus, Move3d, Plus, RotateCw } from "lucide-react";
-import { Component, lazy, Suspense, useState, type ReactNode, type RefObject } from "react";
+import { Component, lazy, memo, Suspense, useState, type ReactNode, type RefObject } from "react";
 import { PistonLogo } from "@/shared/ui";
 import type { PrintSuccessPhase, ResolvedArtworkModelParams } from "../../model/types";
 
@@ -104,7 +104,7 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
   );
 }
 
-export function PreviewPanel({
+export const PreviewPanel = memo(function PreviewPanel({
   cameraDistance,
   isGenerated,
   isPrintBlocked,
@@ -233,4 +233,4 @@ export function PreviewPanel({
       </p>
     </section>
   );
-}
+});
