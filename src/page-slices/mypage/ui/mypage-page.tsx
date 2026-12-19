@@ -13,7 +13,7 @@ import {
   type PrintTask,
 } from "@/entities/print";
 import { AccountDeletionSessionChangedError, deleteCurrentAccount, useAuth } from "@/entities/session";
-import { ApiAuthPreflightError } from "@/shared/api";
+import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import { captureAuth } from "@/shared/api/auth";
 import {
   deleteMockDesign,
@@ -32,7 +32,12 @@ import { ApiPrinterManagementPage, PrinterManagementPage } from "./printer-manag
 import { PrintStatusDetailModal } from "./print-status-detail-modal";
 
 type PrintLoadError = "auth" | "request";
-type PrintReads = { pending: AbortController | null };
+type PrintResume = "none" | "awaiting-visibility" | "queued" | "refreshing" | "failed";
+type PrintReads = {
+  pending: AbortController | null;
+  resume: PrintResume;
+  isPrinting: boolean | null;
+};
 
 export default function MyPage() {
   return <Suspense fallback={null}><MyPageContent /></Suspense>;
@@ -124,11 +129,13 @@ function MyProfilePage() {
     router.replace("/login");
   };
 
-  const loadCurrentPrint = useCallback(async () => {
+  const loadCurrentPrint = useCallback(async function loadCurrentPrint(resumeRefresh = false) {
     const reads = printReads.current;
     if (!reads || (!isMock && (!isLoggedIn || isRestoring || !userId || !apiSessionId))) return;
 
     const showAuthError = () => {
+      reads.resume = "none";
+      reads.isPrinting = false;
       setPrintTask(undefined);
       setSelectedPrintTask(null);
       setPrintLoadError("auth");
@@ -142,14 +149,21 @@ function MyProfilePage() {
       return;
     }
 
-    if (reads.pending) return;
+    if (reads.pending) {
+      if (resumeRefresh) reads.resume = "queued";
+      return;
+    }
+    if (resumeRefresh) reads.resume = "refreshing";
     const controller = new AbortController();
     reads.pending = controller;
-    let result: { task: PrintTask | null } | { error: PrintLoadError };
+    let result: { task: PrintTask | null } | { error: PrintLoadError; authorizationDenied: boolean };
     try {
       result = { task: await getCurrentPrintTask(controller.signal, snapshot) };
     } catch (error) {
-      result = { error: error instanceof ApiAuthPreflightError ? "auth" : "request" };
+      result = {
+        error: error instanceof ApiAuthPreflightError ? "auth" : "request",
+        authorizationDenied: error instanceof ApiError && (error.status === 401 || error.status === 403),
+      };
     }
 
     if (printReads.current !== reads || reads.pending !== controller || controller.signal.aborted) return;
@@ -158,6 +172,28 @@ function MyProfilePage() {
     if ((!isMock && captureAuth().session?.id !== apiSessionId) || ("error" in result && result.error === "auth")) {
       showAuthError();
       return;
+    }
+
+    const resume = reads.resume;
+    const needsNewRead = resume === "queued" || resume === "awaiting-visibility";
+    const hidden = !isMock && document.hidden;
+    const wasPrinting = reads.isPrinting;
+    if ("task" in result) reads.isPrinting = result.task?.status === "PRINTING";
+
+    if (hidden && (resume !== "none" || wasPrinting || reads.isPrinting)) {
+      // A read settling while hidden cannot satisfy the next foreground refresh.
+      reads.resume = "awaiting-visibility";
+    } else if (needsNewRead) {
+      // The newer return is still outstanding, regardless of the older result.
+      reads.resume = "awaiting-visibility";
+    } else if (resume !== "none" && "error" in result && !result.authorizationDenied) {
+      // Keep the obligation without repeating a failed read in this visibility window.
+      // A normal active-print poll can also satisfy it if that poll succeeds.
+      reads.resume = "failed";
+    } else {
+      // A successful current read or an explicit authorization denial ends the attempt.
+      // Session invalidation is handled separately above.
+      reads.resume = "none";
     }
 
     if ("error" in result) {
@@ -171,10 +207,14 @@ function MyProfilePage() {
       setPrintLoadError(null);
     }
     setIsPrintLoading(false);
+
+    // Only a newer return queued behind this read may request another GET now.
+    // A transient failure alone waits for the next hide/return or existing active poll.
+    if (needsNewRead && !hidden) void loadCurrentPrint(true);
   }, [apiSessionId, isLoggedIn, isMock, isRestoring, userId]);
 
   useEffect(() => {
-    const reads: PrintReads = { pending: null };
+    const reads: PrintReads = { pending: null, resume: "none", isPrinting: null };
     printReads.current = reads;
     const initialLoadId = window.setTimeout(() => {
       void loadCurrentPrint();
@@ -188,16 +228,52 @@ function MyProfilePage() {
   }, [loadCurrentPrint]);
 
   useEffect(() => {
-    if (printTask?.status !== "PRINTING") {
-      return;
+    const reads = printReads.current;
+    if (!reads || (isMock && printTask?.status !== "PRINTING") ||
+      (!isMock && (!isLoggedIn || isRestoring || !userId || !apiSessionId))) return;
+
+    // API visibility events may arrive before React commits the latest response.
+    // Initialize a re-established scope from this mount's last known status.
+    if (!isMock && reads.isPrinting === null) reads.isPrinting = printTask?.status === "PRINTING";
+    const isPrinting = () => isMock ? printTask?.status === "PRINTING" : reads.isPrinting === true;
+    let pollingId: number | null = null;
+    let active = true;
+    const stopPolling = () => {
+      if (pollingId === null) return;
+      window.clearInterval(pollingId);
+      pollingId = null;
+    };
+    const startPolling = () => {
+      if (!active || pollingId !== null) return;
+      const id = window.setInterval(() => {
+        if (pollingId !== id || (!isMock && (document.hidden || !isPrinting()))) return;
+        void loadCurrentPrint();
+      }, 3000);
+      pollingId = id;
+    };
+    const handleVisibilityChange = () => {
+      if (!active || printReads.current !== reads) return;
+      if (document.hidden) {
+        if (isPrinting() || reads.resume !== "none") reads.resume = "awaiting-visibility";
+        stopPolling();
+      } else {
+        if (reads.resume === "awaiting-visibility") void loadCurrentPrint(true);
+        if (isPrinting()) startPolling();
+        else stopPolling();
+      }
+    };
+
+    if (isMock) startPolling();
+    else {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      handleVisibilityChange();
     }
-
-    const pollingId = window.setInterval(() => {
-      void loadCurrentPrint();
-    }, 3000);
-
-    return () => window.clearInterval(pollingId);
-  }, [loadCurrentPrint, printTask?.status]);
+    return () => {
+      active = false;
+      stopPolling();
+      if (!isMock) document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [apiSessionId, isLoggedIn, isMock, isRestoring, loadCurrentPrint, printTask?.status, userId]);
 
   const displayProfile = isMock && (!user || user.id === "admin") ? MOCK_ACCOUNT_PROFILE : user;
   const getPrintModelUrl = (task: PrintTask) => {

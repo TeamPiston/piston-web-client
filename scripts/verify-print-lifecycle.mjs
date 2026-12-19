@@ -50,7 +50,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
       NEXT_PUBLIC_API_BASE_URL: baseUrl,
     } },
     window: Object.assign(window, ui?.timers), fetch: fetchImpl, Headers, FormData, Blob, URL, URLSearchParams, ArrayBuffer,
-    AbortController, document: { body: { style: {} }, addEventListener() {}, removeEventListener() {} },
+    AbortController, document: ui?.document ?? { body: { style: {} }, addEventListener() {}, removeEventListener() {} },
   });
   const modules = new Map();
   function load(path) {
@@ -104,6 +104,20 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   let profileKey;
   const timeouts = new Map();
   const intervals = new Map();
+  const visibilityListeners = new Set();
+  const document = {
+    body: { style: {} }, hidden: false,
+    addEventListener(type, listener) {
+      if (type === "visibilitychange") visibilityListeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === "visibilitychange") visibilityListeners.delete(listener);
+    },
+  };
+  const setHidden = (hidden) => {
+    document.hidden = hidden;
+    for (const listener of [...visibilityListeners]) listener();
+  };
   const printRequests = [];
   const refreshRequests = [];
   let responseStatus = "PRINTING";
@@ -125,6 +139,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
       if (nextReadStatus) {
         const status = nextReadStatus;
         nextReadStatus = undefined;
+        if (status === "network") throw new Error("Fixture network failure");
         return new Response(null, { status });
       }
       if (holdNextRead) {
@@ -134,6 +149,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
       return Response.json({ id: 7110, artworkName: "Task for " + authorization, status: responseStatus });
     },
     ui: {
+      document,
       timers: {
         setTimeout(callback) { const id = Symbol(); timeouts.set(id, callback); return id; },
         clearTimeout(id) { timeouts.delete(id); },
@@ -304,6 +320,10 @@ async function verifyMyPageSafety(mock = false, designRestore) {
     await named(render(), "PrintRetryConfirmModal").props.onConfirm();
     assert.equal(statusCard().props.printTask.status, "PRINTING");
     assert.equal(printRequests.length, 0);
+    setHidden(true);
+    assert.equal(intervals.size, 1, "Mock printing keeps its existing polling policy");
+    assert.equal(visibilityListeners.size, 0);
+    setHidden(false);
     clearPage();
     console.log("PASS MyPage Mock design list, open, publish, delete and print lifecycle");
 
@@ -456,6 +476,402 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert(printRequests.every(({ method }) => method === "GET"));
   assert.equal(refreshRequests.length, 1);
   console.log("PASS MyPage session-bound polling, delayed storage events, late responses, token reissue, retry and cleanup; print writes=0");
+
+  // A 30-second hidden window with ten 3-second polling ticks, then return to the same page.
+  responseStatus = "PRINTING";
+  render();
+  await load();
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+  const previousTick = intervals.values().next().value;
+  const hiddenStart = printRequests.length;
+  setHidden(true);
+  const hiddenTimers = intervals.size;
+  for (let tick = 0; tick < 10; tick++) {
+    for (const callback of [...intervals.values()]) callback();
+    await load();
+  }
+  const hiddenReads = printRequests.length - hiddenStart;
+  const resumeStart = printRequests.length;
+  setHidden(false);
+  await load();
+  const resumeReads = printRequests.length - resumeStart;
+  console.log("MyPage visibility fixture: hidden 30s GETs=" + hiddenReads +
+    "; hidden interval timers=" + hiddenTimers + "; return GETs=" + resumeReads);
+  assert.equal(hiddenReads, 0, "The hidden API print panel must not poll");
+  assert.equal(hiddenTimers, 0, "The hidden API print panel must release its periodic timer");
+  assert.equal(resumeReads, 1, "Returning to the print panel must refresh immediately");
+  assert.equal(intervals.size, 1);
+
+  previousTick();
+  await load();
+  assert.equal(printRequests.length, resumeStart + 1, "A queued tick from a stopped interval must stay invalid");
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, resumeStart + 1, "Repeated visible notifications must not duplicate a read");
+
+  // A delayed GET crossing visibility transitions must settle before the newest foreground refresh.
+  holdNextRead = true;
+  await poll();
+  const delayed = printRequests.at(-1);
+  const pendingCount = printRequests.length;
+  setHidden(true);
+  assert.equal(intervals.size, 0);
+  setHidden(false);
+  await load();
+  setHidden(true);
+  setHidden(false);
+  await load();
+  await poll();
+  assert.equal(printRequests.length, pendingCount, "Visibility changes must not overlap an active GET");
+  assert.equal(delayed.signal.aborted, false, "Hiding need not cancel a valid read");
+  responseStatus = "COMPLETED";
+  finishRead(Response.json({ id: 7110, artworkName: "Earlier task snapshot", status: "PRINTING" }));
+  await load();
+  assert.equal(printRequests.length, pendingCount + 1, "Perform exactly one foreground refresh after the older read settles");
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(intervals.size, 0, "A terminal print must stop periodic polling");
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, pendingCount + 1, "A terminal print must not restart periodic polling on return");
+  clearPage();
+  assert.equal(visibilityListeners.size, 0);
+
+  // Keep a valid terminal response even when the queued foreground refresh fails.
+  responseStatus = "PRINTING";
+  render();
+  await load();
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  holdNextRead = true;
+  await poll();
+  setHidden(true);
+  setHidden(false);
+  await load();
+  const beforeFailedRefresh = printRequests.length;
+  nextReadStatus = 503;
+  finishRead(Response.json({ id: 7110, artworkName: "Last confirmed terminal task", status: "COMPLETED" }));
+  await load();
+  assert.equal(printRequests.length, beforeFailedRefresh + 1);
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(statusCard().props.printTask.artworkName, "Last confirmed terminal task");
+  assert.equal(intervals.size, 0, "A failed foreground read must not discard a confirmed terminal state");
+  responseStatus = "COMPLETED";
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeFailedRefresh + 1, "The failed queued refresh must not repeat immediately");
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeFailedRefresh + 2, "The next return must recover a failed queued refresh");
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(intervals.size, 0);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeFailedRefresh + 2, "The successful terminal refresh must discharge the obligation");
+  clearPage();
+
+  // An active polling session can receive a terminal snapshot while its tab is hidden.
+  const completeWhileHidden = async () => {
+    clearPage();
+    responseStatus = "PRINTING";
+    render();
+    await load();
+    assert.equal(statusCard().props.printTask.status, "PRINTING");
+    holdNextRead = true;
+    await poll();
+    setHidden(true);
+    assert.equal(intervals.size, 0);
+    finishRead(Response.json({ id: 7110, artworkName: "Completed while hidden", status: "COMPLETED" }));
+    await load();
+    assert.equal(statusCard().props.printTask.status, "COMPLETED");
+    assert.equal(intervals.size, 0);
+  };
+  for (const returnedStatus of ["PRINTING", "COMPLETED"]) {
+    await completeWhileHidden();
+    responseStatus = returnedStatus;
+    const beforeReturn = printRequests.length;
+    setHidden(false);
+    await load();
+    console.log("MyPage hidden completion fixture: return GETs=" + (printRequests.length - beforeReturn) +
+      "; expected status=" + returnedStatus + "; visible status=" + statusCard().props.printTask.status);
+    assert.equal(printRequests.length, beforeReturn + 1, "A suspended active poll must refresh on return even after hidden completion");
+    assert.equal(statusCard().props.printTask.status, returnedStatus);
+    assert.equal(intervals.size, returnedStatus === "PRINTING" ? 1 : 0);
+    setHidden(false);
+    await load();
+    assert.equal(printRequests.length, beforeReturn + 1, "A repeated visible notification cannot repeat the refresh");
+    if (returnedStatus === "COMPLETED") {
+      setHidden(true);
+      setHidden(false);
+      await load();
+      assert.equal(printRequests.length, beforeReturn + 1, "A confirmed foreground terminal state does not need periodic reads");
+    }
+  }
+
+  // If the return read itself spans another hide/return, the latest resume still owns a read.
+  await completeWhileHidden();
+  holdNextRead = true;
+  const beforeDelayedReturn = printRequests.length;
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeDelayedReturn + 1);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeDelayedReturn + 1, "Returning twice must not overlap a pending return read");
+  setHidden(true);
+  finishRead(Response.json({ id: 7110, artworkName: "Completed during another hidden window", status: "COMPLETED" }));
+  await load();
+  assert.equal(printRequests.length, beforeDelayedReturn + 1, "A queued resume must not read while hidden");
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  responseStatus = "PRINTING";
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeDelayedReturn + 2);
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+
+  await completeWhileHidden();
+  responseStatus = "PRINTING";
+  const beforeReturnFailure = printRequests.length;
+  for (const [index, failure] of [503, "network", 503].entries()) {
+    nextReadStatus = failure;
+    setHidden(false);
+    await load();
+    console.log("MyPage failed resume fixture: attempt=" + (index + 1) +
+      "; GETs=" + (printRequests.length - beforeReturnFailure));
+    assert.equal(printRequests.length, beforeReturnFailure + index + 1, "Each new return must attempt the unsatisfied refresh once");
+    assert.equal(statusCard().props.printTask.status, "COMPLETED", "Retain the last valid terminal result if returning fails");
+    assert.equal(intervals.size, 0);
+    setHidden(false);
+    render();
+    for (let tick = 0; tick < 10; tick++) {
+      for (const callback of [...intervals.values()]) callback();
+      await load();
+    }
+    assert.equal(printRequests.length, beforeReturnFailure + index + 1, "Do not retry a terminal read indefinitely within a foreground window");
+    setHidden(true);
+    assert.equal(intervals.size, 0);
+    await load();
+    assert.equal(printRequests.length, beforeReturnFailure + index + 1);
+  }
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeReturnFailure + 4, "A later return must recover after transient failures");
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+  responseStatus = "COMPLETED";
+  await poll();
+  // The successful terminal response has settled, even before React commits its UI.
+  const beforeTerminalReturn = printRequests.length;
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeTerminalReturn, "A successful terminal response must stop fresh reads even before the status effect reruns");
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(intervals.size, 0);
+
+  // A new return queued during an older failing refresh still requires its own GET.
+  await completeWhileHidden();
+  holdNextRead = true;
+  const beforeOlderFailure = printRequests.length;
+  setHidden(false);
+  await load();
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeOlderFailure + 1);
+  responseStatus = "COMPLETED";
+  finishRead(new Response(null, { status: 503 }));
+  await load();
+  assert.equal(printRequests.length, beforeOlderFailure + 2, "An older failed GET cannot erase a newer foreground obligation");
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(intervals.size, 0);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeOlderFailure + 2, "A successful latest terminal read discharges the obligation");
+
+  // A failed return that settles while hidden waits for the actual return.
+  await completeWhileHidden();
+  holdNextRead = true;
+  const beforeHiddenFailure = printRequests.length;
+  setHidden(false);
+  await load();
+  setHidden(true);
+  finishRead(new Response(null, { status: 503 }));
+  await load();
+  assert.equal(printRequests.length, beforeHiddenFailure + 1);
+  assert.equal(intervals.size, 0);
+  responseStatus = "PRINTING";
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeHiddenFailure + 2);
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+
+  // Re-establishing the same authenticated mount must retain its active polling policy
+  // until a replacement snapshot arrives, even if the first read fails.
+  auth.isRestoring = true;
+  render();
+  await load();
+  assert.equal(intervals.size, 0);
+  assert.equal(visibilityListeners.size, 0);
+  const beforeReestablishedScope = printRequests.length;
+  auth.isRestoring = false;
+  nextReadStatus = 503;
+  render();
+  await load();
+  assert.equal(printRequests.length, beforeReestablishedScope + 1);
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+
+  // For a still-active print, the existing interval can satisfy a failed resume.
+  nextReadStatus = 503;
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 1);
+  responseStatus = "COMPLETED";
+  await poll();
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  const afterPeriodicRecovery = printRequests.length;
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, afterPeriodicRecovery);
+
+  // An authorization denial is not an automatic transient-recovery retry.
+  await completeWhileHidden();
+  const beforeForbiddenReturn = printRequests.length;
+  const beforeForbiddenRefresh = refreshRequests.length;
+  nextReadStatus = 403;
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeForbiddenReturn + 1);
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  assert.equal(refreshRequests.length, beforeForbiddenRefresh);
+  assert.equal(intervals.size, 0);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeForbiddenReturn + 1, "A denied terminal task keeps the existing no-retry policy");
+
+  // An obligation retained after a failed return belongs only to its original session.
+  await completeWhileHidden();
+  nextReadStatus = 503;
+  setHidden(false);
+  await load();
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  const beforeFailedSessionChange = printRequests.length;
+  setHidden(true);
+  storedSession = credentials("failed-resume-replacement");
+  auth.apiSessionId = storedSession.id;
+  responseStatus = "COMPLETED";
+  render();
+  await load();
+  assert.equal(printRequests.length, beforeFailedSessionChange + 1);
+  assert.equal(statusCard().props.printTask.artworkName, "Task for Bearer token-failed-resume-replacement");
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeFailedSessionChange + 1, "A failed resume must not transfer to a replacement session");
+
+  await completeWhileHidden();
+  nextReadStatus = 503;
+  setHidden(false);
+  await load();
+  assert.equal(statusCard().props.printTask.status, "COMPLETED");
+  const beforeFailedUnmount = printRequests.length;
+  clearPage();
+  assert.equal(visibilityListeners.size, 0);
+  assert.equal(intervals.size, 0);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeFailedUnmount, "A failed resume must not survive unmount");
+
+  // A suspended read obligation is scoped to the authenticated mount.
+  await completeWhileHidden();
+  const beforeHiddenSessionChange = printRequests.length;
+  storedSession = credentials("hidden-replacement-session");
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeHiddenSessionChange, "A stale suspended session must not send the replacement token");
+  assert.equal(named(render(), "PrintLoadState").props.error, "auth");
+  auth.apiSessionId = storedSession.id;
+  responseStatus = "PRINTING";
+  render();
+  await load();
+  assert.equal(printRequests.length, beforeHiddenSessionChange + 1, "The replacement session has only its normal initial read");
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+
+  await completeWhileHidden();
+  const beforeHiddenUnmount = printRequests.length;
+  clearPage();
+  assert.equal(visibilityListeners.size, 0);
+  assert.equal(intervals.size, 0);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeHiddenUnmount, "A suspended terminal result must not refresh after unmount");
+  console.log("PASS MyPage hidden completion, foreground status changes, repeated visibility, failures and scope cleanup");
+
+  // An initial hidden render still obtains its first status, then waits for the viewport to return.
+  responseStatus = "PRINTING";
+  setHidden(true);
+  render();
+  const initialHiddenCount = printRequests.length;
+  await load();
+  assert.equal(printRequests.length, initialHiddenCount + 1);
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  assert.equal(intervals.size, 0);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, initialHiddenCount + 2);
+  assert.equal(intervals.size, 1);
+
+  // Returning while the storage event is delayed must not send the replacement account's token.
+  holdNextRead = true;
+  await poll();
+  const replaced = printRequests.at(-1);
+  const replacedCount = printRequests.length;
+  setHidden(true);
+  storedSession = credentials("replacement-session");
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, replacedCount);
+  assert.equal(replaced.signal.aborted, true);
+  assert.equal(named(render(), "PrintLoadState").props.error, "auth");
+  finishRead(Response.json({ id: 999, status: "PRINTING", artworkName: "Stale account task" }));
+  await load();
+  assert.equal(statusCard(), undefined);
+  assert.equal(intervals.size, 0);
+
+  auth.apiSessionId = storedSession.id;
+  render();
+  await load();
+  assert.equal(statusCard().props.printTask.status, "PRINTING");
+  holdNextRead = true;
+  await poll();
+  setHidden(true);
+  setHidden(false);
+  await load();
+  const beforeUnmount = printRequests.length;
+  const delayedUnmount = printRequests.at(-1);
+  clearPage();
+  assert.equal(delayedUnmount.signal.aborted, true);
+  assert.equal(visibilityListeners.size, 0);
+  assert.equal(intervals.size, 0);
+  finishRead(Response.json({ id: 999, status: "PRINTING" }));
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(printRequests.length, beforeUnmount, "A queued visibility refresh must not survive unmount");
+  assert.equal(timeouts.size, 0);
+  assert(printRequests.every(({ method }) => method === "GET"));
+  console.log("PASS API MyPage visibility polling, delayed reads, terminal states, session change and cleanup; print writes=0");
 }
 
 async function verifyApiMutationSafety() {
