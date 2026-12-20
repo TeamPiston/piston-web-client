@@ -59,7 +59,17 @@ interface Lookup {
 
 const STATUS_INTERVAL_MS = 5000;
 // Survives route component remounts. Cancelling a flow does not release an in-flight GET.
+// Settled entries expire after the cooldown and are pruned on lookup activity.
 const lookups = new Map<string, Lookup>();
+
+function pruneExpiredLookups(now: number) {
+  for (const [key, lookup] of lookups) {
+    // Unresolved GETs, including cancelled transports, must keep their coordination entry.
+    if (lookup.waiters === null && now - lookup.settledAt >= STATUS_INTERVAL_MS) {
+      lookups.delete(key);
+    }
+  }
+}
 
 export function canSubmitCreateApiAction(state: CreateApiState) {
   return state.phase === "idle" || state.phase === "succeeded" ||
@@ -216,6 +226,7 @@ export function createApiGenerationFlow(
       const waiters = lookup.waiters;
       lookup.settledAt = performance.now();
       lookup.waiters = null;
+      pruneExpiredLookups(lookup.settledAt);
       waiters?.forEach((resume) => resume());
     }
   }
@@ -224,8 +235,10 @@ export function createApiGenerationFlow(
     if (!transport || active !== operation) return;
     const taskId = request.taskId;
     const key = lookupKey(taskId);
+    const now = performance.now();
+    pruneExpiredLookups(now);
     const lookup = lookups.get(key) ?? { settledAt: -Infinity, waiters: null };
-    if (lookup.waiters || performance.now() - lookup.settledAt < STATUS_INTERVAL_MS) {
+    if (lookup.waiters || now - lookup.settledAt < STATUS_INTERVAL_MS) {
       schedule(operation, request);
       return;
     }
@@ -279,7 +292,7 @@ export function createApiGenerationFlow(
 
     // An authoritative terminal task response releases the saved request.
     if (!persist(request.id, null)) return;
-    lookups.delete(key);
+    if (lookups.get(key) === lookup) lookups.delete(key);
     complete(operation, result.status === "SUCCEEDED"
       ? { phase: "succeeded", result, origin: operation.createdMeshyTask === taskId ? "created" : "recovered" }
       : { phase: "failed", taskId, failureReason: result.failureReason });

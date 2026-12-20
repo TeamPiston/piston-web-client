@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api";
 import type { ChatHistoryMessage, ChatHistoryOptions, ChatHistoryPage } from "@/entities/chat";
+import type { ChatMessage } from "./types";
 
 export type GetCreateHistory = (options: ChatHistoryOptions) => Promise<ChatHistoryPage>;
 
 export function useCreateChatHistory(getHistory?: GetCreateHistory) {
-  const [{ chats, nextCursor, olderPageRevision }, setHistory] = useState<{
+  const [{ chats, pendingReplies, nextCursor, olderPageRevision }, setHistory] = useState<{
     chats: ChatHistoryMessage[];
+    pendingReplies: ChatMessage[];
     nextCursor: string | null;
     olderPageRevision: number;
-  }>({ chats: [], nextCursor: null, olderPageRevision: 0 });
+  }>({ chats: [], pendingReplies: [], nextCursor: null, olderPageRevision: 0 });
   const [{ loading, error, isOlderPage }, setRequest] = useState({ loading: !!getHistory, error: "", isOlderPage: false });
   const inFlight = useRef<AbortController | null>(null);
   const requestedCursor = useRef<string | undefined>(undefined);
@@ -39,6 +41,8 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
           a.chatId.localeCompare(b.chatId, "en", { numeric: true }));
         return {
           chats,
+          // Once GET confirms an assistant row, its POST fallback is no longer needed.
+          pendingReplies: previous.pendingReplies.filter(({ id }) => !combined.has(id)),
           olderPageRevision: previous.olderPageRevision + (cursor === undefined ? 0 : 1),
           // A refreshed newest page can reuse the older cursor only when it overlaps the loaded range.
           nextCursor: !page.hasNext ? null : cursor === undefined && overlaps
@@ -68,6 +72,18 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
     };
   }, [load]);
 
+  const appendReply = useCallback((chatId: string, reply: string) => {
+    setHistory((previous) => {
+      if (previous.chats.some((chat) => chat.chatId === chatId)) return previous;
+      return {
+        ...previous,
+        pendingReplies: [...previous.pendingReplies.filter(({ id }) => id !== chatId), {
+          id: chatId, role: "assistant", content: reply,
+        }],
+      };
+    });
+  }, []);
+
   const refreshLatest = useCallback(() => {
     if (!getHistory) return;
     const previous = inFlight.current;
@@ -85,7 +101,7 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
   }
 
   return {
-    chats, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
+    chats, pendingReplies, appendReply, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
     olderPageNotice: isOlderPage ? (loading ? "" : error) : null,
     loadMore: () => { if (nextCursor !== null) loadPage(nextCursor); },
     retry: () => { loadPage(requestedCursor.current); },
