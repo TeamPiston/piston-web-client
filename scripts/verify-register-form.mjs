@@ -163,12 +163,18 @@ for (const mock of [true, false]) {
         reply(h.requests[0]);
       }
       await sending;
+      if (allowed && !mock) {
+        assert.equal(h.render().authCode, "");
+        h.render().handleAuthCodeChange("654321");
+      }
 
       const submitting = h.render().handleSubmit(event());
       assert.equal(h.requests.length, allowed && !mock ? 2 : 0);
       if (allowed && !mock) {
         assert.equal(h.requests[1].url, "https://registration.invalid/signup");
-        assert.equal(JSON.parse(h.requests[1].body).email, email.trim());
+        assert.deepEqual(JSON.parse(h.requests[1].body), {
+          email: email.trim(), id: "fixture1", password: "Fixture123!", code: "654321",
+        });
         reply(h.requests[1]);
       }
       await submitting;
@@ -188,6 +194,8 @@ const signupPasswordCases = [
   ["surrogate pairs below the server minimum", "\u{1F600}".repeat(4) + "!", false],
   ["variation selector below the server minimum", "abcde!\u2600\uFE0F", false],
   ["a supplementary character at the server minimum", "abcdef\u{1F600}!", true],
+  ["supplementary and presentation sequences at the server maximum", "a".repeat(17) + "\u{1F600}\uFE0F\u2600\uFE0F!", true],
+  ["supplementary and presentation sequences beyond the server maximum", "a".repeat(18) + "\u{1F600}\uFE0F\u2600\uFE0F!", false],
 ];
 
 for (const mock of [true, false]) {
@@ -206,7 +214,8 @@ for (const mock of [true, false]) {
         reply(h.requests[0]);
       }
       await sending;
-      assert.equal(h.render().authCode, "123456");
+      assert.equal(h.render().authCode, mock ? "123456" : "");
+      if (!mock) h.render().handleAuthCodeChange("123456");
 
       const submitting = h.render().handleSubmit(event());
       assert.equal(h.requests.length, mock ? 0 : allowed ? 2 : 1);
@@ -240,6 +249,56 @@ test("correcting a short password preserves the entered email and code before si
 });
 
 
+test("signup rejects incomplete or non-ASCII pasted codes before transport and keeps edits intact", async () => {
+  const h = harness();
+  fill(h);
+  for (const code of ["12345", "1234567", "12ab56", "１２３４５６", "123456\n", " 123456"]) {
+    h.render().handleAuthCodeChange(code);
+    const form = h.render();
+    assert.equal(form.authCode, code);
+    assert.equal(form.authCodeValid, false);
+    await form.handleSubmit(event());
+    assert.equal(h.requests.length, 0);
+  }
+  h.render().handleAuthCodeChange("012345");
+  const form = h.render();
+  assert.equal(form.authCodeValid, true);
+  const pending = form.handleSubmit(event());
+  assert.equal(JSON.parse(h.requests[0].body).code, "012345");
+  reply(h.requests[0]);
+  await pending;
+});
+
+test("signup login ID accepts exactly 4–12 ASCII letters or digits", async () => {
+  for (const [id, allowed] of [["abc", false], ["Abc4", true], ["a".repeat(12), true],
+    ["a".repeat(13), false], ["abcd_1", false], ["Ａbc4", false]]) {
+    const h = harness();
+    fill(h);
+    h.render().setId(id);
+    const form = h.render();
+    assert.equal(form.idValid, allowed);
+    const pending = form.handleSubmit(event());
+    assert.equal(h.requests.length, allowed ? 1 : 0);
+    if (allowed) reply(h.requests[0]);
+    await pending;
+  }
+});
+
+test("signup accepts exactly the server password punctuation set", () => {
+  const allowed = "{}[]/?.,;:|)*~`!^-_+<>@#$%&\\=('\"";
+  const h = harness();
+  fill(h);
+  for (let code = 32; code <= 126; code++) {
+    const character = String.fromCharCode(code);
+    h.render().setPassword("abcdefg" + character);
+    assert.equal(h.render().passwordValid, allowed.includes(character), JSON.stringify(character));
+  }
+  for (const character of ["！", "—", "€"]) {
+    h.render().setPassword("abcdefg" + character);
+    assert.equal(h.render().passwordValid, false);
+  }
+});
+
 test("send validates email, locks synchronously, reports acceptance and allows resend", async () => {
   const h = harness();
   await h.render().handleEmailAuth();
@@ -255,7 +314,7 @@ test("send validates email, locks synchronously, reports acceptance and allows r
   assert.deepEqual(JSON.parse(h.requests[0].body), { email: "fixture@gsm.hs.kr" });
   form.setEmail("changed@gsm.hs.kr");
   assert.equal(h.render().email, "fixture@gsm.hs.kr", "Pending form remains consistent");
-  reply(h.requests[0], 202);
+  reply(h.requests[0]);
   await pending;
   assert.match(h.render().requestMessage, /접수/);
   assert.equal(h.render().isSignupComplete, false);
@@ -268,28 +327,153 @@ test("send validates email, locks synchronously, reports acceptance and allows r
   assert.deepEqual(h.logs, []);
 });
 
-for (const status of [400, 401, 409, 500, "network"]) {
+test("successful initial send and resend invalidate the entered code before signup", async () => {
+  const h = harness({ component: true });
+  let tree = h.render();
+  const input = (placeholder) => nodes(tree).find((node) => node.props?.placeholder === placeholder);
+  const button = (label) => nodes(tree).find((node) => node.type === "button" && text(node) === label);
+  const enter = (placeholder, value) => input(placeholder).props.onChange({ target: { value } });
+  const codePlaceholder = "인증번호 6자리를 입력해 주세요.";
+  enter("이메일을 입력해 주세요.", "fixture@gmail.com");
+  enter("아이디를 입력해 주세요.", "fixture1");
+  enter("비밀번호를 입력해 주세요.", "Fixture123!");
+  enter(codePlaceholder, "1234567");
+  tree = h.render();
+  assert.equal(input(codePlaceholder).props["aria-invalid"], true);
+
+  const initial = button("인증").props.onClick();
+  assert.deepEqual(JSON.parse(h.requests[0].body), { email: "fixture@gmail.com" });
+  reply(h.requests[0]);
+  await initial;
+  tree = h.render();
+  assert.equal(input(codePlaceholder).props.value, "", "Initial issuance replaces any pre-entered code");
+  assert.equal(input(codePlaceholder).props["aria-invalid"], false);
+
+  enter(codePlaceholder, "123456");
+  tree = h.render();
+  const submit = tree.props.onSubmit;
+  const send = button("인증").props.onClick;
+  const resend = send();
+  await send();
+  await submit(event());
+  assert.equal(h.requests.length, 2, "Only the two code requests have been sent");
+  assert.equal(h.requests[1].url, "https://registration.invalid/send");
+  assert.deepEqual(JSON.parse(h.requests[1].body), { email: "fixture@gmail.com" });
+  tree = h.render();
+  assert.equal(nodes(tree).find((node) => node.type === "fieldset").props.disabled, true);
+  enter("이메일을 입력해 주세요.", "different@gmail.com");
+  enter("아이디를 입력해 주세요.", "different1");
+  enter("비밀번호를 입력해 주세요.", "Different123!");
+  enter(codePlaceholder, "888888");
+  reply(h.requests[1]);
+  await resend;
+  const staleSignup = submit(event());
+  const requestCount = h.requests.length;
+  if (requestCount > 2) reply(h.requests[2], 401);
+  await staleSignup;
+  assert.equal(requestCount, 2, "A submit handler from before settlement cannot send the old code");
+
+  tree = h.render();
+  assert.match(text(tree), /발송 요청이 접수/);
+  assert.equal(input(codePlaceholder).props.value, "");
+  assert.equal(input(codePlaceholder).props["aria-invalid"], false);
+  assert.equal(button("회원가입").props.disabled, true);
+  assert.equal(input("이메일을 입력해 주세요.").props.value, "fixture@gmail.com");
+  assert.equal(input("아이디를 입력해 주세요.").props.value, "fixture1");
+  assert.equal(input("비밀번호를 입력해 주세요.").props.value, "Fixture123!");
+  await tree.props.onSubmit(event());
+  assert.equal(h.requests.length, 2);
+
+  enter(codePlaceholder, "654321");
+  tree = h.render();
+  assert.equal(button("회원가입").props.disabled, false);
+  const signup = tree.props.onSubmit(event());
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.requests[2].url, "https://registration.invalid/signup");
+  assert.deepEqual(JSON.parse(h.requests[2].body), {
+    email: "fixture@gmail.com", id: "fixture1", password: "Fixture123!", code: "654321",
+  });
+  reply(h.requests[2]);
+  await signup;
+  assert.match(text(h.render()), /회원가입이 완료/);
+});
+
+test("successful resend clears a previously received code", async () => {
+  const h = harness();
+  const form = fill(h);
+  form.handleAuthCodeChange("");
+  const first = h.render().handleEmailAuth();
+  reply(h.requests[0]);
+  await first;
+  h.render().handleAuthCodeChange("123456");
+
+  const resend = h.render().handleEmailAuth();
+  reply(h.requests[1]);
+  await resend;
+  const current = h.render();
+  assert.equal(current.authCode, "", "Successful resend replaces the earlier code");
+  assert.equal(current.isFormValid, false);
+  await current.handleSubmit(event());
+  assert.equal(h.requests.length, 2);
+});
+
+for (const status of [200, 400, 401, 409, 429, 500, "network"]) {
   for (const action of ["send", "signup"]) {
     test(`${action} ${status}: safe error, session intact and retry succeeds`, async () => {
       const h = harness();
       const form = fill(h);
       const call = () => action === "send" ? h.render().handleEmailAuth() : h.render().handleSubmit(event());
+      if (action === "send") {
+        const initial = call();
+        reply(h.requests[0]);
+        await initial;
+        h.render().handleAuthCodeChange("123456");
+      }
       const pending = call();
-      if (status === "network") h.requests[0].reject(new TypeError("PRIVATE-NETWORK-FIXTURE"));
-      else reply(h.requests[0], status);
+      const failedRequestCount = action === "send" ? 2 : 1;
+      assert.equal(h.requests.length, failedRequestCount);
+      const failingRequest = h.requests.at(-1);
+      if (status === "network") failingRequest.reject(new TypeError("PRIVATE-NETWORK-FIXTURE"));
+      else reply(failingRequest, status);
       await pending;
-      assert(h.render().requestError);
+      const expectedErrors = {
+        send: { 400: /이메일 주소가 올바른지/, 409: /이미 가입된 이메일/ },
+        signup: { 400: /입력 정보를 확인/, 401: /만료되었습니다.*다시 발송/, 409: /이메일 또는 아이디/ },
+      };
+      const expected = status === 429 ? /요청이 너무 많습니다/
+        : status === "network" ? /서버에 연결할 수 없습니다/
+        : expectedErrors[action][status] ?? /완료하지 못했습니다/;
+      assert.match(h.render().requestError, expected);
+      const uncertainSend = action === "send" && ![400, 409, 429].includes(status);
+      assert.equal(h.render().authCode, uncertainSend ? "" : "123456");
+      assert.equal(h.render().isFormValid, !uncertainSend);
+      if (uncertainSend) {
+        assert.match(h.render().requestError, /발송 여부를 확인할 수 없습니다.*다시 발송/);
+        await h.render().handleSubmit(event());
+        assert.equal(h.requests.length, failedRequestCount);
+      }
       assert(!h.render().requestError.includes("FIXTURE"));
       assert.equal(h.render().requestMessage, "");
       assert.equal(h.render().pendingAction, null);
       assert.equal(h.render().isSignupComplete, false);
       assert.deepEqual(h.authChanges, []);
       assert.equal(form.password, "Fixture123!");
+      assert.equal(h.render().password, form.password);
       const retry = call();
-      reply(h.requests[1]);
+      assert.equal(h.requests.length, failedRequestCount + 1);
+      if (action === "send") {
+        assert.equal(h.requests.at(-1).url, "https://registration.invalid/send");
+        assert.deepEqual(JSON.parse(h.requests.at(-1).body), { email: "fixture@gsm.hs.kr" });
+      }
+      reply(h.requests.at(-1));
       await retry;
       assert.equal(h.render().requestError, "");
       assert(h.render().requestMessage);
+      if (action === "send") {
+        assert.equal(h.render().authCode, "");
+        await h.render().handleSubmit(event());
+        assert.equal(h.requests.length, failedRequestCount + 1);
+      }
       assert.deepEqual(h.logs, []);
     });
   }
@@ -348,6 +532,11 @@ test(`${action}: effect replay retains POST lock until settlement and suppresses
   assert.equal(h.render().pendingAction, null);
   assert.equal(h.render().requestMessage, "");
   assert.match(h.render().requestError, /이전 요청 결과/);
+  if (action === "send") {
+    assert.equal(h.render().authCode, "");
+    await form.handleSubmit(event());
+    assert.equal(h.requests.length, 1);
+  }
   const fresh = call();
   reply(h.requests[1]);
   await fresh;
@@ -362,6 +551,8 @@ test("invalid signup is blocked and changing API email clears its old code and f
   const pending = form.handleEmailAuth();
   reply(h.requests[0]);
   await pending;
+  h.render().handleAuthCodeChange("123456");
+  assert.equal(h.render().authCode, "123456");
   h.render().setEmail("another@gsm.hs.kr");
   assert.equal(h.render().authCode, "");
   assert.equal(h.render().requestMessage, "");
@@ -390,7 +581,9 @@ test("Mock form retains validation/confirmation and never calls HTTP even when A
   assert.equal(h.render().authError, true);
   assert.equal(h.render().isFormValid, false);
   h.render().handleAuthCodeChange("6543217");
-  assert.equal(h.render().authCode, "654321");
+  assert.equal(h.render().authCode, "6543217");
+  assert.equal(h.render().isFormValid, false);
+  h.render().handleAuthCodeChange("654321");
   assert.equal(h.render().isFormValid, true);
   assert.equal(h.render().isSignupComplete, false);
   assert.equal(h.requests.length, 0);
@@ -415,7 +608,7 @@ test("Mock JSX keeps validation available and disables email verification and ac
       assert.equal(emailInput.props.value, email);
       assert.equal(fieldset.props.disabled, false);
       assert(!text(tree).includes("올바른 이메일 형식이 아닙니다."));
-      assert(!text(tree).includes("비밀번호는 8~20자"));
+      assert.match(text(tree), /비밀번호는 8~20자/);
       assert.equal(send.props.disabled, true);
       assert.equal(signup.props.disabled, true);
       assert.equal(code.props.disabled, true);
@@ -447,10 +640,15 @@ test("actual form JSX wires API handlers, status, disabled fields and server-sid
   assert.equal(text(emailDescription), "@gsm.hs.kr 또는 @gmail.com 이메일을 사용할 수 있습니다.");
   emailInput.props.onChange({ target: { value: "fixture@gsm.hs.kr" } });
   input("아이디를 입력해 주세요.").props.onChange({ target: { value: "fixture1" } });
-  assert(text(tree).includes("비밀번호 - 8자 이상"));
   const passwordInput = input("비밀번호를 입력해 주세요.");
-  assert.equal(passwordInput.props.minLength, 8);
-  assert.equal(passwordInput.props.maxLength, 20);
+  assert.equal(passwordInput.props["aria-describedby"], "register-password-policy");
+  assert.equal(passwordInput.props.maxLength, undefined, "Native maxLength counts UTF-16 units");
+  const codeInput = input("인증번호 6자리를 입력해 주세요.");
+  assert.equal(codeInput.props.autoComplete, "one-time-code");
+  codeInput.props.onChange({ target: { value: "1234567" } });
+  tree = h.render();
+  assert.equal(input("인증번호 6자리를 입력해 주세요.").props["aria-invalid"], true);
+  assert.equal(input("인증번호 6자리를 입력해 주세요.").props.value, "1234567");
   passwordInput.props.onChange({ target: { value: "Abc123!" } });
   tree = h.render();
   assert(text(tree).includes("비밀번호는 8~20자이며 특수문자를 1개 이상 포함해야 합니다."));
@@ -469,10 +667,14 @@ test("actual form JSX wires API handlers, status, disabled fields and server-sid
   tree = h.render();
   assert(nodes(tree).some((node) => node.props?.role === "alert"));
   const retry = nodes(tree).find((node) => node.type === "button" && text(node) === "인증").props.onClick();
-  reply(h.requests[1], 202);
+  reply(h.requests[1]);
   await retry;
   tree = h.render();
   assert(nodes(tree).some((node) => node.props?.role === "status" && text(node).includes("접수")));
+  assert.equal(input("인증번호 6자리를 입력해 주세요.").props.value, "");
+  assert.equal(h.requests.length, 2);
+  input("인증번호 6자리를 입력해 주세요.").props.onChange({ target: { value: "654321" } });
+  tree = h.render();
   const pending = tree.props.onSubmit(event());
   tree = h.render();
   assert(text(tree).includes("가입 요청 중"));

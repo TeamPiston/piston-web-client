@@ -11,7 +11,8 @@ import { LoginRequiredModal } from "./login-required-modal";
 
 const navigationItems = [
   { href: "/create", label: "Create" },
-  { href: "/feed", label: "Feed" },
+  // The Feed and MyPage routes can preload viewer code on lightweight pages.
+  { href: "/feed", label: "Feed", prefetch: false },
 ];
 
 const subscribeToMount = () => () => {};
@@ -58,6 +59,7 @@ export function Header() {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={item.prefetch}
                 onClick={handleNavigation}
                 className={
                   isActive
@@ -74,6 +76,7 @@ export function Header() {
         {isMounted && isLoggedIn ? (
           <Link
             href="/mypage"
+            prefetch={false}
             aria-label="마이페이지"
             title="마이페이지"
             className="col-start-2 row-start-1 justify-self-end text-[#5a7bff] transition-colors hover:text-[#4a6ee5] sm:col-start-3"

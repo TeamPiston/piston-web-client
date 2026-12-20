@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMountedRef } from "@/shared/lib";
 import {
   COPYRIGHT_KEYWORDS,
@@ -51,7 +51,7 @@ export function useCreateGeneration() {
     };
   }, []);
 
-  const appendVersion = (version: Omit<DesignVersion, "id" | "label">) => {
+  const appendVersion = useCallback((version: Omit<DesignVersion, "id" | "label">) => {
     const versionId = `v${nextVersionNumberRef.current++}`;
     const nextVersion: DesignVersion = {
       ...version,
@@ -63,7 +63,7 @@ export function useCreateGeneration() {
     setSelectedVersionId(versionId);
     setCurrentModelParams(resolveModelParams(nextVersion));
     setIsGenerated(true);
-  };
+  }, []);
 
   const startGeneration = ({ prompt, userContent }: GenerationRequest): boolean => {
     if (!isMountedRef.current || activeGenerationRef.current !== null || !userContent.trim()) {
@@ -142,7 +142,7 @@ export function useCreateGeneration() {
     return true;
   };
 
-  const handleAutoFix = (messageId: string) => {
+  const handleAutoFix = useCallback((messageId: string) => {
     const warningMessage = [...messages].reverse().find((message) => message.hasPrintIssue);
     if (
       isLoading ||
@@ -176,7 +176,7 @@ export function useCreateGeneration() {
     ]);
     setIsPrintBlocked(false);
     appendVersion(MOCK_CORRECTED_VERSION);
-  };
+  }, [appendVersion, isLoading, isPrintBlocked, messages]);
 
   const handleVersionSelect = (versionId: string) => {
     const nextVersion = versions.find((version) => version.id === versionId);

@@ -4,12 +4,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/entities/session";
-import { Button, TextInput } from "@/shared/ui";
+import { ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, isValidAccountPassword } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
+import { Button, TextInput } from "@/shared/ui";
 import { resetPassword } from "../api/recovery";
 import { useRecoveryRequest } from "../model/use-recovery-request";
 
-const MIN_PASSWORD_LENGTH = 8;
+const MAX_RESET_TOKEN_LENGTH = 128;
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -41,8 +42,12 @@ export function ResetPasswordForm() {
       setError("메일로 받은 재설정 코드를 입력해 주세요.");
       return;
     }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      setError("새 비밀번호를 8자 이상 입력해 주세요.");
+    if (countValidatorCharacters(code) > MAX_RESET_TOKEN_LENGTH) {
+      setError("재설정 코드는 128자 이내로 입력해 주세요.");
+      return;
+    }
+    if (!isValidAccountPassword(password)) {
+      setError(ACCOUNT_PASSWORD_GUIDANCE);
       return;
     }
     if (password !== confirmation) {
@@ -78,8 +83,9 @@ export function ResetPasswordForm() {
         <div className="space-y-1">
           <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
           <TextInput id="new-password" type="password" autoComplete="new-password"
-            value={password} onChange={(event) => setPassword(event.target.value)} minLength={MIN_PASSWORD_LENGTH}
-            placeholder="8자 이상" disabled={mock || isSubmitting || isComplete} required />
+            value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="reset-password-policy"
+            disabled={mock || isSubmitting || isComplete} required />
+          <p id="reset-password-policy" className="text-xs text-gray-600">{ACCOUNT_PASSWORD_GUIDANCE}</p>
         </div>
         <div className="space-y-1">
           <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>

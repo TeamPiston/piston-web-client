@@ -1,1 +1,1 @@
-export { StlViewer } from "@/shared/ui/stl-viewer";
+export { StlViewer } from "@/shared/ui/stl-preview";

@@ -39,7 +39,8 @@ export type CreateApiState =
   | { phase: "idle" | "restoring" | "storage-unavailable" | "uncertain" }
   | { phase: "submitting"; kind: CreateRequestKind }
   | { phase: "pending" | "waiting-to-resume"; taskId: string }
-  | { phase: "succeeded"; result: SentChatMessage | Extract<MeshyTaskStatus, { status: "SUCCEEDED" }> }
+  | { phase: "succeeded"; result: SentChatMessage }
+  | { phase: "succeeded"; result: Extract<MeshyTaskStatus, { status: "SUCCEEDED" }>; origin: "created" | "recovered" }
   | { phase: "failed"; taskId: string; failureReason?: string }
   | { phase: "observing-stopped"; taskId: string; reason: ObservationStop }
   | { phase: "rejected"; message: string };
@@ -48,6 +49,7 @@ interface Operation {
   controller: AbortController;
   timer: ReturnType<typeof setTimeout> | null;
   unsubscribe: (() => void) | null;
+  createdMeshyTask?: string;
 }
 
 interface Lookup {
@@ -57,7 +59,17 @@ interface Lookup {
 
 const STATUS_INTERVAL_MS = 5000;
 // Survives route component remounts. Cancelling a flow does not release an in-flight GET.
+// Settled entries expire after the cooldown and are pruned on lookup activity.
 const lookups = new Map<string, Lookup>();
+
+function pruneExpiredLookups(now: number) {
+  for (const [key, lookup] of lookups) {
+    // Unresolved GETs, including cancelled transports, must keep their coordination entry.
+    if (lookup.waiters === null && now - lookup.settledAt >= STATUS_INTERVAL_MS) {
+      lookups.delete(key);
+    }
+  }
+}
 
 export function canSubmitCreateApiAction(state: CreateApiState) {
   return state.phase === "idle" || state.phase === "succeeded" ||
@@ -214,6 +226,7 @@ export function createApiGenerationFlow(
       const waiters = lookup.waiters;
       lookup.settledAt = performance.now();
       lookup.waiters = null;
+      pruneExpiredLookups(lookup.settledAt);
       waiters?.forEach((resume) => resume());
     }
   }
@@ -222,8 +235,10 @@ export function createApiGenerationFlow(
     if (!transport || active !== operation) return;
     const taskId = request.taskId;
     const key = lookupKey(taskId);
+    const now = performance.now();
+    pruneExpiredLookups(now);
     const lookup = lookups.get(key) ?? { settledAt: -Infinity, waiters: null };
-    if (lookup.waiters || performance.now() - lookup.settledAt < STATUS_INTERVAL_MS) {
+    if (lookup.waiters || now - lookup.settledAt < STATUS_INTERVAL_MS) {
       schedule(operation, request);
       return;
     }
@@ -277,15 +292,17 @@ export function createApiGenerationFlow(
 
     // An authoritative terminal task response releases the saved request.
     if (!persist(request.id, null)) return;
-    lookups.delete(key);
+    if (lookups.get(key) === lookup) lookups.delete(key);
     complete(operation, result.status === "SUCCEEDED"
-      ? { phase: "succeeded", result }
+      ? { phase: "succeeded", result, origin: operation.createdMeshyTask === taskId ? "created" : "recovered" }
       : { phase: "failed", taskId, failureReason: result.failureReason });
   }
 
   function accept(operation: Operation, request: SavedCreateRequest, taskId: string, status: "accepted" | "conflict") {
     if (active !== operation) return;
     const next = { ...request, status, taskId };
+    // Only a successful creation response proves ownership by this live operation.
+    if (status === "accepted") operation.createdMeshyTask = taskId;
     if (persist(request.id, next)) schedule(operation, next);
   }
 

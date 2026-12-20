@@ -1,11 +1,10 @@
 "use client";
 
 import {
-  Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
-  type FormEvent, type KeyboardEvent, type ReactNode,
+  Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { Header } from "@/widgets/header";
-import { clearStlModel } from "@/features/stl-viewer";
 import {
   canRecheckCreateApiTask,
   canSubmitCreateApiAction,
@@ -16,11 +15,11 @@ import {
   type GetVerifiedCreateAccountScope,
 } from "../model/create-api-generation-flow";
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
-import type { ChatMessage, DesignVersion } from "../model/types";
+import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
 import { useCreateChatHistory, type GetCreateHistory } from "../model/use-create-chat-history";
 import { ChatPanel } from "./components/chat-panel";
-import { PreviewPanel } from "./components/preview-panel";
+import { GeneratedPreview, loadArtworkViewer, PreviewPanel } from "./components/preview-panel";
 import { VersionHistory } from "./components/version-history";
 
 const stoppedMessages = {
@@ -64,12 +63,21 @@ function describeState(state: CreateApiState) {
   }
 }
 
+interface CompletedModelContext {
+  sessionId: string;
+  model: { id: string; name: string; status: "SUCCEEDED" };
+}
+
 interface ApiCreateWorkspaceProps {
   transport?: CreateApiTransport;
   requestScope?: string;
   sessionId?: string;
   getVerifiedAccountScope?: GetVerifiedCreateAccountScope;
   getHistory?: GetCreateHistory;
+  ModelAction?: ComponentType<CompletedModelContext & {
+    getCurrent: () => CompletedModelContext | null;
+    preview: ReactNode;
+  }>;
 }
 
 export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId: string; sessionId: string }) {
@@ -109,24 +117,153 @@ class PreviewErrorBoundary extends Component<{ children: ReactNode; fallback: Re
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory }: ApiCreateWorkspaceProps) {
+function getChatScrollViewport(element: HTMLElement) {
+  const document = element.ownerDocument;
+  const root = document.scrollingElement;
+  const view = document.defaultView;
+  if (!root || !view) return null;
+
+  let scroller = root;
+  let top = 0;
+  let bottom = document.documentElement.clientHeight;
+  for (let ancestor: HTMLElement | null = element; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+    const { overflowY } = view.getComputedStyle(ancestor);
+    if (overflowY === "visible") continue;
+
+    const clipTop = ancestor.getBoundingClientRect().top + ancestor.clientTop;
+    top = Math.max(top, clipTop);
+    bottom = Math.min(bottom, clipTop + ancestor.clientHeight);
+    if (scroller === root && /^(auto|scroll|overlay)$/.test(overflowY) && ancestor.scrollHeight > ancestor.clientHeight) {
+      scroller = ancestor;
+    }
+  }
+
+  const header = element.closest("main")?.parentElement?.querySelector(":scope > header");
+  const headerBounds = header?.getBoundingClientRect();
+  if (headerBounds && headerBounds.top <= top) top = Math.max(top, headerBounds.bottom);
+  return { scroller, top, bottom };
+}
+
+function isVisibleInChatViewport(element: HTMLElement, viewport: { top: number; bottom: number }) {
+  const bounds = element.getBoundingClientRect();
+  return viewport.top < viewport.bottom && bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+}
+
+interface ChatHistoryCommitProps {
+  revision: number;
+  olderPageNotice: string | null;
+  hasAction: boolean;
+  listRef: RefObject<HTMLDivElement | null>;
+  actionRef: RefObject<HTMLButtonElement | null>;
+  endRef: RefObject<HTMLParagraphElement | null>;
+  children: ReactNode;
+}
+
+type ChatHistoryCommitSnapshot = {
+  anchor: { chatId: string; top: number } | null;
+  focusedAction: HTMLButtonElement | null;
+};
+
+// Read the old layout in React's before-mutation phase, after a pending scroll can no longer interleave with this commit.
+class ChatHistoryCommit extends Component<ChatHistoryCommitProps, Record<string, never>, ChatHistoryCommitSnapshot | null> {
+  getSnapshotBeforeUpdate(previous: ChatHistoryCommitProps): ChatHistoryCommitSnapshot | null {
+    const { revision, olderPageNotice, hasAction, listRef, actionRef } = this.props;
+    const action = actionRef.current;
+    const focusedAction = !hasAction && action?.ownerDocument.activeElement === action ? action : null;
+    const list = listRef.current;
+    let anchor = null;
+    // A wrapped older-page error can move every row when it appears or is hidden for a retry.
+    const noticeChanged = olderPageNotice !== null && olderPageNotice !== previous.olderPageNotice &&
+      Boolean(olderPageNotice || previous.olderPageNotice);
+    if (list && (previous.revision !== revision || noticeChanged)) {
+      const viewport = getChatScrollViewport(list);
+      if (viewport) {
+        for (const row of list.querySelectorAll<HTMLElement>("[data-chat-id]")) {
+          const chatId = row.dataset.chatId;
+          if (chatId && isVisibleInChatViewport(row, viewport)) {
+            anchor = { chatId, top: row.getBoundingClientRect().top };
+            break;
+          }
+        }
+      }
+    }
+    return anchor || focusedAction ? { anchor, focusedAction } : null;
+  }
+
+  componentDidUpdate(
+    _previous: ChatHistoryCommitProps,
+    _state: Record<string, never>,
+    snapshot: ChatHistoryCommitSnapshot | null,
+  ) {
+    if (!snapshot) return;
+    const { anchor, focusedAction } = snapshot;
+    const list = this.props.listRef.current;
+    const row = anchor && list && Array.from(list.querySelectorAll<HTMLElement>("[data-chat-id]"))
+      .find((element) => element.dataset.chatId === anchor.chatId);
+    if (anchor && list && row) {
+      const viewport = getChatScrollViewport(list);
+      // The current scroller can differ from the original one. scrollBy clamps to its available range.
+      const delta = row.getBoundingClientRect().top - anchor.top;
+      if (delta !== 0) viewport?.scroller.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    const end = this.props.endRef.current;
+    if (!focusedAction || !end) return;
+    const document = end.ownerDocument;
+    if (document.activeElement && document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement && document.activeElement !== focusedAction) return;
+
+    const viewport = getChatScrollViewport(end);
+    const target = row && viewport && !isVisibleInChatViewport(end, viewport) ? row : end;
+    target.focus({ preventScroll: true });
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
+
+interface PreviewRetryScope {
+  sessionId?: string;
+  requestScope?: string;
+}
+
+interface PreviewRetry {
+  scope: PreviewRetryScope;
+  modelId: string;
+  stlUrl: string;
+}
+
+function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, ModelAction }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
   const chatState = useSyncExternalStore(chatFlow.subscribe, chatFlow.getSnapshot, chatFlow.getSnapshot);
   const meshyState = useSyncExternalStore(meshyFlow.subscribe, meshyFlow.getSnapshot, meshyFlow.getSnapshot);
+  const messageList = useRef<HTMLDivElement>(null);
+  const historyAction = useRef<HTMLButtonElement>(null);
+  const historyEnd = useRef<HTMLParagraphElement>(null);
   const history = useCreateChatHistory(getHistory);
-  const { refreshLatest } = history;
+  const { appendReply, refreshLatest, olderPageRevision, loading: historyLoading } = history;
+  const hasHistoryAction = history.hasMore || Boolean(history.error);
   const attachments = useCreateAttachments();
   const [kind, setKind] = useState<CreateApiAction["kind"] | null>(null);
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
-  const [receivedReplies, setReceivedReplies] = useState<ChatMessage[]>([]);
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [previewRetry, setPreviewRetry] = useState<PreviewRetry | null>(null);
+  const activePreviewRetry = useRef<PreviewRetry | null>(null);
+  const previewRetryScope = useRef<PreviewRetryScope | null>(null);
+  const currentModelId = useRef("");
+  const modelActionReady = useRef(false);
+  const previousConversationTasks = useRef(new Set<string>());
+  const [actionModelIds, setActionModelIds] = useState<string[]>([]);
+  const [modelActionEnabled, setModelActionEnabled] = useState(false);
+  const committedModelAction = useRef<(() => CompletedModelContext | null) | null>(null);
   const chatFeedback = describeState(chatState);
   const meshyFeedback = describeState(meshyState);
   const feedback = [chatFeedback, meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback];
@@ -137,14 +274,64 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const canSelectAction = !busy && (chatEnabled || meshyEnabled);
   const submissionEnabled = !busy && (kind === "chat" ? chatEnabled : kind ? meshyEnabled : canSelectAction);
   const model = models.find(({ id }) => id === selectedModel);
-  const serverIds = new Set(history.chats.map(({ chatId }) => chatId));
-  const messages: ChatMessage[] = [
+  const modelActionContext: CompletedModelContext | null =
+    ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
+      ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED" } }
+      : null;
+  const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
+    previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
+    previewRetry.scope.requestScope === requestScope;
+  const messages = useMemo<ChatMessage[]>(() => [
     ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
       id: chatId, role: role === "USER" ? "user" : "assistant",
       content: imageUrl ? message + "\n이미지 첨부" : message,
     })),
-    ...receivedReplies.filter(({ id }) => !serverIds.has(id)),
-  ];
+    ...history.pendingReplies,
+  ], [history.chats, history.pendingReplies]);
+  const stlUrl = model?.stlUrl ?? "";
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
+    stlUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl]);
+  const handleZoom = useCallback((direction: "in" | "out") => {
+    setCameraDistance((distance) =>
+      direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!modelActionContext) return;
+    committedModelAction.current = () => (
+      requestScope && getVerifiedAccountScope?.("request") === requestScope &&
+      modelActionReady.current && modelActionContext.model.id === currentModelId.current
+        ? modelActionContext : null
+    );
+    return () => { committedModelAction.current = null; };
+  });
+
+  function getCurrentModelAction() {
+    return committedModelAction.current?.() ?? null;
+  }
+
+  const invalidatePreviewRetry = useCallback(() => {
+    if (!activePreviewRetry.current) return;
+    activePreviewRetry.current = null;
+    setPreviewRetry(null);
+  }, []);
+
+  const selectPreviewModel = useCallback((id: string) => {
+    if (currentModelId.current !== id) {
+      currentModelId.current = id;
+      invalidatePreviewRetry();
+    }
+    setSelectedModel(id);
+  }, [invalidatePreviewRetry]);
+
+  useLayoutEffect(() => {
+    previewRetryScope.current = { sessionId, requestScope };
+    return () => {
+      previewRetryScope.current = null;
+      activePreviewRetry.current = null;
+    };
+  }, [requestScope, sessionId]);
 
   useLayoutEffect(() => {
     chatFlow.setAccountVerifier(getVerifiedAccountScope);
@@ -161,19 +348,22 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       if (next.phase !== "succeeded" || !("reply" in next.result)) return;
       const { chatId, reply } = next.result;
       // POST identifies only the assistant row. Let GET supply the canonical user message.
-      setReceivedReplies((previous) => [...previous.filter(({ id }) => id !== chatId), {
-        id: chatId, role: "assistant", content: reply,
-      }]);
+      appendReply(chatId, reply);
       refreshLatest();
     });
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
       const next = meshyFlow.getSnapshot();
       if (next.phase !== "succeeded" || !("modelUrl" in next.result)) return;
       const { taskId, modelUrl } = next.result;
+      if ("origin" in next && next.origin === "created" && !previousConversationTasks.current.has(taskId)) {
+        modelActionReady.current = true;
+        setModelActionEnabled(true);
+        setActionModelIds((ids) => ids.includes(taskId) ? ids : [...ids, taskId]);
+      }
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
         id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
       }]);
-      setSelectedModel(taskId);
+      selectPreviewModel(taskId);
       setCameraDistance(42);
     });
     chatFlow.restore();
@@ -184,7 +374,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [chatFlow, meshyFlow, refreshLatest]);
+  }, [appendReply, chatFlow, meshyFlow, refreshLatest, selectPreviewModel]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -193,6 +383,36 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     input.style.height = Math.min(input.scrollHeight, 200) + "px";
     input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";
   }, [draft]);
+
+  async function retryStlPreview(button: HTMLButtonElement, target: DesignVersion) {
+    const scope = previewRetryScope.current;
+    const { id: modelId, stlUrl } = target;
+    if (!scope || scope.sessionId !== sessionId || scope.requestScope !== requestScope ||
+      !requestScope || !stlUrl || activePreviewRetry.current || !button.isConnected) return;
+
+    const isCurrent = () => previewRetryScope.current === scope && currentModelId.current === modelId &&
+      getVerifiedAccountScope?.("request") === requestScope;
+    if (!isCurrent()) return;
+
+    const attempt: PreviewRetry = { scope, modelId, stlUrl };
+    activePreviewRetry.current = attempt;
+    setPreviewRetry(attempt);
+    try {
+      const { clearStlModel } = await loadArtworkViewer();
+      if (activePreviewRetry.current !== attempt || !isCurrent() || !button.isConnected) return;
+      clearStlModel(attempt.stlUrl);
+      setPreviewAttempt((current) => current + 1);
+    } catch {
+      // Keep the current STL error visible so the user can try again.
+    } finally {
+      if (activePreviewRetry.current === attempt) {
+        activePreviewRetry.current = null;
+        if (previewRetryScope.current === scope) {
+          setPreviewRetry((current) => current === attempt ? null : current);
+        }
+      }
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -216,6 +436,11 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
     const flow = kind === "chat" ? chatFlow : meshyFlow;
     if (!flow.submit(action)) return;
+    if (action.kind !== "chat") {
+      invalidatePreviewRetry();
+      modelActionReady.current = false;
+      setModelActionEnabled(false);
+    }
     setInputError("");
     setDraft("");
     attachments.resetAttachments();
@@ -228,6 +453,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }
 
   function handleNewChat() {
+    invalidatePreviewRetry();
+    for (const item of models) previousConversationTasks.current.add(item.id);
+    const active = meshyFlow.getSnapshot();
+    if ("taskId" in active) previousConversationTasks.current.add(active.taskId);
+    modelActionReady.current = false;
+    setModelActionEnabled(false);
+    setActionModelIds([]);
     chatFlow.reset();
     meshyFlow.reset();
     setKind(null);
@@ -237,14 +469,30 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     setShowHistory(false);
   }
 
-  const historyControls = getHistory && (showHistory || history.loading || history.error) && (
-    <div className="mx-auto mb-3 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
-      {history.loading ? <p role="status">채팅 기록을 불러오는 중이에요.</p> :
-        history.error ? <p role="alert">{history.error}{" "}
-          <button type="button" onClick={history.retry} className="text-blue-700 underline">다시 시도</button>
-        </p> : history.hasMore ? (
-          <button type="button" onClick={history.loadMore} className="text-blue-700 underline">이전 채팅 기록 더 보기</button>
-        ) : <p>이전 채팅 기록이 더 이상 없어요.</p>}
+  const historyControls = getHistory && (
+    <div className="mx-auto mb-3 min-h-6 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
+      {hasHistoryAction ? (
+        <button
+          ref={historyAction}
+          type="button"
+          onClick={historyLoading ? undefined : history.error ? history.retry : history.loadMore}
+          aria-disabled={historyLoading}
+          aria-describedby={history.error && !historyLoading ? "create-chat-history-error" : undefined}
+          className="text-blue-700 underline aria-disabled:cursor-wait aria-disabled:text-gray-500"
+        >
+          {history.error ? "다시 시도" : "이전 채팅 기록 더 보기"}
+        </button>
+      ) : (
+        <p ref={historyEnd} tabIndex={-1} role={historyLoading || olderPageRevision > 0 ? "status" : undefined}>
+          {historyLoading ? "채팅 기록을 불러오는 중이에요." : "이전 채팅 기록이 더 이상 없어요."}
+        </p>
+      )}
+      {history.error && !historyLoading && (
+        <p id="create-chat-history-error" role="alert">{history.error}</p>
+      )}
+      {hasHistoryAction && (
+        <span role="status" className="sr-only">{historyLoading ? "채팅 기록을 불러오는 중이에요." : ""}</span>
+      )}
     </div>
   );
 
@@ -294,41 +542,52 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         <div className="grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-cols-[280px_minmax(0,1fr)_280px] xl:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)_360px]">
           <aside aria-hidden="true" className="relative hidden min-h-0 border-r border-gray-200 bg-white xl:block" />
           <section className="grid min-h-[calc(100dvh-var(--header-height))] min-w-0 lg:grid-cols-2 xl:min-h-0 xl:grid-rows-[minmax(0,1fr)]">
-            <ChatPanel
-              {...attachments}
-              draft={draft}
-              draftTextareaRef={textarea}
-              isGenerated={!!model}
-              isLoading={busy}
-              showLoadingCard={false}
-              isPrintBlocked={false}
-              messages={messages}
-              historyControls={historyControls}
-              composerControls={composerControls}
-              composerControlsDisabled={!canSelectAction}
-              feedback={status}
-              submissionDisabled={!submissionEnabled}
-              onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
-              onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
-              onDragOver={attachments.handleDragOver}
-              onFileChange={attachments.handleFileChange}
-              onInputKeyDown={handleComposerKeyDown}
-              onPaste={attachments.handlePaste}
-              onRemoveAttachment={attachments.handleRemoveAttachment}
-              onSubmit={handleSubmit}
-              onToggleHistory={() => setShowHistory(!showHistory)}
-            />
+            <ChatHistoryCommit
+              revision={olderPageRevision}
+              olderPageNotice={history.olderPageNotice}
+              hasAction={hasHistoryAction}
+              listRef={messageList}
+              actionRef={historyAction}
+              endRef={historyEnd}
+            >
+              <ChatPanel
+                {...attachments}
+                draft={draft}
+                draftTextareaRef={textarea}
+                isGenerated={!!model}
+                isLoading={busy}
+                showLoadingCard={false}
+                isPrintBlocked={false}
+                messages={messages}
+                historyControls={historyControls}
+                messageListRef={getHistory ? messageList : undefined}
+                historyMenuExpanded={getHistory ? showHistory : undefined}
+                historyMessageCount={history.chats.length}
+                composerControls={composerControls}
+                composerControlsDisabled={!canSelectAction}
+                feedback={status}
+                submissionDisabled={!submissionEnabled}
+                onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
+                onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
+                onDragOver={attachments.handleDragOver}
+                onFileChange={attachments.handleFileChange}
+                onInputKeyDown={handleComposerKeyDown}
+                onPaste={attachments.handlePaste}
+                onRemoveAttachment={attachments.handleRemoveAttachment}
+                onSubmit={handleSubmit}
+                onToggleHistory={() => setShowHistory(!showHistory)}
+              />
+            </ChatHistoryCommit>
             <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
               <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
                 {model?.stlUrl && <button
-                  type="button" className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-                  onClick={() => {
-                    if (!model.stlUrl) return;
-                    clearStlModel(model.stlUrl);
-                    setPreviewAttempt((current) => current + 1);
-                  }}
-                >미리보기 다시 시도</button>}
+                  type="button"
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60"
+                  disabled={isRetryingPreview}
+                  aria-busy={isRetryingPreview}
+                  onClick={(event) => retryStlPreview(event.currentTarget, model)}
+                >{isRetryingPreview ? "미리보기 다시 불러오는 중…" : "미리보기 다시 시도"}</button>}
               </section>
             )}>
               <PreviewPanel
@@ -337,18 +596,25 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 isPrintBlocked
                 isPrintCheckFailed={false}
                 isPrintStatusChecking={false}
-                modelParams={{ stlUrl: model?.stlUrl ?? "", color: "#9ca3af", scale: [1, 1, 1] }}
+                modelParams={modelParams}
                 printSuccessPhase="hidden"
                 recoverPreviewErrors={false}
-                onZoom={(direction) => setCameraDistance((distance) =>
-                  direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4))}
+                onZoom={handleZoom}
               />
             </PreviewErrorBoundary>
+            {ModelAction && modelActionContext && model?.stlUrl && (
+              <ModelAction key={modelActionContext.model.id} {...modelActionContext}
+                getCurrent={getCurrentModelAction}
+                preview={<GeneratedPreview cameraDistance={42} modelParams={{
+                  stlUrl: model.stlUrl, color: "#9ca3af", scale: [1, 1, 1],
+                }}>{null}</GeneratedPreview>}
+              />
+            )}
           </section>
           <VersionHistory
             isGenerated={models.length > 0}
             selectedVersionId={selectedModel}
-            onSelectVersion={setSelectedModel}
+            onSelectVersion={selectPreviewModel}
             versions={models}
             showAutosave={false}
           />

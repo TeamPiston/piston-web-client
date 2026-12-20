@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import ts from "typescript";
+import { memo } from "react";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modelPath = "src/page-slices/create/model/create-api-generation-flow.ts";
@@ -58,10 +59,18 @@ function memoryStorage() {
 
 function harness({ mock = false, authenticated = false, storage = memoryStorage(),
   auth = { account: scope, reauthenticatedAccount: null }, localStorage = memoryStorage(),
-  fetchResponse, getHistory } = {}) {
+  fetchResponse, getHistory, prepareLayout, loadViewerModule } = {}) {
   const getVerifiedAccountScope = (purpose) =>
     purpose === "reauthentication" ? auth.reauthenticatedAccount : auth.account;
   const loaded = new Map();
+  // Observe the actual module-owned lookup map without exporting it from production code.
+  const lookupMaps = [];
+  class TrackedLookupMap extends Map {
+    constructor(...args) {
+      super(...args);
+      lookupMaps.push(this);
+    }
+  }
   const timers = new Map();
   const slots = [];
   const effects = new Map();
@@ -72,12 +81,26 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   let cursor = 0;
   let mounted = true;
   let scopedKey;
+  let historyCommit;
+  let nextHistoryCommit;
+  const memoProps = new Map();
   const jsxs = (type, props, key) => ({ type, props, key });
   function renderPanels(tree) {
     if (Array.isArray(tree)) return tree.map(renderPanels);
     if (!tree?.props) return tree;
     const { type, props } = tree;
-    if (typeof type === "function" && ["ChatPanel", "PreviewPanel", "VersionHistory"].includes(type.name)) {
+    if (type?.name === "ChatHistoryCommit") {
+      nextHistoryCommit = { type, props };
+      return renderPanels(props.children);
+    }
+    // Keep rendering memoized components for the existing DOM contract tests,
+    // but record their actual default comparison inputs for bailout regressions.
+    if (type?.$$typeof === Symbol.for("react.memo")) {
+      assert.equal(type.compare, null, "Use React's default shallow prop comparison");
+      memoProps.set(type.type.name, props);
+      return renderPanels(type.type(props));
+    }
+    if (typeof type === "function" && ["ChatPanel", "GeneratedPreview", "PreviewPanel", "VersionHistory"].includes(type.name)) {
       return renderPanels(type(props));
     }
     return { ...tree, props: { ...props, children: renderPanels(props.children) } };
@@ -86,7 +109,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   function registerEffect(phase, setup, dependencies) {
     const index = cursor++;
     const previous = effects.get(index);
-    if (!previous || dependencies.length !== previous.dependencies.length ||
+    if (!previous || !dependencies || !previous.dependencies || dependencies.length !== previous.dependencies.length ||
       dependencies.some((value, position) => !Object.is(value, previous.dependencies[position]))) {
       pendingEffects.push({ index, phase, setup, dependencies });
     }
@@ -99,6 +122,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       }
     }
     slots.length = 0;
+    historyCommit = undefined;
     effects.clear();
     mounted = false;
   }
@@ -111,8 +135,19 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       mounted = true;
     }
     cursor = 0;
-    const tree = entry.type(entry.props);
+    nextHistoryCommit = undefined;
+    memoProps.clear();
+    const tree = renderPanels(entry.type(entry.props));
     if (commit) {
+      const previousProps = historyCommit?.props;
+      let snapshot = null;
+      if (nextHistoryCommit) {
+        historyCommit ??= new nextHistoryCommit.type();
+        historyCommit.props = nextHistoryCommit.props;
+        if (previousProps) snapshot = historyCommit.getSnapshotBeforeUpdate(previousProps);
+      }
+      prepareLayout?.(tree);
+      if (previousProps && nextHistoryCommit) historyCommit.componentDidUpdate(previousProps, {}, snapshot);
       for (const phase of phases) {
         for (const { index, phase: kind, setup, dependencies } of pendingEffects) {
           if (phase !== kind) continue;
@@ -122,10 +157,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       }
     }
     pendingEffects.length = 0;
-    return renderPanels(tree);
+    return tree;
   }
   const react = {
     Component: class {},
+    memo,
+    Suspense: "Suspense",
+    lazy: () => "ArtworkModelPreview",
     useState(initial) {
       assert(mounted);
       const index = cursor++;
@@ -143,6 +181,15 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     useEffect: (setup, dependencies) => registerEffect("passive", setup, dependencies),
     useLayoutEffect: (setup, dependencies) => registerEffect("layout", setup, dependencies),
     useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
+    useMemo(calculate, deps) {
+      const index = cursor++;
+      const previous = slots[index];
+      if (!previous || deps.length !== previous.deps.length ||
+          deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+        slots[index] = { value: calculate(), deps };
+      }
+      return slots[index].value;
+    },
     useCallback(callback, deps) {
       if (!deps) return callback;
       const index = cursor++;
@@ -165,12 +212,16 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
     "@/shared/ui": { PistonLogo: "PistonLogo" },
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
+
     "@/entities/session": { useAuth: () => typeof authenticated === "object" ? authenticated : { isLoggedIn: authenticated } },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
     "next/image": { default: "Image" },
-    "@/features/stl-viewer": {
-      ArtworkModelPreview: "ArtworkModelPreview",
-      clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
+    get "@/features/stl-viewer"() {
+      const viewer = {
+        ArtworkModelPreview: "ArtworkModelPreview",
+        clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
+      };
+      return loadViewerModule ? loadViewerModule(viewer) : viewer;
     },
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "@/shared/mock/mock-data": { isMockModeEnabled: () => mock },
@@ -197,6 +248,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     const exports = {};
     loaded.set(path, exports);
     const entry = compiled.get(path).runInNewContext({
+      ...(path === modelPath ? { Map: TrackedLookupMap } : {}),
       AbortController, AbortSignal, Event, URL, URLSearchParams, Headers, File, FormData, TextEncoder, queueMicrotask,
       crypto: { randomUUID, subtle: webcrypto.subtle },
       window: {
@@ -237,6 +289,14 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     })]));
   return {
     calls, transport, storage, auth, clearedModels,
+    memoProps: (name) => memoProps.get(name),
+    fallbackReplyIds() {
+      // Canonical history rows use chatId; temporary assistant rows use id.
+      // Inspect state values (not derived memoized message props) to detect retained copies.
+      return slots.flatMap((slot) => Array.isArray(slot) ? slot : Array.from(slot?.pendingReplies ?? []))
+        .filter((message) => message?.role === "assistant" && typeof message.id === "string")
+        .map(({ id }) => id);
+    },
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
     renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a") {
       return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId }));
@@ -251,6 +311,10 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       return new (load(aliases["@/entities/chat"]).ChatInputError)("message", "Synthetic invalid input");
     },
     timers: () => timers.size,
+    lookupCount() {
+      assert.equal(lookupMaps.length, 1, "The generation module owns the lookup coordination map");
+      return lookupMaps[0].size;
+    },
     advance(ms) {
       const end = time + ms;
       while (timers.size) {
@@ -271,9 +335,10 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     conflict(id) {
       return new (load(aliases["@/features/generate-3d-model"]).MeshyTaskConflictError)(this.error(409), id);
     },
-    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true) {
+    renderWorkspace(injected = transport, requestScope = scope, verifier = getVerifiedAccountScope, commit = true, sessionId, printSimulation) {
+      const ModelAction = printSimulation ? function FixtureModelAction() { return null; } : undefined;
       return renderScoped(load(uiPath).ApiCreateWorkspace({
-        transport: injected, requestScope, getVerifiedAccountScope: verifier, getHistory,
+        transport: injected, requestScope, sessionId, getVerifiedAccountScope: verifier, getHistory, ModelAction,
       }), commit);
     },
     renderPage() {
@@ -342,11 +407,11 @@ test("verified API route selects the keyed workspace and restoring auth does not
   assert.equal(h.calls.length, 0);
 });
 
-function apiHarness(respond) {
+function apiHarness(respond, prepareLayout) {
   const localStorage = memoryStorage();
   localStorage.setItem(sessionKey, sessionRecord("session-a"));
   const requests = [];
-  const h = harness({ localStorage, fetchResponse(address, options) {
+  const h = harness({ localStorage, prepareLayout, fetchResponse(address, options) {
     const url = new URL(address);
     assert.equal(url.origin, "https://blocked.invalid");
     assert.match(url.pathname, /^\/(?:chats\/messages|meshy\/(?:text-to-3d|image-to-3d|tasks\/[a-z-]+))$/);
@@ -357,6 +422,464 @@ function apiHarness(respond) {
   const render = () => h.renderBoundWorkspace(bound);
   return { h, bound, localStorage, requests, render };
 }
+
+const historyRow = (id) => ({
+  chatId: String(id), role: id % 2 === 0 ? "ASSISTANT" : "USER", message: "History " + id,
+  imageUrl: null, jobId: null, createdAt: new Date(Date.UTC(2026, 0, 1, 10, id)).toISOString(),
+});
+const historyRows = (first, count) => Array.from({ length: count }, (_, index) => historyRow(first + index));
+const moreHistoryLabel = "이전 채팅 기록 더 보기";
+
+function assertStableMemoProps(before, after) {
+  assert(before && after, "Expected a React.memo boundary");
+  assert.deepEqual(Object.keys(after), Object.keys(before));
+  for (const key of Object.keys(before)) {
+    assert(Object.is(after[key], before[key]), "Unexpected changed memo prop: " + key);
+  }
+}
+
+test("draft edits preserve API message-list and empty-preview memo inputs while pagination updates rows", async () => {
+  const { h, render, requests } = apiHarness((url, options) => {
+    assert.equal(options.method, "GET");
+    return Response.json(url.searchParams.has("cursor")
+      ? { hasNext: false, nextCursor: null, chats: historyRows(1, 10) }
+      : { hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+  });
+  render();
+  await tick();
+  let tree = render();
+  const list = h.memoProps("ChatMessageList");
+  const preview = h.memoProps("PreviewPanel");
+  assert.equal(list.messages.length, 30);
+  assert.equal(preview.isGenerated, false);
+  for (const draft of ["안", "안녕", "안녕하세요", ""]) {
+    element(tree, "textarea").onChange({ currentTarget: { value: draft } });
+    tree = render();
+    assert.equal(element(tree, "textarea").value, draft);
+    assertStableMemoProps(list, h.memoProps("ChatMessageList"));
+    assertStableMemoProps(preview, h.memoProps("PreviewPanel"));
+  }
+  assert.equal(requests.length, 1, "Typing alone must not dispatch a request");
+  button(tree, moreHistoryLabel).onClick();
+  await tick();
+  render();
+  const expanded = h.memoProps("ChatMessageList");
+  assert.notEqual(expanded.messages, list.messages);
+  assert.deepEqual(Array.from(expanded.messages, ({ id }) => id), Array.from({ length: 40 }, (_, i) => String(i + 1)));
+  assertStableMemoProps(preview, h.memoProps("PreviewPanel"));
+  assert.equal(requests.length, 2);
+  h.unmount();
+});
+
+test("draft edits preserve a generated API preview while zoom and model changes update it", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  let tree = f.render();
+  const first = f.h.memoProps("PreviewPanel");
+  assert.equal(first.isGenerated, true);
+  assert.equal(first.modelParams.stlUrl, f.modelUrl("first"));
+  element(tree, "textarea").onChange({ currentTarget: { value: "New unsent draft" } });
+  tree = f.render();
+  assertStableMemoProps(first, f.h.memoProps("PreviewPanel"));
+  first.onZoom("in");
+  f.render();
+  const zoomed = f.h.memoProps("PreviewPanel");
+  assert.equal(zoomed.cameraDistance, 38);
+  assert.equal(zoomed.modelParams, first.modelParams);
+  await f.finishGeneration(f.startGeneration(), "second");
+  f.render();
+  const second = f.h.memoProps("PreviewPanel");
+  assert.equal(second.modelParams.stlUrl, f.modelUrl("second"));
+  assert.equal(second.cameraDistance, 42);
+  assert.notEqual(second.modelParams, first.modelParams);
+  f.h.unmount();
+});
+
+function fixtureChatLayout({ inner = true, innerHeight = 320, headerHeight = 0, errorHeight = () => 0 } = {}) {
+  const scrollCalls = [];
+  function scrollBy({ top, behavior }) {
+    scrollCalls.push({ target: this, top, behavior });
+    this.scrollTop = Math.max(0, Math.min(this.scrollTop + top, this.scrollHeight - this.clientHeight));
+  }
+  const documentElement = { clientHeight: Math.max(420, innerHeight + 180), scrollHeight: 10000, scrollTop: 0, scrollBy };
+  const body = {};
+  const document = {
+    scrollingElement: documentElement, documentElement, body, activeElement: body,
+    defaultView: { getComputedStyle: (element) => ({ overflowY: element.overflowY ?? "visible" }) },
+  };
+  const header = { getBoundingClientRect: () => ({ top: 0, bottom: headerHeight }) };
+  const main = { parentElement: { querySelector: () => header } };
+  let rows = [];
+  let noticeHeight = 0;
+  let actionRef, endRef;
+  const focusable = (measure) => ({
+    ownerDocument: document,
+    getBoundingClientRect: measure,
+    closest: () => main,
+    focus(options) {
+      assert.equal(options.preventScroll, true);
+      document.activeElement = this;
+    },
+  });
+  const action = { ownerDocument: document };
+  const end = focusable(() => ({ top: 70 - documentElement.scrollTop, bottom: 90 - documentElement.scrollTop }));
+  const list = {
+    ownerDocument: document, overflowY: "auto",
+    scrollTop: 0, clientTop: 0, scrollBy,
+    closest: () => main,
+    getBoundingClientRect: () => ({ top: 100 + noticeHeight - documentElement.scrollTop }),
+    querySelectorAll: () => rows,
+  };
+  return {
+    prepareLayout(tree) {
+      const notice = find(tree, ({ props }) => props.id === "create-chat-history-error");
+      noticeHeight = notice ? errorHeight(notice.props.children) : 0;
+      const listProps = find(tree, ({ props }) => props.ref && props.className?.includes("[overflow-anchor:none]"))?.props;
+      const newActionRef = find(tree, ({ type, props }) => type === "button" && props.ref &&
+        (props.children === moreHistoryLabel || props.children === "다시 시도"))?.props.ref;
+      const newEndRef = find(tree, ({ type, props }) => type === "p" && props.ref && props.tabIndex === -1)?.props.ref;
+      if (actionRef && actionRef !== newActionRef) {
+        actionRef.current = null;
+        if (document.activeElement === action) document.activeElement = body;
+      }
+      if (endRef && endRef !== newEndRef) endRef.current = null;
+      actionRef = newActionRef;
+      endRef = newEndRef;
+      if (actionRef) actionRef.current = action;
+      if (endRef) endRef.current = end;
+      if (listProps) listProps.ref.current = list;
+      const children = listProps?.children.flat().filter((child) => child?.props?.["data-chat-id"]) ?? [];
+      list.scrollHeight = children.length * 65;
+      list.clientHeight = inner ? innerHeight - noticeHeight : list.scrollHeight;
+      rows = Array.from(children, ({ props }, index) => ({
+        dataset: { chatId: props["data-chat-id"] },
+        ...focusable(() => {
+          const top = list.getBoundingClientRect().top + index * 65 - list.scrollTop;
+          return { top, bottom: top + 65 };
+        }),
+      }));
+    },
+    scroller: inner ? list : documentElement,
+    scrollCalls, document, action, end,
+    ids: () => Array.from(rows, ({ dataset }) => dataset.chatId),
+    position: (id) => rows.find(({ dataset }) => dataset.chatId === id)?.getBoundingClientRect().top,
+  };
+}
+
+test("older history is reachable with the menu closed and preserves the current visible chat after a 30-to-40 prepend", async () => {
+  const layout = fixtureChatLayout();
+  let finishOlder;
+  const { requests, render } = apiHarness((url, { method }) => {
+    assert.equal(method, "GET");
+    assert.equal(url.searchParams.get("size"), "30");
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    assert.equal(url.searchParams.get("cursor"), "11");
+    return new Promise((resolve) => { finishOlder = resolve; });
+  }, layout.prepareLayout);
+
+  render();
+  await tick();
+  const initial = render();
+  assert.equal(layout.scroller.scrollTop, 0);
+  assert.equal(layout.ids().length, 30);
+  const menu = find(initial, ({ props }) => props["aria-label"] === "대화 메뉴 열기").props;
+  assert.equal(menu["aria-expanded"], false);
+  const more = button(initial, moreHistoryLabel);
+  assert(more);
+  menu.onClick();
+  assert.equal(find(render(), ({ props }) => props.id === menu["aria-controls"]).props.hidden, false);
+  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  more.onClick();
+  more.onClick();
+  assert.equal(requests.length, 2, "Double activation before a render still sends one older-page read");
+  assert.equal(button(render(), moreHistoryLabel)["aria-disabled"], true);
+
+  layout.scroller.scrollTop = 34;
+  finishOlder(Response.json({ hasNext: false, nextCursor: null, chats: [...historyRows(1, 10), historyRow(11)].reverse() }));
+  await tick();
+  // These final gestures happen after the response, while the committed DOM still contains 30 rows.
+  layout.scroller.scrollTop = 67;
+  layout.scroller.scrollTop = 82;
+  const previousPosition = layout.position("12");
+  const final = render();
+  assert.deepEqual(layout.ids(), historyRows(1, 40).map(({ chatId }) => chatId));
+  assert.equal(layout.position("12"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 732);
+  render();
+  assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [650]);
+  assert.equal(button(final, moreHistoryLabel), undefined);
+  assert(find(final, ({ props }) => props.children === "이전 채팅 기록이 더 이상 없어요."));
+  more.onClick();
+  assert.equal(requests.length, 2);
+});
+
+test("the same page restores into a newly overflowing list and clamps at the end of the range", async () => {
+  for (const innerHeight of [1950, 2050]) {
+    const layout = fixtureChatLayout({ innerHeight, headerHeight: 150 });
+    const { render } = apiHarness((url) => Response.json(url.searchParams.has("cursor")
+      ? { hasNext: false, nextCursor: null, chats: historyRows(1, 10) }
+      : { hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const initial = render();
+    const before = layout.position("11");
+    assert(layout.scroller.scrollHeight <= layout.scroller.clientHeight);
+    button(initial, moreHistoryLabel).onClick();
+    await tick();
+    render();
+    assert.equal(layout.scroller.scrollTop, 2600 - innerHeight);
+    assert.equal(layout.position("11"), before + innerHeight - 1950);
+    assert.deepEqual(layout.scrollCalls.map(({ target, top }) => [target === layout.scroller, top]), [[true, 650]]);
+    assert.equal(layout.document.scrollingElement.scrollTop, 0);
+  }
+});
+
+test("pagination keeps one focused action through failure and retry, then focuses the terminal notice", async () => {
+  const layout = fixtureChatLayout();
+  let olderReads = 0;
+  const { render } = apiHarness((url) => {
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    if (++olderReads === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+  }, layout.prepareLayout);
+  render();
+  await tick();
+  const more = button(render(), moreHistoryLabel);
+  layout.document.activeElement = more.ref.current;
+  more.onClick();
+  assert.equal(button(render(), moreHistoryLabel).ref.current, layout.action);
+  await tick();
+  const failed = render();
+  const retry = button(failed, "다시 시도");
+  assert.equal(retry.ref, more.ref);
+  assert.equal(layout.document.activeElement, retry.ref.current);
+  assert.equal(retry["aria-describedby"], "create-chat-history-error");
+  retry.onClick();
+  const retrying = button(render(), "다시 시도");
+  assert.equal(retrying.ref.current, layout.action);
+  assert.equal(retrying["aria-disabled"], true);
+  assert.equal(layout.document.activeElement, layout.action);
+  await tick();
+  render();
+  assert.equal(more.ref.current, null);
+  assert.equal(layout.document.activeElement, layout.end);
+});
+
+test("an initial load retry keeps focus until the empty history status is shown", async () => {
+  const layout = fixtureChatLayout();
+  let reads = 0;
+  const { render } = apiHarness(() => ++reads === 1 ? new Response(null, { status: 503 })
+    : Response.json({ hasNext: false, nextCursor: null, chats: [] }), layout.prepareLayout);
+  render();
+  await tick();
+  const retry = button(render(), "다시 시도");
+  layout.document.activeElement = retry.ref.current;
+  retry.onClick();
+  assert.equal(button(render(), "다시 시도").ref.current, layout.document.activeElement);
+  await tick();
+  render();
+  assert.equal(layout.document.activeElement, layout.end);
+  assert.deepEqual(layout.scrollCalls, []);
+});
+
+test("a terminal page respects a new focus target and keeps mobile focus on a visible row", async () => {
+  for (const movesFocus of [false, true]) {
+    const layout = fixtureChatLayout({ inner: false, headerHeight: 65 });
+    let finishOlder;
+    const { render } = apiHarness((url) => url.searchParams.has("cursor")
+      ? new Promise((resolve) => { finishOlder = resolve; })
+      : Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const more = button(render(), moreHistoryLabel);
+    layout.document.activeElement = more.ref.current;
+    more.onClick();
+    const otherControl = {};
+    if (movesFocus) layout.document.activeElement = otherControl;
+    finishOlder(Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) }));
+    await tick();
+    render();
+    assert.equal(layout.position("11"), 100);
+    assert.equal(layout.scroller.scrollTop, 650);
+    if (movesFocus) assert.equal(layout.document.activeElement, otherControl);
+    else assert.equal(layout.document.activeElement.dataset.chatId, "11");
+  }
+});
+
+test("pending pagination cannot scroll or focus a remounted or different-account workspace", async () => {
+  for (const changeAccount of [false, true]) {
+    const layout = fixtureChatLayout();
+    let finishOlder, olderSignal;
+    const h = harness({ prepareLayout: layout.prepareLayout, getHistory: ({ cursor, signal }) => {
+      if (cursor) {
+        olderSignal = signal;
+        return new Promise((resolve) => { finishOlder = resolve; });
+      }
+      return Promise.resolve({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    } });
+    h.renderWorkspace();
+    await tick();
+    const more = button(h.renderWorkspace(), moreHistoryLabel);
+    layout.document.activeElement = more.ref.current;
+    more.onClick();
+    const newScope = changeAccount ? "other-account" : scope;
+    if (!changeAccount) h.unmount();
+    h.renderWorkspace(h.transport, newScope);
+    assert(olderSignal.aborted);
+    finishOlder({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+    await tick();
+    const newTree = h.renderWorkspace(h.transport, newScope);
+    assert(button(newTree, moreHistoryLabel));
+    assert.equal(layout.ids().length, 30);
+    assert.deepEqual(layout.scrollCalls, []);
+    assert.equal(layout.document.activeElement, layout.document.body);
+  }
+});
+
+test("older-page errors and repeated retries keep the reading position with wrapped notices", async () => {
+  for (const inner of [false, true]) {
+    let noticeHeight = 20;
+    const layout = fixtureChatLayout({ inner, errorHeight: () => noticeHeight, headerHeight: 65 });
+    const pages = [new Response(null, { status: 503 }), new Response(null, { status: 503 }),
+      Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) })];
+    const { render, requests } = apiHarness((url) => url.searchParams.has("cursor")
+      ? pages.shift()
+      : Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) }), layout.prepareLayout);
+    render();
+    await tick();
+    const more = button(render(), moreHistoryLabel);
+    layout.scroller.scrollTop = 115;
+    layout.document.activeElement = more.ref.current;
+    const before = layout.position("14");
+    more.onClick();
+    await tick();
+    const failed = render();
+    assert.equal(layout.position("14"), before, "The first error notice must not displace the reader");
+    assert.equal(button(failed, "다시 시도").ref.current, layout.document.activeElement);
+
+    noticeHeight = 60;
+    button(failed, "다시 시도").onClick();
+    assert.equal(button(render(), "다시 시도")["aria-disabled"], true);
+    assert.equal(layout.position("14"), before, "Hiding the error during retry must not shift the row");
+    await tick();
+    const failedAgain = render();
+    assert.equal(layout.position("14"), before, "A wrapped notice must not shift the row");
+    assert.equal(button(failedAgain, "다시 시도").ref.current, layout.document.activeElement);
+
+    button(failedAgain, "다시 시도").onClick();
+    render();
+    assert.equal(layout.position("14"), before);
+    await tick();
+    const final = render();
+    assert.equal(layout.position("14"), before);
+    assert.equal(layout.ids().length, 40);
+    assert.equal(button(final, moreHistoryLabel), undefined);
+    assert.notEqual(layout.document.activeElement, layout.document.body);
+    render();
+    assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [20, -20, 60, -60, 650]);
+    assert.deepEqual(requests.map(({ url }) => url.searchParams.get("cursor")), [null, "11", "11", "11"]);
+  }
+});
+
+test("a fast retry combines removal of the error and prepending rows in one scroll correction", async () => {
+  const layout = fixtureChatLayout({ inner: false, errorHeight: () => 60, headerHeight: 65 });
+  let olderReads = 0;
+  const { render } = apiHarness((url) => {
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    if (++olderReads === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 10) });
+  }, layout.prepareLayout);
+  render();
+  await tick();
+  const more = button(render(), moreHistoryLabel);
+  layout.scroller.scrollTop = 115;
+  const before = layout.position("14");
+  more.onClick();
+  await tick();
+  button(render(), "다시 시도").onClick();
+  await tick();
+  render();
+  assert.equal(layout.position("14"), before);
+  assert.deepEqual(layout.scrollCalls.map(({ top }) => top), [60, 590]);
+});
+
+test("invalid continuation retries the same cursor and empty or duplicate pages advance without adding rows", async () => {
+  const layout = fixtureChatLayout();
+  const pages = [
+    { chats: historyRows(11, 30), hasNext: true, nextCursor: "11" },
+    { chats: [], hasNext: true, nextCursor: "11" },
+    { chats: [], hasNext: true, nextCursor: "9" },
+    { chats: [historyRow(11)], hasNext: true, nextCursor: "8" },
+    { chats: historyRows(1, 10), hasNext: false, nextCursor: null },
+  ];
+  const { render, requests } = apiHarness(() => Response.json(pages.shift()), layout.prepareLayout);
+  render();
+  await tick();
+  for (const label of [moreHistoryLabel, "다시 시도", moreHistoryLabel]) {
+    button(render(), label).onClick();
+    await tick();
+    render();
+    assert.equal(layout.ids().length, 30);
+  }
+  button(render(), moreHistoryLabel).onClick();
+  await tick();
+  render();
+  assert.deepEqual(layout.ids(), historyRows(1, 40).map(({ chatId }) => chatId));
+  assert.deepEqual(requests.map(({ url }) => url.searchParams.get("cursor")), [null, "11", "11", "9", "8"]);
+});
+
+test("a nonempty first page without a continuation shows the end of history immediately", async () => {
+  const { render, requests } = apiHarness(() =>
+    Response.json({ hasNext: false, nextCursor: null, chats: historyRows(1, 2) }));
+  render();
+  await tick();
+  const final = render();
+  assert.equal(button(final, moreHistoryLabel), undefined);
+  assert(find(final, ({ props }) => props.children === "이전 채팅 기록이 더 이상 없어요."));
+  assert.equal(requests.length, 1);
+});
+
+test("a failed older-page read leaves the mobile document position alone and retries the same cursor", async () => {
+  const layout = fixtureChatLayout({ inner: false });
+  let olderCalls = 0;
+  const { requests, render } = apiHarness((url, { method }) => {
+    assert.equal(method, "GET");
+    if (!url.searchParams.has("cursor")) {
+      return Response.json({ hasNext: true, nextCursor: "11", chats: historyRows(11, 30) });
+    }
+    assert.equal(url.searchParams.get("cursor"), "11");
+    if (++olderCalls === 1) return new Response(null, { status: 503 });
+    return Response.json({ hasNext: false, nextCursor: null, chats: historyRows(2, 9) });
+  }, layout.prepareLayout);
+
+  render();
+  await tick();
+  const initial = render();
+  layout.scroller.scrollTop = 61;
+  const previousPosition = layout.position("11");
+  const more = button(initial, moreHistoryLabel);
+  more.onClick();
+  await tick();
+  const failed = render();
+  assert.equal(layout.position("11"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 61);
+  assert.equal(layout.ids().length, 30);
+  assert(find(failed, ({ props }) => props.role === "alert" && JSON.stringify(props.children).includes("채팅 기록을 불러오지 못했어요")));
+  button(failed, "다시 시도").onClick();
+  await tick();
+  const final = render();
+  assert.deepEqual(layout.ids(), historyRows(2, 39).map(({ chatId }) => chatId));
+  assert.match(find(final, ({ props }) => props["data-chat-id"] === "2").props.className, /justify-start/);
+  assert.equal(layout.position("11"), previousPosition);
+  assert.equal(layout.scroller.scrollTop, 646);
+  assert.equal(requests.length, 3);
+});
 
 test("authenticated chat history requests older cursor pages and user submission sends one billable multipart POST", async () => {
   const row = (chatId, message) => ({
@@ -389,8 +912,7 @@ test("authenticated chat history requests older cursor pages and user submission
   form.onSubmit(formEvent());
   await tick();
   assert(find(render(), ({ props }) => props.children === "Synthetic answer"));
-  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
-  button(render(), "이전 채팅 기록 더 보기").onClick();
+  button(render(), moreHistoryLabel).onClick();
   await tick();
   const visible = JSON.stringify(render());
   assert(visible.indexOf("Older message") < visible.indexOf("Latest message"));
@@ -1085,6 +1607,68 @@ test("after abort, same-ID GET waits for real settlement and then five seconds",
   }
 });
 
+test("expired stopped lookups release coordination entries without evicting a live request", async () => {
+  const h = harness();
+  const first = h.flow();
+  await accept(h, first);
+  h.advance(5000);
+  const pending = h.calls.at(-1);
+  assert.equal(pending.method, "getMeshyTaskStatus");
+  first.stop();
+  assert.equal(pending.signal.aborted, true);
+
+  // Simulate navigation and account changes while the cancelled transport is still settling.
+  // Each stopped or failed task keeps its saved recovery record; only expired GET coordination
+  // records should disappear when the next task is observed.
+  for (let index = 0; index < 20; index++) {
+    const account = "fixture-account-" + index;
+    h.auth.account = account;
+    const flow = h.flow(true, account);
+    assert.equal(flow.submit(textAction), true);
+    h.calls.at(-1).resolve({ taskId });
+    await tick();
+    h.advance(5000);
+    const lookup = h.calls.at(-1);
+    assert.equal(lookup.method, "getMeshyTaskStatus");
+    if (index % 2 === 0) {
+      flow.stop();
+      assert.equal(lookup.signal.aborted, true);
+      lookup.resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+    } else {
+      lookup.reject(h.error(503));
+    }
+    await tick();
+    flow.stop();
+    assert.equal(h.timers(), 0, "Stopped tasks must not need extra cleanup timers");
+    assert.ok(h.storage.getItem("piston:create-api:pending:v1:" + account), "Task recovery metadata must survive");
+  }
+
+  console.log("Stopped lookup fixture: retained entries=" + h.lookupCount());
+  assert.equal(h.lookupCount(), 2, "Keep the unresolved original request and the latest settled cooldown only");
+
+  h.auth.account = scope;
+  const resumed = h.flow();
+  assert.equal(resumed.recheck(), true);
+  assert.equal(resumed.getSnapshot().phase, "waiting-to-resume");
+  const beforeSettlement = h.calls.length;
+  h.advance(60000);
+  assert.equal(h.calls.length, beforeSettlement, "Expired cooldowns cannot evict an unsettled GET");
+  pending.reject(h.error(503));
+  await tick();
+  assert.equal(h.lookupCount(), 1, "Settlement must also release unrelated cooldowns that expired during a slow request");
+  assert.equal(resumed.getSnapshot().phase, "pending");
+  h.advance(4999);
+  assert.equal(h.calls.length, beforeSettlement, "Retain the full five-second cooldown after actual settlement");
+  h.advance(1);
+  assert.equal(h.calls.length, beforeSettlement + 1);
+  assert.equal(h.calls.at(-1).input, taskId);
+  h.calls.at(-1).resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(resumed.getSnapshot().phase, "succeeded");
+  assert.equal(h.lookupCount(), 0, "The authoritative terminal response releases the last entry");
+  assert.equal(h.timers(), 0);
+});
+
 test("waiting to resume is shown after remount and a second unmount removes the waiter", async () => {
   const h = harness();
   chooseText(h);
@@ -1519,13 +2103,14 @@ test("a regular Meshy 404 leaves a GET recovery action and permits a separate pa
 });
 
 test("chat history refresh keeps distinct equal text and ignores a late initial GET", async () => {
+  const layout = fixtureChatLayout();
   let sendHistory, sendReply, sendRefreshed;
   let reads = 0;
-  const { render, requests } = apiHarness((_, options) => new Promise((resolve) => {
+  const { h, render, requests } = apiHarness((_, options) => new Promise((resolve) => {
     if (options.method === "POST") sendReply = resolve;
     else if (++reads === 1) sendHistory = resolve;
     else sendRefreshed = resolve;
-  }));
+  }), layout.prepareLayout);
   const text = "Repeated fixture text";
   const row = (chatId, role, message) => ({
     chatId, role, message, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z",
@@ -1540,30 +2125,72 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   await tick();
   assert(requests[0].options.signal.aborted);
   assert.equal(reads, 2);
+  assert.deepEqual(h.fallbackReplyIds(), ["3"], "Retain the POST reply until a canonical history row arrives");
   sendRefreshed(Response.json({ hasNext: false, nextCursor: null,
     chats: [row("1", "USER", text), row("2", "USER", text), row("3", "ASSISTANT", "Fixture reply")] }));
   await tick();
   sendHistory(Response.json({ hasNext: false, nextCursor: null, chats: [row("99", "USER", "Stale row")] }));
   await tick();
   const encoded = JSON.stringify(render());
+  assert.equal(layout.scroller.scrollTop, 0);
   assert.equal(encoded.split(text).length - 1, 2);
   assert.equal(encoded.split("Fixture reply").length - 1, 1);
   assert.equal(encoded.includes("Stale row"), false);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
+  assert.deepEqual(h.fallbackReplyIds(), [], "Do not retain a duplicate POST reply after canonical GET confirmation");
+});
+
+test("a successful history page without the reply retains its fallback until a later page confirms it", async () => {
+  let posts = 0;
+  let reads = 0;
+  const canonical = (chatId, message) => ({
+    chatId, role: "ASSISTANT", message, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z",
+  });
+  const { h, render } = apiHarness((_, options) => {
+    if (options.method === "POST") {
+      posts++;
+      return Response.json({ chatId: String(posts), jobId: null, reply: "Fallback " + posts });
+    }
+    reads++;
+    return Response.json({
+      hasNext: false, nextCursor: null,
+      chats: reads < 3 ? [] : [canonical("1", "Canonical 1"), canonical("2", "Canonical 2")],
+    });
+  });
+  render();
+  await tick();
+  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
+  element(render(), "textarea").onChange({ currentTarget: { value: "First message" } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(reads, 2);
+  assert(find(render(), ({ props }) => props.children === "Fallback 1"));
+  assert.deepEqual(h.fallbackReplyIds(), ["1"]);
+  element(render(), "textarea").onChange({ currentTarget: { value: "Second message" } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  const tree = JSON.stringify(render());
+  assert.equal(reads, 3);
+  assert.equal(posts, 2);
+  assert.equal(tree.split("Canonical 1").length - 1, 1);
+  assert.equal(tree.split("Canonical 2").length - 1, 1);
+  assert.equal(tree.includes("Fallback"), false);
+  assert.deepEqual(h.fallbackReplyIds(), [], "All acknowledged fallback rows must be released together");
 });
 
 test("a failed chat refresh keeps the preexisting rows and renders the user only once", async () => {
+  const layout = fixtureChatLayout({ inner: false, errorHeight: () => 60 });
   let acceptChat;
   let reads = 0;
   const text = "Fixture user row";
-  const { render, requests } = apiHarness((_, options) => {
+  const { h, render, requests } = apiHarness((_, options) => {
     if (options.method === "POST") return new Promise((resolve) => { acceptChat = resolve; });
     if (++reads > 1) return new Response(null, { status: 503 });
     return Response.json({ hasNext: false, nextCursor: null, chats: [
       { chatId: "1", role: "ASSISTANT", message: "Earlier fixture", imageUrl: null, jobId: null, createdAt: "2026-01-01T09:00:00Z" },
       { chatId: "2", role: "USER", message: text, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z" },
     ] });
-  });
+  }, layout.prepareLayout);
   render();
   element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: text } });
@@ -1575,8 +2202,10 @@ test("a failed chat refresh keeps the preexisting rows and renders the user only
   const ui = render();
   assert(find(ui, ({ props }) => props.children === "Earlier fixture"));
   assert(find(ui, ({ props }) => props.children === "Current fixture answer"));
+  assert.deepEqual(h.fallbackReplyIds(), ["3"], "A failed GET must leave the unconfirmed reply available");
   assert.equal(JSON.stringify(ui).split(text).length - 1, 1);
   assert(button(ui, "다시 시도"));
+  assert.deepEqual(layout.scrollCalls, [], "A latest-page error must not use the older-page correction");
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
 });
 
@@ -1610,9 +2239,286 @@ test("STL retry remounts the failed preview and clears the same signed URL witho
   boundary.state = initial.type.getDerivedStateFromError(new Error("Fixture STL failure"));
   const retry = button(boundary.render(), "미리보기 다시 시도");
   assert(retry);
-  retry.onClick();
+  const retryButton = { isConnected: true };
+  const staleRetry = retry.onClick({ currentTarget: retryButton });
+  retryButton.isConnected = false;
+  await staleRetry;
+  assert.deepEqual(h.clearedModels, []);
+  assert.equal(getBoundary().key, initial.key);
+
+  await retry.onClick({ currentTarget: { isConnected: true } });
   assert.deepEqual(h.clearedModels, [modelUrl]);
   assert.notEqual(getBoundary().key, initial.key);
   assert.equal(element(h.renderWorkspace(), "ArtworkModelPreview").stlUrl, modelUrl);
   assert.deepEqual(h.calls.map(({ method }) => method), ["generateTextTo3D", "getMeshyTaskStatus"]);
+});
+
+function previewRetryFixture({ sessionId, verifyScope, localStorage } = {}) {
+  const imports = [];
+  const h = harness({
+    localStorage,
+    loadViewerModule(viewer) {
+      return new Promise((resolve, reject) => {
+        imports.push({ succeed: () => resolve(viewer), fail: () => reject(new Error("Fixture chunk failure")) });
+      });
+    },
+  });
+  const verifier = localStorage && sessionId ? h.bindApi(sessionId, scope).getVerifiedAccountScope : verifyScope;
+  const render = () => h.renderWorkspace(h.transport, scope, verifier, true, sessionId);
+  const startGeneration = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    const index = h.calls.length;
+    element(render(), "form").onSubmit(formEvent());
+    assert.equal(h.calls[index].method, "generateTextTo3D");
+    return index;
+  };
+  const modelUrl = (id) => url + "?signature=" + id;
+  const finishGeneration = async (index, id) => {
+    h.calls[index].resolve({ taskId: id });
+    await tick();
+    h.advance(5000);
+    h.calls[index + 1].resolve({ taskId: id, status: "SUCCEEDED", modelUrl: modelUrl(id) });
+    await tick();
+  };
+  const boundary = () => find(render(), ({ type }) => type?.name === "PreviewErrorBoundary");
+  function retryButton() {
+    const entry = boundary();
+    const failed = new entry.type(entry.props);
+    failed.props = entry.props;
+    failed.state = entry.type.getDerivedStateFromError(new Error("Fixture STL error"));
+    return element(failed.render(), "button");
+  }
+  const retry = (control = retryButton()) => control.onClick({ currentTarget: { isConnected: true } });
+
+  return { h, imports, render, startGeneration, finishGeneration, modelUrl, boundary, retryButton, retry };
+}
+
+test("STL retry locks synchronously and shows a busy control until one signed URL is cleared", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const control = f.retryButton();
+  const first = f.retry(control);
+  const second = f.retry(control);
+  await tick();
+  // Settle every import even when reviewing an implementation that admits both.
+  const imports = f.imports.length;
+  const busy = f.retryButton().disabled;
+  for (const pending of f.imports) pending.succeed();
+  await Promise.all([first, second]);
+
+  assert.equal(imports, 1, "a second click before React renders must not start another retry");
+  assert.equal(busy, true);
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+  assert.equal(Number(f.boundary().key.split(":").at(-1)) - Number(initialKey.split(":").at(-1)), 1);
+  assert.equal(f.retryButton().disabled, false);
+});
+
+test("STL retry ignores a previous selection and its completion does not unlock the newer retry", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  await f.finishGeneration(f.startGeneration(), "second");
+  const older = f.retry();
+  await tick();
+  const selector = find(f.render(), ({ type, key }) => type === "button" && key === "first");
+  assert(selector, "the earlier model must remain selectable");
+  selector.props.onClick();
+  const newer = f.retry();
+  await tick();
+  assert.equal(f.imports.length, 2);
+  f.imports[0].succeed();
+  await older;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.retryButton().disabled, true);
+  f.imports[1].succeed();
+  await newer;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+});
+
+test("STL retry cannot clear the visible result after a new generation starts", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const retry = f.retry();
+  await tick();
+  f.startGeneration();
+  f.imports[0].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.retryButton().disabled, false);
+  assert.equal(element(f.render(), "ArtworkModelPreview").stlUrl, f.modelUrl("first"));
+});
+
+for (const transition of ["page exit", "account switch before render"]) {
+  test("STL retry ignores a late import after " + transition, async () => {
+    const f = previewRetryFixture();
+    await f.finishGeneration(f.startGeneration(), "first");
+    const retry = f.retry();
+    await tick();
+    if (transition === "page exit") f.h.unmount();
+    else f.h.auth.account = "new-account";
+    f.imports[0].succeed();
+    await retry;
+    assert.deepEqual(f.h.clearedModels, []);
+  });
+}
+
+test("STL retry rejection releases the lock and leaves the same model available for a retry", async () => {
+  const f = previewRetryFixture();
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const failed = f.retry();
+  await tick();
+  f.imports[0].fail();
+  await failed;
+  assert.equal(f.boundary().key, initialKey);
+  assert.equal(f.retryButton().disabled, false);
+  assert.deepEqual(f.h.clearedModels, []);
+  const retry = f.retry();
+  await tick();
+  f.imports[1].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+});
+
+test("STL retry checks the live session even when the same account is signed in again", async () => {
+  let signedInSession = "first-session";
+  const f = previewRetryFixture({
+    sessionId: "first-session",
+    verifyScope: () => signedInSession === "first-session" ? scope : null,
+  });
+  await f.finishGeneration(f.startGeneration(), "first");
+  const retry = f.retry();
+  await tick();
+  signedInSession = "replacement-session";
+  f.imports[0].succeed();
+  await retry;
+  assert.deepEqual(f.h.clearedModels, []);
+});
+
+test("STL retry clears its busy control after an auth storage read failure and can retry after recovery", async () => {
+  const sessionId = "fixture-retry-session";
+  const storage = memoryStorage();
+  storage.setItem(sessionKey, sessionRecord(sessionId));
+  let storageUnavailable = false;
+  const f = previewRetryFixture({
+    sessionId,
+    localStorage: {
+      ...storage,
+      getItem(key) {
+        if (storageUnavailable && key === sessionKey) throw new Error("Fixture auth storage read failure");
+        return storage.getItem(key);
+      },
+    },
+  });
+  await f.finishGeneration(f.startGeneration(), "first");
+  const initialKey = f.boundary().key;
+  const blocked = f.retry();
+  await tick();
+  assert.equal(f.retryButton().disabled, true);
+
+  storageUnavailable = true;
+  f.imports[0].succeed();
+  await blocked;
+  assert.deepEqual(f.h.clearedModels, []);
+  assert.equal(f.boundary().key, initialKey, "no retry can render without a verified session");
+  assert.equal(f.retryButton().disabled, false, "the settled request must clear its busy control");
+  await f.retry();
+  assert.equal(f.imports.length, 1, "a released control must not bypass the live session check");
+
+  storageUnavailable = false;
+  const recovered = f.retry();
+  await tick();
+  assert.equal(f.imports.length, 2);
+  f.imports[1].succeed();
+  await recovered;
+  assert.deepEqual(f.h.clearedModels, [f.modelUrl("first")]);
+  assert.equal(Number(f.boundary().key.split(":").at(-1)) - Number(initialKey.split(":").at(-1)), 1);
+  assert.equal(f.retryButton().disabled, false);
+});
+
+test("simulation opens only for a generated current conversation model and loses authorization on reset or unmount", async () => {
+  const h = harness();
+  const injected = { controller: {}, printers: { status: "ready", printers: [{ id: "3", name: "가짜 프린터" }] } };
+  let verified = true;
+  const render = (simulation = injected) => h.renderWorkspace(
+    h.transport, scope, () => verified ? scope : null, true, "fixture-session", simulation,
+  );
+  const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
+  assert.equal(action(render()), undefined);
+  const generate = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    element(render(), "form").onSubmit(formEvent());
+  };
+  generate();
+  assert.equal(action(render()), undefined);
+  h.calls[0].resolve({ taskId: "test-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId: "test-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+
+  assert.equal(action(render(null)), undefined, "ordinary API workspace must not expose the simulation");
+  const modelAction = action(render()).props;
+  assert.equal(modelAction.model.id, "test-meshy");
+  assert.equal(modelAction.getCurrent().sessionId, "fixture-session");
+  verified = false;
+  assert.equal(modelAction.getCurrent(), null);
+  verified = true;
+  button(render(), "입력 초기화").onClick();
+  assert.equal(modelAction.getCurrent(), null);
+  assert.equal(action(render()), undefined);
+
+  h.advance(5000);
+  generate();
+  h.calls[2].resolve({ taskId: "test-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[3].resolve({ taskId: "test-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(action(render()), undefined, "a returned task from the previous conversation is ineligible");
+
+  generate();
+  h.calls[4].resolve({ taskId: "fresh-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[5].resolve({ taskId: "fresh-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.ok(action(render()));
+  h.unmount();
+  assert.equal(modelAction.getCurrent(), null);
+});
+
+test("a conflict cannot make an earlier conversation model eligible after route reentry", async () => {
+  const h = harness();
+  const injected = { controller: {}, printers: { status: "ready", printers: [{ id: "3", name: "fixture" }] } };
+  const render = () => h.renderWorkspace(h.transport, scope, () => scope, true, "fixture-session", injected);
+  const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
+  const generate = () => {
+    element(render(), "select").onChange({ currentTarget: { value: "text" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+    element(render(), "form").onSubmit(formEvent());
+  };
+  generate();
+  h.calls[0].resolve({ taskId: "old-meshy" });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId: "old-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.ok(action(render()));
+  button(render(), "입력 초기화").onClick();
+  assert.equal(action(render()), undefined);
+  h.unmount();
+  h.advance(5000);
+  generate();
+  h.calls[2].reject(h.conflict("old-meshy"));
+  await tick();
+  h.advance(5000);
+  h.calls[3].resolve({ taskId: "old-meshy", status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  const tree = render();
+  assert.equal(action(tree), undefined, "a recovered task has no current-conversation proof");
+  const preview = find(tree, ({ type }) => type?.name === "PreviewErrorBoundary");
+  assert.match(preview.key, /^old-meshy:/, "the recovered task remains available for STL preview");
 });

@@ -94,7 +94,7 @@ export function useCreatePrintFlow({
   // Reset and cleanup advance the epoch; mounted state guards request admission only.
   const isCurrentResponse = (requestEpoch: number) => responseEpochRef.current === requestEpoch;
 
-  const handlePrintOpen = () => {
+  const handlePrintOpen = useCallback(() => {
     if (
       !isMountedRef.current || !isGenerated || isPrintBlocked ||
       activePrintCheckRef.current !== null
@@ -106,7 +106,7 @@ export function useCreatePrintFlow({
     const pendingStart = printStartInFlightEpochRef.current;
     activePrintCheckRef.current = request;
     const isCurrentCheck = () => (
-      isCurrentResponse(request.epoch) && activePrintCheckRef.current === request
+      responseEpochRef.current === request.epoch && activePrintCheckRef.current === request
     );
     setIsPrintStatusChecking(true);
 
@@ -157,7 +157,7 @@ export function useCreatePrintFlow({
         }
       }
     })();
-  };
+  }, [isGenerated, isMountedRef, isPrintBlocked]);
 
   const handlePrintConfirm = ({ colorMode }: { colorMode: string }) => {
     if (

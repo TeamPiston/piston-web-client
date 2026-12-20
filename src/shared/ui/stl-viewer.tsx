@@ -21,6 +21,7 @@ interface StlViewerProps {
   compact?: boolean;
   autoRotate?: boolean;
   interactive?: boolean;
+  paused?: boolean;
 }
 
 export function StlViewer({
@@ -28,6 +29,7 @@ export function StlViewer({
   compact = false,
   autoRotate = false,
   interactive = true,
+  paused = false,
 }: StlViewerProps) {
   return (
     <div
@@ -42,6 +44,7 @@ export function StlViewer({
       <StlPreviewBoundary key={url} url={url}>
         {(loader) => (
           <Canvas
+            frameloop={paused ? "never" : "always"}
             aria-hidden={!interactive}
             className={interactive ? undefined : "pointer-events-none"}
             camera={{

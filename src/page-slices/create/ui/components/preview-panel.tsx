@@ -1,10 +1,58 @@
 "use client";
 
 import { Download, Minus, Move3d, Plus, RotateCw } from "lucide-react";
-import type { RefObject } from "react";
-import { ArtworkModelPreview } from "@/features/stl-viewer";
+import { Component, lazy, memo, Suspense, useState, type ReactNode, type RefObject } from "react";
 import { PistonLogo } from "@/shared/ui";
 import type { PrintSuccessPhase, ResolvedArtworkModelParams } from "../../model/types";
+
+export function loadArtworkViewer() {
+  return import("@/features/stl-viewer");
+}
+
+class ViewerChunkLoadError extends Error {
+  constructor(cause: unknown) {
+    super("The 3D viewer module could not be loaded", { cause });
+  }
+}
+
+async function loadArtworkModelPreview() {
+  try {
+    const { ArtworkModelPreview } = await loadArtworkViewer();
+    return { default: ArtworkModelPreview };
+  } catch (error) {
+    throw new ViewerChunkLoadError(error);
+  }
+}
+
+class ViewerChunkBoundary extends Component<
+  { children: ReactNode; onRetry: () => void },
+  { failure: { error: unknown } | null }
+> {
+  state: { failure: { error: unknown } | null } = { failure: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { failure: { error } };
+  }
+
+  render() {
+    const { failure } = this.state;
+    if (!failure) return this.props.children;
+    if (!(failure.error instanceof ViewerChunkLoadError)) throw failure.error;
+
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-[28px] bg-[#f5f5f5] px-4 text-center text-sm text-gray-600">
+        <p role="alert">3D 뷰어를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.</p>
+        <button
+          type="button"
+          onClick={this.props.onRetry}
+          className="rounded-lg border border-gray-300 bg-white px-4 py-2 font-medium text-gray-950 hover:bg-gray-50"
+        >
+          다시 시도
+        </button>
+      </div>
+    );
+  }
+}
 
 interface PreviewPanelProps {
   cameraDistance: number;
@@ -21,7 +69,42 @@ interface PreviewPanelProps {
   onZoom: (direction: "in" | "out") => void;
 }
 
-export function PreviewPanel({
+type GeneratedPreviewProps = Pick<PreviewPanelProps, "cameraDistance" | "modelParams" | "recoverPreviewErrors"> & {
+  children: ReactNode;
+};
+
+export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewErrors, children }: GeneratedPreviewProps) {
+  const [{ attempt, Viewer }, setViewer] = useState(() => ({ attempt: 0, Viewer: lazy(loadArtworkModelPreview) }));
+
+  function retryViewer() {
+    // React.lazy keeps a rejected Promise on each component instance.
+    const Viewer = lazy(loadArtworkModelPreview);
+    setViewer((current) => ({ attempt: current.attempt + 1, Viewer }));
+  }
+
+  return (
+    <ViewerChunkBoundary key={attempt} onRetry={retryViewer}>
+      <Suspense fallback={
+        <div role="status" className="grid h-full w-full place-items-center rounded-[28px] bg-[#f5f5f5] text-sm text-gray-600">
+          3D 미리보기를 준비하고 있어요.
+        </div>
+      }>
+        <Viewer
+          cameraDistance={cameraDistance}
+          color={modelParams.color}
+          scale={modelParams.scale}
+          stlUrl={modelParams.stlUrl}
+          variant="create"
+          fullscreenButtonPosition="top-right"
+          recoverOnError={recoverPreviewErrors}
+        />
+      </Suspense>
+      {children}
+    </ViewerChunkBoundary>
+  );
+}
+
+export const PreviewPanel = memo(function PreviewPanel({
   cameraDistance,
   isGenerated,
   isPrintBlocked,
@@ -54,16 +137,11 @@ export function PreviewPanel({
           </div>
         )}
         {isGenerated ? (
-          <>
-            <ArtworkModelPreview
-              cameraDistance={cameraDistance}
-              color={modelParams.color}
-              scale={modelParams.scale}
-              stlUrl={modelParams.stlUrl}
-              variant="create"
-              fullscreenButtonPosition="top-right"
-              recoverOnError={recoverPreviewErrors}
-            />
+          <GeneratedPreview
+            cameraDistance={cameraDistance}
+            modelParams={modelParams}
+            recoverPreviewErrors={recoverPreviewErrors}
+          >
             <div className="absolute left-1/2 top-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white px-4 py-2 text-xs text-gray-500 shadow-md ring-1 ring-black/[0.04]">
               <Move3d className="h-4 w-4 text-gray-950" aria-hidden="true" />
               드래그해서 돌려보세요
@@ -88,7 +166,7 @@ export function PreviewPanel({
                 <Minus className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-          </>
+          </GeneratedPreview>
         ) : (
           <div className="flex h-full w-full items-center justify-center rounded-[28px] bg-[#f6f6f6]">
             <PistonLogo height={24} />
@@ -155,4 +233,4 @@ export function PreviewPanel({
       </p>
     </section>
   );
-}
+});
