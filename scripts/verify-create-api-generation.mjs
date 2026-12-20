@@ -63,6 +63,14 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   const getVerifiedAccountScope = (purpose) =>
     purpose === "reauthentication" ? auth.reauthenticatedAccount : auth.account;
   const loaded = new Map();
+  // Observe the actual module-owned lookup map without exporting it from production code.
+  const lookupMaps = [];
+  class TrackedLookupMap extends Map {
+    constructor(...args) {
+      super(...args);
+      lookupMaps.push(this);
+    }
+  }
   const timers = new Map();
   const slots = [];
   const effects = new Map();
@@ -240,6 +248,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     const exports = {};
     loaded.set(path, exports);
     const entry = compiled.get(path).runInNewContext({
+      ...(path === modelPath ? { Map: TrackedLookupMap } : {}),
       AbortController, AbortSignal, Event, URL, URLSearchParams, Headers, File, FormData, TextEncoder, queueMicrotask,
       crypto: { randomUUID, subtle: webcrypto.subtle },
       window: {
@@ -281,6 +290,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
   return {
     calls, transport, storage, auth, clearedModels,
     memoProps: (name) => memoProps.get(name),
+    fallbackReplyIds() {
+      // Canonical history rows use chatId; temporary assistant rows use id.
+      // Inspect state values (not derived memoized message props) to detect retained copies.
+      return slots.flatMap((slot) => Array.isArray(slot) ? slot : Array.from(slot?.pendingReplies ?? []))
+        .filter((message) => message?.role === "assistant" && typeof message.id === "string")
+        .map(({ id }) => id);
+    },
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
     renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a") {
       return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId }));
@@ -295,6 +311,10 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       return new (load(aliases["@/entities/chat"]).ChatInputError)("message", "Synthetic invalid input");
     },
     timers: () => timers.size,
+    lookupCount() {
+      assert.equal(lookupMaps.length, 1, "The generation module owns the lookup coordination map");
+      return lookupMaps[0].size;
+    },
     advance(ms) {
       const end = time + ms;
       while (timers.size) {
@@ -1587,6 +1607,68 @@ test("after abort, same-ID GET waits for real settlement and then five seconds",
   }
 });
 
+test("expired stopped lookups release coordination entries without evicting a live request", async () => {
+  const h = harness();
+  const first = h.flow();
+  await accept(h, first);
+  h.advance(5000);
+  const pending = h.calls.at(-1);
+  assert.equal(pending.method, "getMeshyTaskStatus");
+  first.stop();
+  assert.equal(pending.signal.aborted, true);
+
+  // Simulate navigation and account changes while the cancelled transport is still settling.
+  // Each stopped or failed task keeps its saved recovery record; only expired GET coordination
+  // records should disappear when the next task is observed.
+  for (let index = 0; index < 20; index++) {
+    const account = "fixture-account-" + index;
+    h.auth.account = account;
+    const flow = h.flow(true, account);
+    assert.equal(flow.submit(textAction), true);
+    h.calls.at(-1).resolve({ taskId });
+    await tick();
+    h.advance(5000);
+    const lookup = h.calls.at(-1);
+    assert.equal(lookup.method, "getMeshyTaskStatus");
+    if (index % 2 === 0) {
+      flow.stop();
+      assert.equal(lookup.signal.aborted, true);
+      lookup.resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+    } else {
+      lookup.reject(h.error(503));
+    }
+    await tick();
+    flow.stop();
+    assert.equal(h.timers(), 0, "Stopped tasks must not need extra cleanup timers");
+    assert.ok(h.storage.getItem("piston:create-api:pending:v1:" + account), "Task recovery metadata must survive");
+  }
+
+  console.log("Stopped lookup fixture: retained entries=" + h.lookupCount());
+  assert.equal(h.lookupCount(), 2, "Keep the unresolved original request and the latest settled cooldown only");
+
+  h.auth.account = scope;
+  const resumed = h.flow();
+  assert.equal(resumed.recheck(), true);
+  assert.equal(resumed.getSnapshot().phase, "waiting-to-resume");
+  const beforeSettlement = h.calls.length;
+  h.advance(60000);
+  assert.equal(h.calls.length, beforeSettlement, "Expired cooldowns cannot evict an unsettled GET");
+  pending.reject(h.error(503));
+  await tick();
+  assert.equal(h.lookupCount(), 1, "Settlement must also release unrelated cooldowns that expired during a slow request");
+  assert.equal(resumed.getSnapshot().phase, "pending");
+  h.advance(4999);
+  assert.equal(h.calls.length, beforeSettlement, "Retain the full five-second cooldown after actual settlement");
+  h.advance(1);
+  assert.equal(h.calls.length, beforeSettlement + 1);
+  assert.equal(h.calls.at(-1).input, taskId);
+  h.calls.at(-1).resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(resumed.getSnapshot().phase, "succeeded");
+  assert.equal(h.lookupCount(), 0, "The authoritative terminal response releases the last entry");
+  assert.equal(h.timers(), 0);
+});
+
 test("waiting to resume is shown after remount and a second unmount removes the waiter", async () => {
   const h = harness();
   chooseText(h);
@@ -2024,7 +2106,7 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   const layout = fixtureChatLayout();
   let sendHistory, sendReply, sendRefreshed;
   let reads = 0;
-  const { render, requests } = apiHarness((_, options) => new Promise((resolve) => {
+  const { h, render, requests } = apiHarness((_, options) => new Promise((resolve) => {
     if (options.method === "POST") sendReply = resolve;
     else if (++reads === 1) sendHistory = resolve;
     else sendRefreshed = resolve;
@@ -2043,6 +2125,7 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   await tick();
   assert(requests[0].options.signal.aborted);
   assert.equal(reads, 2);
+  assert.deepEqual(h.fallbackReplyIds(), ["3"], "Retain the POST reply until a canonical history row arrives");
   sendRefreshed(Response.json({ hasNext: false, nextCursor: null,
     chats: [row("1", "USER", text), row("2", "USER", text), row("3", "ASSISTANT", "Fixture reply")] }));
   await tick();
@@ -2054,6 +2137,45 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   assert.equal(encoded.split("Fixture reply").length - 1, 1);
   assert.equal(encoded.includes("Stale row"), false);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
+  assert.deepEqual(h.fallbackReplyIds(), [], "Do not retain a duplicate POST reply after canonical GET confirmation");
+});
+
+test("a successful history page without the reply retains its fallback until a later page confirms it", async () => {
+  let posts = 0;
+  let reads = 0;
+  const canonical = (chatId, message) => ({
+    chatId, role: "ASSISTANT", message, imageUrl: null, jobId: null, createdAt: "2026-01-01T10:00:00Z",
+  });
+  const { h, render } = apiHarness((_, options) => {
+    if (options.method === "POST") {
+      posts++;
+      return Response.json({ chatId: String(posts), jobId: null, reply: "Fallback " + posts });
+    }
+    reads++;
+    return Response.json({
+      hasNext: false, nextCursor: null,
+      chats: reads < 3 ? [] : [canonical("1", "Canonical 1"), canonical("2", "Canonical 2")],
+    });
+  });
+  render();
+  await tick();
+  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
+  element(render(), "textarea").onChange({ currentTarget: { value: "First message" } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(reads, 2);
+  assert(find(render(), ({ props }) => props.children === "Fallback 1"));
+  assert.deepEqual(h.fallbackReplyIds(), ["1"]);
+  element(render(), "textarea").onChange({ currentTarget: { value: "Second message" } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  const tree = JSON.stringify(render());
+  assert.equal(reads, 3);
+  assert.equal(posts, 2);
+  assert.equal(tree.split("Canonical 1").length - 1, 1);
+  assert.equal(tree.split("Canonical 2").length - 1, 1);
+  assert.equal(tree.includes("Fallback"), false);
+  assert.deepEqual(h.fallbackReplyIds(), [], "All acknowledged fallback rows must be released together");
 });
 
 test("a failed chat refresh keeps the preexisting rows and renders the user only once", async () => {
@@ -2061,7 +2183,7 @@ test("a failed chat refresh keeps the preexisting rows and renders the user only
   let acceptChat;
   let reads = 0;
   const text = "Fixture user row";
-  const { render, requests } = apiHarness((_, options) => {
+  const { h, render, requests } = apiHarness((_, options) => {
     if (options.method === "POST") return new Promise((resolve) => { acceptChat = resolve; });
     if (++reads > 1) return new Response(null, { status: 503 });
     return Response.json({ hasNext: false, nextCursor: null, chats: [
@@ -2080,6 +2202,7 @@ test("a failed chat refresh keeps the preexisting rows and renders the user only
   const ui = render();
   assert(find(ui, ({ props }) => props.children === "Earlier fixture"));
   assert(find(ui, ({ props }) => props.children === "Current fixture answer"));
+  assert.deepEqual(h.fallbackReplyIds(), ["3"], "A failed GET must leave the unconfirmed reply available");
   assert.equal(JSON.stringify(ui).split(text).length - 1, 1);
   assert(button(ui, "다시 시도"));
   assert.deepEqual(layout.scrollCalls, [], "A latest-page error must not use the older-page correction");

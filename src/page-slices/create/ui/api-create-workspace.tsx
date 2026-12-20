@@ -243,14 +243,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const historyAction = useRef<HTMLButtonElement>(null);
   const historyEnd = useRef<HTMLParagraphElement>(null);
   const history = useCreateChatHistory(getHistory);
-  const { refreshLatest, olderPageRevision, loading: historyLoading } = history;
+  const { appendReply, refreshLatest, olderPageRevision, loading: historyLoading } = history;
   const hasHistoryAction = history.hasMore || Boolean(history.error);
   const attachments = useCreateAttachments();
   const [kind, setKind] = useState<CreateApiAction["kind"] | null>(null);
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
-  const [receivedReplies, setReceivedReplies] = useState<ChatMessage[]>([]);
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
@@ -282,16 +281,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
     previewRetry.scope.requestScope === requestScope;
-  const messages = useMemo<ChatMessage[]>(() => {
-    const serverIds = new Set(history.chats.map(({ chatId }) => chatId));
-    return [
-      ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
-        id: chatId, role: role === "USER" ? "user" : "assistant",
-        content: imageUrl ? message + "\n이미지 첨부" : message,
-      })),
-      ...receivedReplies.filter(({ id }) => !serverIds.has(id)),
-    ];
-  }, [history.chats, receivedReplies]);
+  const messages = useMemo<ChatMessage[]>(() => [
+    ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
+      id: chatId, role: role === "USER" ? "user" : "assistant",
+      content: imageUrl ? message + "\n이미지 첨부" : message,
+    })),
+    ...history.pendingReplies,
+  ], [history.chats, history.pendingReplies]);
   const stlUrl = model?.stlUrl ?? "";
   const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
     stlUrl, color: "#9ca3af", scale: [1, 1, 1],
@@ -352,9 +348,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       if (next.phase !== "succeeded" || !("reply" in next.result)) return;
       const { chatId, reply } = next.result;
       // POST identifies only the assistant row. Let GET supply the canonical user message.
-      setReceivedReplies((previous) => [...previous.filter(({ id }) => id !== chatId), {
-        id: chatId, role: "assistant", content: reply,
-      }]);
+      appendReply(chatId, reply);
       refreshLatest();
     });
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
@@ -380,7 +374,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [chatFlow, meshyFlow, refreshLatest, selectPreviewModel]);
+  }, [appendReply, chatFlow, meshyFlow, refreshLatest, selectPreviewModel]);
 
   useEffect(() => {
     const input = textarea.current;
