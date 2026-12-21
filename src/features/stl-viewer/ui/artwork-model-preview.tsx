@@ -1,10 +1,10 @@
 "use client";
 
-import { Center, OrbitControls } from "@react-three/drei";
+import { Center, OrbitControls, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { MathUtils, Vector3 } from "three";
+import { Box3, MathUtils, Vector3 } from "three";
 import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui/stl-preview";
 import type { ArtworkModelScale } from "../model/artwork-model";
 import { useStlModel } from "../model/use-stl-model";
@@ -24,9 +24,7 @@ function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
   // 생성 모델은 단위가 제각각(예: Meshy 약 1900)이라 가장 긴 변을 기본 모델(30)에 맞춰 카메라 안에 들어오게 한다.
   const fit = useMemo(() => {
     geometry.computeBoundingBox();
-    const size = geometry.boundingBox?.getSize(new Vector3());
-    const longest = size ? Math.max(size.x, size.y, size.z) : 0;
-    return longest > 0 ? MODEL_FIT_SIZE / longest : 1;
+    return geometry.boundingBox ? fitScale(geometry.boundingBox.getSize(new Vector3())) : 1;
   }, [geometry]);
 
   return (
@@ -35,6 +33,27 @@ function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
       <mesh geometry={geometry} scale={scale} castShadow receiveShadow>
         <meshStandardMaterial color={color} roughness={0.45} metalness={0.08} />
       </mesh>
+    </group>
+  );
+}
+
+function fitScale(size: Vector3) {
+  const longest = Math.max(size.x, size.y, size.z);
+  return longest > 0 ? MODEL_FIT_SIZE / longest : 1;
+}
+
+/** 색(텍스처)이 있는 생성 모델. glTF는 Y축이 위라 돌리지 않는다. */
+function GlbModel({ url }: { url: string }) {
+  const { scene } = useGLTF(url);
+  // 같은 모델을 미리보기와 출력 확인창 두 캔버스에 그리므로 복제해서 쓴다.
+  const { model, fit } = useMemo(() => {
+    const model = scene.clone();
+    return { model, fit: fitScale(new Box3().setFromObject(model).getSize(new Vector3())) };
+  }, [scene]);
+
+  return (
+    <group scale={fit}>
+      <primitive object={model} />
     </group>
   );
 }
@@ -140,6 +159,8 @@ interface ArtworkModelPreviewProps {
   fullscreenButtonPosition?: "top-right" | "bottom-right";
   static?: boolean;
   stlUrl: string;
+  /** 있으면 STL 대신 색 있는 GLB로 보여준다. */
+  glbUrl?: string;
   variant?: "detail" | "detail-compact" | "create";
 }
 
@@ -152,6 +173,7 @@ export function ArtworkModelPreview({
   fullscreenButtonPosition = "bottom-right",
   static: isStatic = false,
   stlUrl,
+  glbUrl,
   variant = "detail",
 }: ArtworkModelPreviewProps) {
   const previewRef = useRef<HTMLDivElement>(null);
@@ -195,7 +217,7 @@ export function ArtworkModelPreview({
       <directionalLight position={[10, 15, 8]} intensity={1.1} />
       <Suspense fallback={null}>
         <Center>
-          <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />
+          {glbUrl ? <GlbModel url={glbUrl} /> : <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />}
         </Center>
       </Suspense>
       {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}

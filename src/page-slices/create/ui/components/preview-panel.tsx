@@ -60,7 +60,7 @@ interface PreviewPanelProps {
   isPrintBlocked: boolean;
   isPrintCheckFailed: boolean;
   isPrintStatusChecking: boolean;
-  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl">;
+  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl"> & { glbUrl?: string };
   onPrint?: () => void;
   /** 기본 출력 버튼 대신 넣을 출력 동작(API 모드의 실제 출력 버튼). */
   printAction?: ReactNode;
@@ -96,6 +96,7 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
           color={modelParams.color}
           scale={modelParams.scale}
           stlUrl={modelParams.stlUrl}
+          glbUrl={modelParams.glbUrl}
           variant="create"
           fullscreenButtonPosition="top-right"
           recoverOnError={recoverPreviewErrors}

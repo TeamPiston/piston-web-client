@@ -75,7 +75,7 @@ interface ApiCreateWorkspaceProps {
   sessionId?: string;
   getVerifiedAccountScope?: GetVerifiedCreateAccountScope;
   getHistory?: GetCreateHistory;
-  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string; thumbnailUrl?: string }[]>;
+  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string; thumbnailUrl?: string; glbUrl?: string }[]>;
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
@@ -292,9 +292,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     ...history.pendingReplies,
   ], [history.chats, history.pendingReplies]);
   const stlUrl = model?.stlUrl ?? "";
-  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
-    stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-  }), [stlUrl]);
+  const glbUrl = model?.glbUrl;
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string }>(() => ({
+    stlUrl, glbUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl, glbUrl]);
   const handleZoom = useCallback((direction: "in" | "out") => {
     setCameraDistance((distance) =>
       direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
@@ -352,7 +353,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     // 새 모델이 생기면 다시 불러와 서버가 저장한 썸네일도 붙인다.
     void getModels(controller.signal).then((saved) => {
       if (saved.length === 0) return;
-      const thumbnails = new Map(saved.map(({ taskId, thumbnailUrl }) => [taskId, thumbnailUrl]));
+      const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
       modelActionReady.current = true;
       setModelActionEnabled(true);
       setActionModelIds((ids) => [...new Set([...saved.map(({ taskId }) => taskId), ...ids])]);
@@ -362,7 +363,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         ...current,
       ].map(({ id, stlUrl }, index) => ({
         id, stlUrl, label: "버전 " + (index + 1), description: "생성된 STL 모델", meta: "",
-        thumbnailUrl: thumbnails.get(id),
+        ...extras.get(id),
       })));
       if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
     }).catch(() => {
@@ -633,9 +634,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 printAction={ModelAction && modelActionContext && model?.stlUrl ? (
                   <ModelAction key={modelActionContext.model.id} {...modelActionContext}
                     getCurrent={getCurrentModelAction}
-                    preview={<GeneratedPreview cameraDistance={42} modelParams={{
-                      stlUrl: model.stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-                    }}>{null}</GeneratedPreview>}
+                    preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
                   />
                 ) : undefined}
               />
