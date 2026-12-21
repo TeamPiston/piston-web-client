@@ -6,7 +6,7 @@ import type {
   getMeshyTaskStatus,
   MeshyTaskStatus,
 } from "@/features/generate-3d-model";
-import type { sendChatMessage, SentChatMessage } from "@/features/send-chat-message";
+import { ChatRequestError, type sendChatMessage, type SentChatMessage } from "@/features/send-chat-message";
 import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import {
   createRequestStorage, requestChannel,
@@ -36,7 +36,8 @@ type ObservationStop = "paused" | "registration-pending" | "not-found" | "access
 type AcceptedRequest = Exclude<SavedCreateRequest, { status: "uncertain" }>;
 
 export type CreateApiState =
-  | { phase: "idle" | "restoring" | "storage-unavailable" | "uncertain" }
+  | { phase: "idle" | "restoring" | "storage-unavailable" }
+  | { phase: "uncertain"; message?: string }
   | { phase: "submitting"; kind: CreateRequestKind }
   | { phase: "pending" | "waiting-to-resume"; taskId: string }
   | { phase: "succeeded"; result: SentChatMessage }
@@ -340,6 +341,14 @@ export function createApiGenerationFlow(
       // These errors are raised inside the client before it sends anything.
       if (error instanceof ChatInputError || error instanceof ModelGenerationInputError) {
         if (persist(request.id, null)) complete(operation, { phase: "rejected", message: error.message });
+        return;
+      }
+      if (action.kind === "chat" && error instanceof ChatRequestError) {
+        if (error.rejected) {
+          if (persist(request.id, null)) complete(operation, { phase: "rejected", message: error.message });
+        } else {
+          complete(operation, { phase: "uncertain", message: error.message });
+        }
         return;
       }
       complete(operation, { phase: "uncertain" });
