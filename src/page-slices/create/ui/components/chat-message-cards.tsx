@@ -1,21 +1,32 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import type { CopyrightWarning, PrintCorrection, PrintWarning } from "../../model/types";
+
+export function CreateStatusCard({ busy = false, children, actions }: {
+  busy?: boolean;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="mb-2 min-w-0 rounded-2xl border border-gray-200 bg-white p-3 text-sm text-gray-950">
+      <div className="flex items-start gap-2">
+        {busy && <LoaderCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5a7bff] motion-safe:animate-spin" />}
+        <div className="min-w-0 flex-1 space-y-1.5 leading-5">{children}</div>
+      </div>
+      {actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
 
 export function AiLoadingCard() {
   return (
     <div className="flex justify-start">
-      <div className="max-w-[92%] rounded-2xl border border-gray-200 bg-white p-4 text-gray-950">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <span className="flex items-center gap-1 text-[#5a7bff]" aria-hidden="true">
-            <span className="animate-bounce">●</span>
-            <span className="animate-bounce [animation-delay:-0.15s]">●</span>
-            <span className="animate-bounce [animation-delay:-0.3s]">●</span>
-          </span>
-          3D 모델을 생성하고 있어요
-        </div>
-        <p className="mt-2 text-xs text-gray-400">보통 20~40초 정도 걸려요</p>
-      </div>
+      <CreateStatusCard busy>
+        <p className="font-semibold" role="status">3D 모델을 생성하고 있어요</p>
+        <p className="text-xs text-gray-400">데모 모델을 준비하고 있어요.</p>
+      </CreateStatusCard>
     </div>
   );
 }

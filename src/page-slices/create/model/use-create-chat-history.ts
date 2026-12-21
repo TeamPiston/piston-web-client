@@ -4,16 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api";
 import type { ChatHistoryMessage, ChatHistoryOptions, ChatHistoryPage } from "@/entities/chat";
 import type { ChatMessage } from "./types";
+import { reconcileSubmittedInputs, type SubmittedInput } from "./create-chat-messages";
 
 export type GetCreateHistory = (options: ChatHistoryOptions) => Promise<ChatHistoryPage>;
 
 export function useCreateChatHistory(getHistory?: GetCreateHistory) {
-  const [{ chats, pendingReplies, nextCursor, olderPageRevision }, setHistory] = useState<{
+  const [{ chats, pendingReplies, submittedInputs, nextCursor, olderPageRevision }, setHistory] = useState<{
     chats: ChatHistoryMessage[];
     pendingReplies: ChatMessage[];
+    submittedInputs: SubmittedInput[];
     nextCursor: string | null;
     olderPageRevision: number;
-  }>({ chats: [], pendingReplies: [], nextCursor: null, olderPageRevision: 0 });
+  }>({ chats: [], pendingReplies: [], submittedInputs: [], nextCursor: null, olderPageRevision: 0 });
   const [{ loading, error, isOlderPage }, setRequest] = useState({ loading: !!getHistory, error: "", isOlderPage: false });
   const inFlight = useRef<AbortController | null>(null);
   const requestedCursor = useRef<string | undefined>(undefined);
@@ -43,6 +45,7 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
           chats,
           // Once GET confirms an assistant row, its POST fallback is no longer needed.
           pendingReplies: previous.pendingReplies.filter(({ id }) => !combined.has(id)),
+          submittedInputs: reconcileSubmittedInputs(previous.submittedInputs, chats),
           olderPageRevision: previous.olderPageRevision + (cursor === undefined ? 0 : 1),
           // A refreshed newest page can reuse the older cursor only when it overlaps the loaded range.
           nextCursor: !page.hasNext ? null : cursor === undefined && overlaps
@@ -72,16 +75,46 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
     };
   }, [load]);
 
-  const appendReply = useCallback((chatId: string, reply: string) => {
-    setHistory((previous) => {
-      if (previous.chats.some((chat) => chat.chatId === chatId)) return previous;
-      return {
-        ...previous,
-        pendingReplies: [...previous.pendingReplies.filter(({ id }) => id !== chatId), {
-          id: chatId, role: "assistant", content: reply,
-        }],
-      };
-    });
+  const appendInput = useCallback((message: ChatMessage, kind: SubmittedInput["kind"]) => {
+    setHistory((previous) => ({
+      ...previous,
+      submittedInputs: [...previous.submittedInputs, {
+        message,
+        kind,
+        knownUserIds: previous.chats.filter((chat) => chat.role === "USER" &&
+          (kind === "chat" ? chat.message === message.content : chat.jobId !== null)).map(({ chatId }) => chatId),
+      }],
+    }));
+  }, []);
+
+  const appendReply = useCallback((chatId: string, reply: string, inputId?: string) => {
+    setHistory((previous) => ({
+      ...previous,
+      pendingReplies: previous.chats.some((chat) => chat.chatId === chatId) ? previous.pendingReplies :
+        [...previous.pendingReplies.filter(({ id }) => id !== chatId), { id: chatId, role: "assistant", content: reply }],
+      submittedInputs: reconcileSubmittedInputs(previous.submittedInputs.map((input) =>
+        input.message.id === inputId ? { ...input, replyId: chatId } : input), previous.chats),
+    }));
+  }, []);
+
+  const acknowledgeModel = useCallback((inputId: string, taskId: string) => {
+    setHistory((previous) => ({
+      ...previous,
+      submittedInputs: reconcileSubmittedInputs(previous.submittedInputs.map((input) =>
+        input.message.id === inputId ? { ...input, taskId } : input), previous.chats),
+    }));
+  }, []);
+
+  const markInput = useCallback((inputId: string, deliveryNote: string) => {
+    setHistory((previous) => ({
+      ...previous,
+      submittedInputs: previous.submittedInputs.map((input) =>
+        input.message.id === inputId ? { ...input, message: { ...input.message, deliveryNote } } : input),
+    }));
+  }, []);
+
+  const clearLocalInputs = useCallback(() => {
+    setHistory((previous) => ({ ...previous, submittedInputs: [] }));
   }, []);
 
   const refreshLatest = useCallback(() => {
@@ -101,7 +134,7 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
   }
 
   return {
-    chats, pendingReplies, appendReply, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
+    chats, pendingReplies, submittedInputs, appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
     olderPageNotice: isOlderPage ? (loading ? "" : error) : null,
     loadMore: () => { if (nextCursor !== null) loadPage(nextCursor); },
     retry: () => { loadPage(requestedCursor.current); },

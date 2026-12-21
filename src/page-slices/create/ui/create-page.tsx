@@ -34,7 +34,7 @@ export default function CreatePage() {
       return <><Header /><p role="status" className="mx-auto py-10 text-sm text-gray-600">로그인 상태를 확인하는 중이에요.</p></>;
     }
     if (isLoggedIn && user?.userId && apiSessionId) {
-      return <AuthenticatedApiCreateWorkspace key={apiSessionId} userId={user.userId} sessionId={apiSessionId} />;
+      return <AuthenticatedApiCreateWorkspace key={JSON.stringify([apiSessionId, user.userId])} userId={user.userId} sessionId={apiSessionId} />;
     }
   }
 
@@ -50,5 +50,5 @@ export default function CreatePage() {
     );
   }
 
-  return <CreateWorkspace />;
+  return <CreateWorkspace key={user?.userId ?? user?.id} />;
 }

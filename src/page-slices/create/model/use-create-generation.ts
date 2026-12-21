@@ -10,11 +10,12 @@ import {
   MOCK_VERSIONS,
 } from "./mock-data";
 import { createPrintCorrection, resolveModelParams } from "./model-utils";
-import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "./types";
+import type { ChatMessage, ChatMessageImage, DesignVersion, ResolvedArtworkModelParams } from "./types";
 
 interface GenerationRequest {
   prompt: string;
   userContent: string;
+  images?: ChatMessageImage[];
 }
 
 interface GenerationTask {
@@ -65,7 +66,7 @@ export function useCreateGeneration() {
     setIsGenerated(true);
   }, []);
 
-  const startGeneration = ({ prompt, userContent }: GenerationRequest): boolean => {
+  const startGeneration = ({ prompt, userContent, images }: GenerationRequest): boolean => {
     if (!isMountedRef.current || activeGenerationRef.current !== null || !userContent.trim()) {
       return false;
     }
@@ -105,6 +106,7 @@ export function useCreateGeneration() {
       id: crypto.randomUUID(),
       role: "user",
       content: userContent,
+      ...(images?.length ? { images } : {}),
     };
     // Finish synchronous preparation before acquiring the task's lock and timer.
     const task: GenerationTask = { timeoutId: null };

@@ -4,6 +4,7 @@ import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
+import { ChevronDown, Plus } from "lucide-react";
 import { PrintModelButton } from "@/features/print-artwork";
 import { Header } from "@/widgets/header";
 import {
@@ -16,10 +17,14 @@ import {
   type GetVerifiedCreateAccountScope,
 } from "../model/create-api-generation-flow";
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
+import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
 import { useCreateChatHistory, type GetCreateHistory } from "../model/use-create-chat-history";
 import { ChatPanel } from "./components/chat-panel";
+import { CreateStatusCard } from "./components/chat-message-cards";
+import { CreateWorkspaceLayout } from "./components/create-workspace-layout";
+import { HistorySidebarFrame } from "./components/history-sidebar";
 import { GeneratedPreview, loadArtworkViewer, PreviewPanel } from "./components/preview-panel";
 import { VersionHistory } from "./components/version-history";
 
@@ -111,7 +116,7 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
 }
 
 export function ApiCreateWorkspace(props: ApiCreateWorkspaceProps) {
-  return <ScopedApiCreateWorkspace key={props.sessionId ?? props.requestScope} {...props} />;
+  return <ScopedApiCreateWorkspace key={JSON.stringify([props.sessionId, props.requestScope])} {...props} />;
 }
 
 class PreviewErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -246,12 +251,23 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const historyAction = useRef<HTMLButtonElement>(null);
   const historyEnd = useRef<HTMLParagraphElement>(null);
   const history = useCreateChatHistory(getHistory);
-  const { appendReply, refreshLatest, olderPageRevision, loading: historyLoading } = history;
+  const {
+    appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, refreshLatest,
+    olderPageRevision, loading: historyLoading,
+  } = history;
   const hasHistoryAction = history.hasMore || Boolean(history.error);
   const attachments = useCreateAttachments();
-  const [kind, setKind] = useState<CreateApiAction["kind"] | null>(null);
+  const { resetAttachments } = attachments;
+  const [kind, setKind] = useState<CreateApiAction["kind"]>("chat");
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
+  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; cleared: boolean }>>>({});
+  const scrollToSubmission = useRef(false);
+  const resetComposer = useCallback(() => {
+    setDraft("");
+    resetAttachments();
+    setInputError("");
+  }, [resetAttachments]);
   const [showHistory, setShowHistory] = useState(false);
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
@@ -264,6 +280,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const previewRetryScope = useRef<PreviewRetryScope | null>(null);
   const currentModelId = useRef("");
   const modelActionReady = useRef(false);
+  const modelActionEpoch = useRef(0);
   const previousConversationTasks = useRef(new Set<string>());
   const [actionModelIds, setActionModelIds] = useState<string[]>([]);
   const [modelActionEnabled, setModelActionEnabled] = useState(false);
@@ -276,22 +293,26 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
   const canSelectAction = !busy && (chatEnabled || meshyEnabled);
-  const submissionEnabled = !busy && (kind === "chat" ? chatEnabled : kind ? meshyEnabled : canSelectAction);
+  const submissionEnabled = !busy && (kind === "chat" ? chatEnabled : meshyEnabled);
+  const hasImage = attachments.attachedImages.length > 0;
+  const hasText = draft.trim().length > 0;
+  const validInput = kind === "image" ? hasImage && !hasText : hasText && (kind !== "text" || !hasImage);
   const model = models.find(({ id }) => id === selectedModel);
-  const modelActionContext: CompletedModelContext | null =
+  const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
       ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
-      : null;
+      : null, [ModelAction, sessionId, modelActionEnabled, model, actionModelIds]);
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
     previewRetry.scope.requestScope === requestScope;
-  const messages = useMemo<ChatMessage[]>(() => [
-    ...history.chats.map(({ chatId, role, message, imageUrl }): ChatMessage => ({
-      id: chatId, role: role === "USER" ? "user" : "assistant",
-      content: imageUrl ? message + "\n이미지 첨부" : message,
-    })),
-    ...history.pendingReplies,
-  ], [history.chats, history.pendingReplies]);
+  const messages = useMemo(() => mergeCreateChatMessages(history.chats, history.pendingReplies, history.submittedInputs),
+    [history.chats, history.pendingReplies, history.submittedInputs]);
+
+  useLayoutEffect(() => {
+    if (!scrollToSubmission.current) return;
+    scrollToSubmission.current = false;
+    messageList.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [messages]);
   const stlUrl = model?.stlUrl ?? "";
   const glbUrl = model?.glbUrl;
   const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string }>(() => ({
@@ -312,9 +333,16 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     return () => { committedModelAction.current = null; };
   });
 
-  function getCurrentModelAction() {
-    return committedModelAction.current?.() ?? null;
-  }
+  const getCurrentModelAction = useCallback(() => committedModelAction.current?.() ?? null, []);
+  const printAction = useMemo(() => ModelAction && modelActionContext ? (
+    <ModelAction key={modelActionContext.model.id} {...modelActionContext}
+      getCurrent={getCurrentModelAction}
+      preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
+      renderColorPreview={(paint) => (
+        <GeneratedPreview cameraDistance={42} modelParams={{ ...modelParams, paint }}>{null}</GeneratedPreview>
+      )}
+    />
+  ) : undefined, [ModelAction, modelActionContext, getCurrentModelAction, modelParams]);
 
   const invalidatePreviewRetry = useCallback(() => {
     if (!activePreviewRetry.current) return;
@@ -350,42 +378,71 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   useEffect(() => {
     if (!getModels) return;
     const controller = new AbortController();
-    // 새로고침해도 이전에 만든 모델이 버전 목록과 출력 대상에 남도록 서버 목록으로 채운다.
-    // 새 모델이 생기면 다시 불러와 서버가 저장한 썸네일도 붙인다.
+    const actionEpoch = modelActionEpoch.current;
+    // Restore saved versions and their thumbnail/GLB metadata without granting
+    // a stale action after a new generation or a local conversation reset.
     void getModels(controller.signal).then((saved) => {
-      if (saved.length === 0) return;
+      if (controller.signal.aborted || !requestScope ||
+        getVerifiedAccountScope?.("request") !== requestScope || saved.length === 0) return;
+
       const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
-      modelActionReady.current = true;
-      setModelActionEnabled(true);
-      setActionModelIds((ids) => [...new Set([...saved.map(({ taskId }) => taskId), ...ids])]);
       setModels((current) => [
         ...saved.filter(({ taskId }) => !current.some(({ id }) => id === taskId))
-          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl })),
+          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl, description: "생성된 STL 모델", meta: "" })),
         ...current,
-      ].map(({ id, stlUrl }, index) => ({
-        id, stlUrl, label: "버전 " + (index + 1), description: "생성된 STL 모델", meta: "",
-        ...extras.get(id),
+      ].map((version, index) => ({
+        ...version, label: "버전 " + (index + 1),
+        ...extras.get(version.id),
       })));
+
+      if (modelActionEpoch.current !== actionEpoch) return;
+      const eligibleIds = saved.map(({ taskId }) => taskId)
+        .filter((id) => !previousConversationTasks.current.has(id));
+      if (eligibleIds.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
+        modelActionReady.current = true;
+        setModelActionEnabled(true);
+        setActionModelIds((ids) => [...new Set([...eligibleIds, ...ids])]);
+      }
       if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
     }).catch(() => {
       // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
     });
     return () => controller.abort();
-  }, [getModels, selectPreviewModel, savedModelsRevision]);
+  }, [getModels, getVerifiedAccountScope, meshyFlow, requestScope, selectPreviewModel, savedModelsRevision]);
 
   useEffect(() => {
+    function updateInput(channel: "chat" | "meshy", state: CreateApiState) {
+      const pending = pendingInputs.current[channel];
+      if (!pending) return undefined;
+      if (state.phase === "pending" || state.phase === "waiting-to-resume" || state.phase === "succeeded") {
+        if (!pending.cleared) {
+          pending.cleared = true;
+          resetComposer();
+        }
+      }
+      if (state.phase === "rejected" || state.phase === "uncertain" || state.phase === "failed") {
+        markInput(pending.id, state.phase === "rejected" ? "전송하지 못했어요."
+          : state.phase === "uncertain" ? "접수 여부를 확인할 수 없어요." : "모델 생성에 실패했어요.");
+      }
+      if (state.phase === "succeeded" || state.phase === "rejected" ||
+        state.phase === "uncertain" || state.phase === "failed") delete pendingInputs.current[channel];
+      return pending.id;
+    }
     const unsubscribeChat = chatFlow.subscribe(() => {
       const next = chatFlow.getSnapshot();
+      const inputId = updateInput("chat", next);
       if (next.phase !== "succeeded" || !("reply" in next.result)) return;
       const { chatId, reply } = next.result;
-      // POST identifies only the assistant row. Let GET supply the canonical user message.
-      appendReply(chatId, reply);
+      appendReply(chatId, reply, inputId);
       refreshLatest();
     });
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
       const next = meshyFlow.getSnapshot();
+      const inputId = updateInput("meshy", next);
       if (next.phase !== "succeeded" || !("modelUrl" in next.result)) return;
       const { taskId, modelUrl } = next.result;
+      if (inputId && "origin" in next && next.origin === "created") acknowledgeModel(inputId, taskId);
+      else if (inputId) markInput(inputId, "기존 생성 작업을 복구했어요.");
       if ("origin" in next && next.origin === "created" && !previousConversationTasks.current.has(taskId)) {
         modelActionReady.current = true;
         setModelActionEnabled(true);
@@ -406,7 +463,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [appendReply, chatFlow, meshyFlow, refreshLatest, selectPreviewModel]);
+  }, [acknowledgeModel, appendReply, chatFlow, markInput, meshyFlow, refreshLatest, resetComposer, selectPreviewModel]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -414,7 +471,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 200) + "px";
     input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";
-  }, [draft]);
+  }, [draft, kind]);
 
   async function retryStlPreview(button: HTMLButtonElement, target: DesignVersion) {
     const scope = previewRetryScope.current;
@@ -448,7 +505,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!submissionEnabled || !kind) return;
+    if (!submissionEnabled) return;
     const text = draft.trim();
     const image = attachments.attachedImages[0]?.file;
     let action: CreateApiAction;
@@ -466,25 +523,35 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       action = kind === "chat" ? { kind, message: text, image } : { kind, prompt: text };
     }
 
-    const flow = kind === "chat" ? chatFlow : meshyFlow;
+    const channel = kind === "chat" ? "chat" : "meshy";
+    const flow = channel === "chat" ? chatFlow : meshyFlow;
+    const submittedMessage: ChatMessage = {
+      id: "local:" + crypto.randomUUID(),
+      role: "user",
+      content: action.kind === "image" ? "" : text,
+      ...(image ? { images: [{ file: image, name: image.name || "첨부 이미지" }] } : {}),
+    };
     if (!flow.submit(action)) return;
+    pendingInputs.current[channel] = { id: submittedMessage.id, cleared: false };
+    scrollToSubmission.current = true;
+    appendInput(submittedMessage, action.kind);
     if (action.kind !== "chat") {
+      modelActionEpoch.current += 1;
       invalidatePreviewRetry();
       modelActionReady.current = false;
       setModelActionEnabled(false);
     }
     setInputError("");
-    setDraft("");
-    attachments.resetAttachments();
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (!event.repeat && submissionEnabled && kind) event.currentTarget.form?.requestSubmit();
+    if (!event.repeat && submissionEnabled) event.currentTarget.form?.requestSubmit();
   }
 
   function handleNewChat() {
+    modelActionEpoch.current += 1;
     invalidatePreviewRetry();
     for (const item of models) previousConversationTasks.current.add(item.id);
     const active = meshyFlow.getSnapshot();
@@ -492,12 +559,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     modelActionReady.current = false;
     setModelActionEnabled(false);
     setActionModelIds([]);
+    pendingInputs.current = {};
+    clearLocalInputs();
     chatFlow.reset();
     meshyFlow.reset();
-    setKind(null);
-    setDraft("");
-    setInputError("");
-    attachments.resetAttachments();
+    setKind("chat");
+    resetComposer();
     setShowHistory(false);
   }
 
@@ -510,7 +577,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           onClick={historyLoading ? undefined : history.error ? history.retry : history.loadMore}
           aria-disabled={historyLoading}
           aria-describedby={history.error && !historyLoading ? "create-chat-history-error" : undefined}
-          className="text-blue-700 underline aria-disabled:cursor-wait aria-disabled:text-gray-500"
+          className="rounded-lg border border-gray-200 bg-white px-3 py-2 font-medium text-gray-700 hover:border-[#5a7bff] hover:text-[#5a7bff] focus-visible:outline-2 focus-visible:outline-[#5a7bff] aria-disabled:cursor-wait aria-disabled:text-gray-500"
         >
           {history.error ? "다시 시도" : "이전 채팅 기록 더 보기"}
         </button>
@@ -529,88 +596,110 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   );
 
   const composerControls = (
-    <label className="flex flex-wrap items-center gap-2 text-xs font-medium text-gray-700">
-      작업 종류
-      <select
-        value={kind ?? ""}
-        className="rounded-lg border border-gray-300 px-2 py-1"
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          setKind(value === "chat" || value === "text" || value === "image" ? value : null);
-          setInputError("");
-        }}
-      >
-        <option value="">작업을 선택해 주세요</option>
-        <option value="chat">채팅</option>
-        <option value="text">텍스트로 3D 생성</option>
-        <option value="image">이미지로 3D 생성</option>
-      </select>
-    </label>
-  );
-
-  const status = (
-    <div className="mb-2 space-y-1.5 text-sm">
-      {inputError && <p role="alert" className="text-red-700">{inputError}</p>}
-      {feedback.map((item) => item && (
-        <p key={item.text} role={item.role} className={item.role === "alert" ? "text-red-700" : "text-gray-700"}>{item.text}</p>
-      ))}
-      <div className="flex flex-wrap gap-3 text-blue-700">
-        {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className="underline">응답 대기 중단</button>}
-        {canRecheckCreateApiTask(meshyState) && (
-          <button type="button" onClick={meshyFlow.recheck} className="underline">
-            {meshyState.phase === "observing-stopped" && meshyState.reason === "reauth-required"
-              ? "재인증 후 상태 다시 조회" : "상태 다시 조회"}
-          </button>
-        )}
-        {(chatState.phase !== "idle" || meshyState.phase !== "idle") && <button type="button" onClick={handleNewChat} className="underline">입력 초기화</button>}
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-gray-600">
+        작업 종류
+        <span className="relative min-w-0 max-w-full">
+          <select
+            value={kind}
+            className="min-h-9 max-w-full appearance-none rounded-lg border border-[#dcdfff] bg-[#f4f5ff] py-1 pl-3 pr-9 text-sm font-semibold text-[#465ce0] outline-none focus-visible:ring-2 focus-visible:ring-[#5a7bff] disabled:opacity-50"
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value === "chat" || value === "text" || value === "image") setKind(value);
+            setInputError("");
+          }}
+        >
+          <option value="chat">채팅</option>
+          <option value="text">텍스트로 3D 생성</option>
+          <option value="image">이미지로 3D 생성</option>
+          </select>
+          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#465ce0]" />
+        </span>
+      </label>
+      {(hasText || hasImage) && chatState.phase === "idle" && meshyState.phase === "idle" && <button type="button" onClick={resetComposer} className="ml-auto rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:text-[#5a7bff]">입력 초기화</button>}
     </div>
   );
 
+  const actionClass = "min-h-9 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:border-[#5a7bff] hover:text-[#5a7bff] focus-visible:outline-2 focus-visible:outline-[#5a7bff]";
+  const canRecheck = canRecheckCreateApiTask(meshyState);
+  const canResetInput = chatState.phase !== "idle" || meshyState.phase !== "idle";
+  const status = (inputError || feedback.some(Boolean) || canResetInput) && (
+    <CreateStatusCard busy={busy} actions={(busy || canRecheck || canResetInput) && <>
+      {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className={actionClass}>대기 중단</button>}
+      {canRecheck && (
+        <button type="button" onClick={meshyFlow.recheck} className={actionClass}>
+          {meshyState.phase === "observing-stopped" && meshyState.reason === "reauth-required"
+            ? "재인증 후 상태 다시 조회" : "상태 다시 조회"}
+        </button>
+      )}
+      {canResetInput && <button type="button" onClick={resetComposer} className={actionClass}>입력 초기화</button>}
+    </>}>
+      {inputError && <p role="alert" className="text-red-700">{inputError}</p>}
+      {feedback.map((item) => item && (
+        <p key={item.text} role={item.role} className={item.role === "alert" ? "text-red-700" : "font-medium text-gray-800"}>{item.text}</p>
+      ))}
+      {busy && <p className="text-xs text-gray-500">대기를 중단해도 서버에서 작업이 계속될 수 있어요.</p>}
+    </CreateStatusCard>
+  );
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[1920px] flex-col overflow-x-clip bg-white xl:h-dvh xl:min-h-0 xl:overflow-x-hidden xl:overflow-y-auto">
-      <Header />
-      <main className="relative min-h-[calc(100dvh-var(--header-height))] w-full flex-1 bg-white xl:h-[calc(100dvh-var(--header-height))] xl:min-h-[720px] xl:flex-none xl:overflow-hidden">
-        <div className="grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-cols-[280px_minmax(0,1fr)_280px] xl:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)_360px]">
-          <aside aria-hidden="true" className="relative hidden min-h-0 border-r border-gray-200 bg-white xl:block" />
-          <section className="grid min-h-[calc(100dvh-var(--header-height))] min-w-0 lg:grid-cols-2 xl:min-h-0 xl:grid-rows-[minmax(0,1fr)]">
-            <ChatHistoryCommit
-              revision={olderPageRevision}
-              olderPageNotice={history.olderPageNotice}
-              hasAction={hasHistoryAction}
-              listRef={messageList}
-              actionRef={historyAction}
-              endRef={historyEnd}
-            >
-              <ChatPanel
-                {...attachments}
-                draft={draft}
-                draftTextareaRef={textarea}
-                isGenerated={!!model}
-                isLoading={busy}
-                showLoadingCard={false}
-                isPrintBlocked={false}
-                messages={messages}
-                historyControls={historyControls}
-                messageListRef={getHistory ? messageList : undefined}
-                historyMenuExpanded={getHistory ? showHistory : undefined}
-                historyMessageCount={history.chats.length}
-                composerControls={composerControls}
-                composerControlsDisabled={!canSelectAction}
-                feedback={status}
-                submissionDisabled={!submissionEnabled}
-                onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
-                onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
-                onDragOver={attachments.handleDragOver}
-                onFileChange={attachments.handleFileChange}
-                onInputKeyDown={handleComposerKeyDown}
-                onPaste={attachments.handlePaste}
-                onRemoveAttachment={attachments.handleRemoveAttachment}
-                onSubmit={handleSubmit}
-                onToggleHistory={() => setShowHistory(!showHistory)}
-              />
-            </ChatHistoryCommit>
-            <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
+    <CreateWorkspaceLayout
+      history={showHistory && (
+        <HistorySidebarFrame onClose={() => setShowHistory(false)}>
+          <button type="button" aria-label="새 작업" onClick={handleNewChat} className="mt-6 flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5]">
+            <Plus aria-hidden="true" className="h-4 w-4" />새 작업
+          </button>
+          <p className="mt-3 text-xs leading-5 text-gray-600">서버 채팅 기록과 모델은 유지돼요. 이 화면에서만 보관 중인 전송 내용과 입력은 초기화됩니다.</p>
+          <p className="mt-8 text-xs font-semibold text-gray-400">채팅 기록</p>
+          <p className="mt-3 text-sm text-gray-700">불러온 채팅 기록 {history.chats.length}개</p>
+        </HistorySidebarFrame>
+      )}
+      chat={(
+        <ChatHistoryCommit
+          revision={olderPageRevision}
+          olderPageNotice={history.olderPageNotice}
+          hasAction={hasHistoryAction}
+          listRef={messageList}
+          actionRef={historyAction}
+          endRef={historyEnd}
+        >
+          <ChatPanel
+            {...attachments}
+            draft={draft}
+            draftTextareaRef={textarea}
+            isGenerated={!!model}
+            isLoading={busy}
+            showLoadingCard={false}
+            isPrintBlocked={false}
+            messages={messages}
+            historyControls={historyControls}
+            messageListRef={messageList}
+            historyMenuExpanded={showHistory}
+            composerControls={composerControls}
+            composerControlsDisabled={!canSelectAction}
+            feedback={status}
+            submissionDisabled={!submissionEnabled}
+            submitDisabled={!validInput}
+            inputMode={kind}
+            onClearDraft={() => { setDraft(""); setInputError(""); }}
+            onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
+            onDrop={(event) => submissionEnabled && kind !== "text" ? attachments.handleDrop(event) : event.preventDefault()}
+            onDragOver={attachments.handleDragOver}
+            onFileChange={(event) => {
+            if (submissionEnabled && kind !== "text") attachments.handleFileChange(event);
+            else event.target.value = "";
+          }}
+            onInputKeyDown={handleComposerKeyDown}
+            onPaste={(event) => { if (submissionEnabled && kind !== "text") attachments.handlePaste(event); }}
+            onRemoveAttachment={attachments.handleRemoveAttachment}
+            onSubmit={handleSubmit}
+            onToggleHistory={() => setShowHistory(!showHistory)}
+          />
+        </ChatHistoryCommit>
+      )}
+      preview={(
+        <>
+          <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
               <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
                 {model?.stlUrl && <button
@@ -632,27 +721,20 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 printSuccessPhase="hidden"
                 recoverPreviewErrors={false}
                 onZoom={handleZoom}
-                printAction={ModelAction && modelActionContext && model?.stlUrl ? (
-                  <ModelAction key={modelActionContext.model.id} {...modelActionContext}
-                    getCurrent={getCurrentModelAction}
-                    preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
-                    renderColorPreview={(paint) => (
-                      <GeneratedPreview cameraDistance={42} modelParams={{ ...modelParams, paint }}>{null}</GeneratedPreview>
-                    )}
-                  />
-                ) : undefined}
+                printAction={printAction}
               />
             </PreviewErrorBoundary>
-          </section>
-          <VersionHistory
-            isGenerated={models.length > 0}
-            selectedVersionId={selectedModel}
-            onSelectVersion={selectPreviewModel}
-            versions={models}
-            showAutosave={false}
-          />
-        </div>
-      </main>
-    </div>
+        </>
+      )}
+      versions={(
+        <VersionHistory
+          isGenerated={models.length > 0}
+          selectedVersionId={selectedModel}
+          onSelectVersion={selectPreviewModel}
+          versions={models}
+          showAutosave={false}
+        />
+      )}
+    />
   );
 }

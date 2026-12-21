@@ -3,6 +3,7 @@
 import { CornerDownLeft, Menu, Plus, X } from "lucide-react";
 import Image from "next/image";
 import { memo, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { ChatMessageImage } from "./chat-message-image";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 import type { AttachedImage, ChatMessage } from "../../model/types";
@@ -16,10 +17,12 @@ import {
 interface ChatPanelProps {
   historyControls?: React.ReactNode;
   historyMenuExpanded?: boolean;
-  historyMessageCount?: number;
   messageListRef?: React.RefObject<HTMLDivElement | null>;
   composerControls?: React.ReactNode;
   composerControlsDisabled?: boolean;
+  inputMode?: "chat" | "text" | "image";
+  submitDisabled?: boolean;
+  onClearDraft?: () => void;
   feedback?: React.ReactNode;
   submissionDisabled?: boolean;
   showLoadingCard?: boolean;
@@ -39,7 +42,7 @@ interface ChatPanelProps {
   onDrop: (event: DragEvent<HTMLFormElement>) => void;
   onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onInputKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  onPaste: (event: ClipboardEvent<HTMLElement>) => void;
   onRemoveAttachment: (imageId: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onToggleHistory: () => void;
@@ -81,16 +84,20 @@ const ChatMessageList = memo(function ChatMessageList({
               onAutoFix={() => onAutoFix?.(message.id)}
             />
           ) : (
-            <p
+            <div
               className={[
-                "max-w-[88%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-6",
+                "min-w-0 max-w-[88%] space-y-2 rounded-2xl px-4 py-3 text-sm leading-6",
                 message.role === "user"
                   ? "rounded-br-md bg-[#5a7bff] text-white"
                   : "rounded-bl-md border border-gray-200 bg-white text-gray-950",
               ].join(" ")}
             >
-              {message.content}
-            </p>
+              {message.images?.map((image, index) => (
+                <ChatMessageImage key={index} image={image} />
+              ))}
+              {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
+              {message.deliveryNote && <p className="text-xs opacity-90">{message.deliveryNote}</p>}
+            </div>
           )}
         </div>
       ))}
@@ -102,10 +109,12 @@ const ChatMessageList = memo(function ChatMessageList({
 export function ChatPanel({
   historyControls,
   historyMenuExpanded,
-  historyMessageCount,
   messageListRef,
   composerControls,
   composerControlsDisabled,
+  inputMode = "chat",
+  submitDisabled = false,
+  onClearDraft,
   feedback,
   submissionDisabled = false,
   showLoadingCard = true,
@@ -131,6 +140,10 @@ export function ChatPanel({
   onToggleHistory,
 }: ChatPanelProps) {
   const composerDisabled = isLoading || submissionDisabled;
+  const imageOnly = inputMode === "image";
+  const textOnly = inputMode === "text";
+  const placeholder = textOnly ? "생성하고 싶은 3D 모델을 설명해 주세요." : "메시지를 입력해 주세요.";
+  const attachmentDisabled = composerDisabled || textOnly;
 
   return (
     <section className="relative flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-20 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
@@ -146,12 +159,6 @@ export function ChatPanel({
         <Menu className="h-6 w-6" aria-hidden="true" />
       </button>
 
-      {historyMenuExpanded !== undefined && (
-        <p id="create-chat-history-menu" hidden={!historyMenuExpanded}
-          className="mx-auto mb-3 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
-          불러온 채팅 기록 {historyMessageCount}개
-        </p>
-      )}
       {historyControls}
       <DemoNotice isVisible={isMockModeEnabled()} className="mx-auto mb-3 w-full max-w-[480px] shrink-0">
         <p>3D 모델 생성과 출력은 데모 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.</p>
@@ -183,18 +190,19 @@ export function ChatPanel({
         )}
 
         {feedback}
-        <form onSubmit={onSubmit} onDragOver={onDragOver} onDrop={onDrop} className="w-full">
-          {composerControls && <fieldset disabled={composerControlsDisabled ?? composerDisabled} className="mb-2">{composerControls}</fieldset>}
+        <form onSubmit={onSubmit} onDragOver={onDragOver} onDrop={onDrop} onPaste={imageOnly ? onPaste : undefined} className="w-full">
           <div className={[
             "flex min-h-[60px] flex-col rounded-xl bg-white px-4 py-2 shadow-sm",
             attachmentError ? "border-2 border-red-400" : "border border-[#5a7bff]",
           ].join(" ")}>
+            {composerControls && <fieldset disabled={composerControlsDisabled ?? composerDisabled} className="mb-2 border-b border-gray-100 pb-2">{composerControls}</fieldset>}
             <input
               ref={fileInputRef}
               type="file"
               accept={imageAccept}
-              disabled={submissionDisabled}
+              disabled={attachmentDisabled}
               onChange={onFileChange}
+              tabIndex={-1}
               className="sr-only"
             />
             {attachedImages.length > 0 && (
@@ -210,7 +218,7 @@ export function ChatPanel({
                       width={64}
                       height={64}
                       unoptimized
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                     />
                     <button
                       type="button"
@@ -218,7 +226,7 @@ export function ChatPanel({
                       disabled={submissionDisabled}
                       aria-label={`${image.name} 첨부 이미지 삭제`}
                       title="첨부 이미지 삭제"
-                      className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                      className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5a7bff] cursor-pointer"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -226,33 +234,45 @@ export function ChatPanel({
                 ))}
               </div>
             )}
+            {textOnly && attachedImages.length > 0 && <p className="mb-2 text-xs text-gray-600">텍스트 생성에는 이미지가 필요하지 않아요. 첨부를 제거하거나 다른 작업을 선택해 주세요.</p>}
+            {imageOnly && draft.trim() && (
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-2 text-xs text-gray-600">
+                작성한 텍스트가 남아 있어요.
+                <button type="button" onClick={onClearDraft} disabled={composerDisabled} className="rounded-lg border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-100">텍스트 비우기</button>
+              </div>
+            )}
             <div className="flex min-h-10 items-end gap-3">
-              <button
+              {!textOnly && <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={submissionDisabled}
+                disabled={attachmentDisabled}
                 aria-label="참고 이미지 첨부"
                 aria-describedby={attachmentError ? "create-attachment-error" : undefined}
                 title="참고 이미지 첨부"
-                className="py-2 shrink-0 text-gray-950 transition-colors hover:text-[#5a7bff]"
+                className="flex shrink-0 items-center gap-2 py-2 text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
               >
                 <Plus className="h-7 w-7" strokeWidth={1.8} aria-hidden="true" />
-              </button>
-              <textarea
-                ref={draftTextareaRef}
-                value={draft}
-                onChange={(event) => onDraftChange(event.currentTarget.value)}
-                onKeyDown={onInputKeyDown}
-                onPaste={onPaste}
-                disabled={composerDisabled}
-                rows={1}
-                placeholder="메시지를 입력해 주세요."
-                aria-label="디자인 생성 메시지"
-                className="max-h-[200px] min-h-10 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2 text-sm text-gray-950 outline-none placeholder:text-gray-400"
-              />
+                {imageOnly && <span className="text-xs font-medium sm:text-sm">이미지 첨부</span>}
+              </button>}
+              {imageOnly ? (
+                <p className="min-w-0 flex-1 self-center text-xs text-gray-500">생성할 모델의 이미지를 첨부해 주세요.</p>
+              ) : (
+                <textarea
+                  ref={draftTextareaRef}
+                  value={draft}
+                  onChange={(event) => onDraftChange(event.currentTarget.value)}
+                  onKeyDown={onInputKeyDown}
+                  onPaste={onPaste}
+                  disabled={composerDisabled}
+                  rows={1}
+                  placeholder={placeholder}
+                  aria-label="디자인 생성 메시지"
+                  className="max-h-[200px] min-h-10 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2 text-sm text-gray-950 outline-none placeholder:text-gray-400"
+                />
+              )}
               <button
                 type="submit"
-                disabled={composerDisabled}
+                disabled={composerDisabled || submitDisabled}
                 aria-label="메시지 전송"
                 title="메시지 전송"
                 className="py-2 shrink-0 text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
@@ -267,7 +287,7 @@ export function ChatPanel({
             </p>
           )}
           <p className="mt-3 text-center text-xs text-gray-400">
-            참고 이미지가 자세할수록 원하는 결과물에 가깝게 만들어져요
+            {textOnly ? "모델의 형태, 크기, 특징을 자세히 설명해 주세요." : imageOnly ? "JPEG, PNG, WebP 이미지 한 장을 첨부해 주세요." : "참고 이미지가 자세할수록 원하는 결과물에 가깝게 만들어져요"}
           </p>
         </form>
       </div>
