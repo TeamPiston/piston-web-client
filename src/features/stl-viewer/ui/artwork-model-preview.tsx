@@ -17,6 +17,7 @@ interface StlMeshProps {
 }
 
 const MODEL_FIT_SIZE = 30;
+const STL_UP_TO_SCREEN_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
 function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
   const geometry = useStlModel(stlUrl, loader);
@@ -29,7 +30,8 @@ function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
   }, [geometry]);
 
   return (
-    <group scale={fit}>
+    // STL은 Z축이 위(3D 프린팅 관례)라 Y축이 위인 화면에 맞게 세운다.
+    <group scale={fit} rotation={STL_UP_TO_SCREEN_UP}>
       <mesh geometry={geometry} scale={scale} castShadow receiveShadow>
         <meshStandardMaterial color={color} roughness={0.45} metalness={0.08} />
       </mesh>
