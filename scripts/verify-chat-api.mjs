@@ -280,6 +280,22 @@ test("401 uses the existing auth expiration handling with no request replay", as
   }
 });
 
+test("chat rejection classification requires a matching server response and preserves auth expiration", async () => {
+  for (const [body, rejected] of [
+    [{ statusCode: 401, message: "Unauthorized" }, true],
+    [{ statusCode: 403, message: "Unauthorized" }, false],
+    [{ message: "Unauthorized" }, false],
+  ]) {
+    const h = harness(() => Response.json(body, { status: 401 }));
+    await assert.rejects(h.sendChatMessage({ message: "A sample" }), (error) =>
+      error instanceof h.ChatRequestError && error.status === 401 && error.rejected === rejected &&
+      !error.message.includes("Unauthorized"));
+    assert.equal(h.requests.length, 1);
+    assert.deepEqual(h.events, ["piston-auth-expired"]);
+    assert.deepEqual(h.redirects, ["https://frontend.invalid/login"]);
+  }
+});
+
 test("both methods preserve network and HTTP error classifications without retries", async () => {
   const failures = [
     { kind: "network", status: 0, respond() { throw new TypeError("Synthetic network failure"); } },

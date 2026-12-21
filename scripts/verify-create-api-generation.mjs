@@ -2058,6 +2058,132 @@ test("a paid request rejected by auth before fetch releases only its saved reque
   assert.equal(find(tree, ({ props }) => String(props.children).includes("새 요청을 제한")), undefined);
 });
 
+test("confirmed chat rejections explain the error and allow an explicit new submission", async () => {
+  const failures = [
+    [400, ["message must be a string"], /입력/],
+    [403, "Forbidden", /권한/],
+    [429, "Too Many Requests", /요청/],
+    [503, "AI 사용 크레딧이 부족해 처리할 수 없습니다. 관리자에게 알려 주세요.", /크레딧/],
+    [503, "AI 서비스 키 설정에 문제가 있습니다. 관리자에게 알려 주세요.", /서비스 설정/],
+    [503, "AI 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.", /요청이 몰려/],
+    [503, "AI 서비스에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.", /일시적인/],
+  ];
+  for (const [status, message, expected] of failures) {
+    let posts = 0;
+    const { h, render, requests } = apiHarness((_, options) => {
+      if (options.method === "GET") return Response.json({ hasNext: false, nextCursor: null, chats: [historyRow(2)] });
+      if (++posts === 1) return Response.json({ statusCode: status, message }, { status });
+      return Response.json({ chatId: "3", jobId: null, reply: "Successful retry" });
+    });
+    render();
+    await tick();
+    element(render(), "select").onChange({ currentTarget: { value: "chat" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
+    const submit = element(render(), "form").onSubmit;
+    submit(formEvent());
+    submit(formEvent());
+    await tick();
+    assert.match(role(render(), "alert").children, expected);
+    assert.doesNotMatch(role(render(), "alert").children, /접수됐는지 확인할 수 없습니다/);
+    assert.equal(h.storage.getItem(chatStorageKey), null);
+    assert.equal(element(render(), "textarea").value, "Fixture question");
+    assert.match(h.memoProps("ChatMessageList").messages.find(({ content }) => content === "Fixture question").deliveryNote, /실패/);
+    assert(find(render(), ({ props }) => props.children === "History 2"));
+    h.advance(30000);
+    assert.equal(posts, 1, "A rejected POST is never automatically retried");
+    element(render(), "form").onSubmit(formEvent());
+    await tick();
+    assert.equal(requests.filter(({ options }) => options.method === "POST").length, 2);
+    assert(find(render(), ({ props }) => props.children === "Successful retry"));
+    assert.equal(element(render(), "textarea").value, "");
+    assert.equal(h.storage.getItem(chatStorageKey), null);
+  }
+});
+
+test("ambiguous chat errors expose only safe guidance and retain the lock after input reset", async () => {
+  const creditMessage = "AI 사용 크레딧이 부족해 처리할 수 없습니다. 관리자에게 알려 주세요.";
+  const failures = [
+    [500, { statusCode: 500, message: creditMessage }, /500/],
+    [503, { statusCode: 503, message: "secret-fixture-token" }, /503/],
+    [503, { statusCode: 500, message: creditMessage }, /503/],
+    [503, { statusCode: 503, message: creditMessage + " secret-fixture-token" }, /503/],
+    [503, creditMessage, /503/],
+    [429, { message: "secret-fixture-token" }, /429/],
+    [429, { statusCode: 429, message: "" }, /429/],
+    [408, { statusCode: 408 }, /시간/],
+    [504, { statusCode: 504 }, /시간/],
+    [200, { message: "secret-fixture-token" }, /응답/],
+    [0, null, /네트워크/],
+  ];
+  for (const [status, body, expected] of failures) {
+    const { h, render, requests } = apiHarness((_, options) => {
+      if (options.method === "GET") return Response.json({ hasNext: false, nextCursor: null, chats: [historyRow(2)] });
+      if (status === 0) throw new TypeError("secret-fixture-token");
+      return Response.json(body, { status });
+    }, undefined, () => Response.json([{ taskId: "kept-model", modelUrl: url }]));
+    render();
+    await tick();
+    element(render(), "select").onChange({ currentTarget: { value: "chat" } });
+    element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
+    element(render(), "form").onSubmit(formEvent());
+    await tick();
+    assert.match(role(render(), "alert").children, expected);
+    assert.match(role(render(), "alert").children, /접수됐는지 확인할 수 없습니다/);
+    assert.doesNotMatch(JSON.stringify(render()), /secret-fixture-token/);
+    const lock = h.storage.getItem(chatStorageKey);
+    assert.equal(JSON.parse(lock).status, "uncertain");
+    button(render(), "입력 초기화").onClick();
+    assert.equal(element(render(), "textarea").value, "");
+    assert(find(render(), ({ props }) => props.children === "History 2"));
+    assert(JSON.stringify(render()).includes("kept-model"));
+    element(render(), "textarea").onChange({ currentTarget: { value: "Try again" } });
+    element(render(), "form").onSubmit(formEvent());
+    h.advance(30000);
+    assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
+    assert.equal(h.storage.getItem(chatStorageKey), lock);
+  }
+});
+
+test("late confirmed chat errors cannot clear another session's request or write its UI", async () => {
+  let finishOld;
+  let finishNew;
+  const { h, localStorage, render, requests } = apiHarness((_, options) => {
+    if (options.method === "GET") return Response.json({ hasNext: false, nextCursor: null, chats: [] });
+    return new Promise((resolve) => {
+      if (options.headers.get("Authorization") === "Bearer fixture-token-session-a") finishOld = resolve;
+      else finishNew = resolve;
+    });
+  });
+  const submit = (workspace, draft) => {
+    element(workspace(), "select").onChange({ currentTarget: { value: "chat" } });
+    element(workspace(), "textarea").onChange({ currentTarget: { value: draft } });
+    element(workspace(), "form").onSubmit(formEvent());
+  };
+  render();
+  await tick();
+  submit(render, "Old account question");
+  await tick();
+  localStorage.setItem(sessionKey, sessionRecord("session-b"));
+  const other = h.bindApi("session-b", "another-account");
+  const next = () => h.renderBoundWorkspace(other, "another-account", "session-b");
+  next();
+  await tick();
+  submit(next, "New account question");
+  await tick();
+  const newKey = "piston:create-api:pending:v1:another-account:chat";
+  const lock = h.storage.getItem(newKey);
+  assert(lock);
+  assert(requests.find(({ options }) => options.method === "POST").options.signal.aborted);
+  finishOld(Response.json({ statusCode: 503, message: "AI 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요." }, { status: 503 }));
+  await tick();
+  assert.equal(h.storage.getItem(newKey), lock);
+  assert.doesNotMatch(JSON.stringify(next()), /Old account question|AI 요청이 몰려/);
+  finishNew(Response.json({ chatId: "3", jobId: null, reply: "New account reply" }));
+  await tick();
+  assert(find(next(), ({ props }) => props.children === "New account reply"));
+  assert.equal(h.storage.getItem(newKey), null);
+});
+
 test("a failed fetch retains the paid chat lock across remount without resending automatically", async () => {
   const { h, render, requests } = apiHarness((_, options) => {
     if (options.method === "POST") throw new TypeError("Fixture connection lost after dispatch");
