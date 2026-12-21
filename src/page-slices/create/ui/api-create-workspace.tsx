@@ -79,6 +79,7 @@ interface ApiCreateWorkspaceProps {
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
+    renderColorPreview?: (paint: { labels: Uint8Array; colors: string[] }) => ReactNode;
   }>;
 }
 
@@ -635,6 +636,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                   <ModelAction key={modelActionContext.model.id} {...modelActionContext}
                     getCurrent={getCurrentModelAction}
                     preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
+                    renderColorPreview={(paint) => (
+                      <GeneratedPreview cameraDistance={42} modelParams={{ ...modelParams, paint }}>{null}</GeneratedPreview>
+                    )}
                   />
                 ) : undefined}
               />
