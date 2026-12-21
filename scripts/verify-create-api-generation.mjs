@@ -216,6 +216,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
     "@/shared/ui": { PistonLogo: "PistonLogo" },
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
+    "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
 
     "@/entities/session": { useAuth: () => typeof authenticated === "object" ? authenticated : { isLoggedIn: authenticated } },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
@@ -302,8 +303,8 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
         .map(({ id }) => id);
     },
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
-    renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a") {
-      return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId }));
+    renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a", ModelAction) {
+      return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId, ModelAction }));
     },
     flow(enabled = true, requestScope = scope, restore = true, authSessionId) {
       const flow = load(modelPath).createApiGenerationFlow(enabled ? transport : undefined, requestScope, authSessionId);
@@ -418,20 +419,27 @@ test("verified API route selects the keyed workspace and restoring auth does not
   assert.equal(h.calls.length, 0);
 });
 
-function apiHarness(respond, prepareLayout) {
+function apiHarness(respond, prepareLayout, respondModels = () => Response.json([])) {
   const localStorage = memoryStorage();
   localStorage.setItem(sessionKey, sessionRecord("session-a"));
   const requests = [];
+  const modelListRequests = [];
   const h = harness({ localStorage, prepareLayout, fetchResponse(address, options) {
     const url = new URL(address);
     assert.equal(url.origin, "https://blocked.invalid");
+    if (url.pathname === "/meshy/tasks") {
+      assert.equal(options.method, "GET");
+      assert.match(options.headers.get("Authorization"), /^Bearer fixture-token-/);
+      modelListRequests.push({ url, options });
+      return respondModels(url, options);
+    }
     assert.match(url.pathname, /^\/(?:chats\/messages|meshy\/(?:text-to-3d|image-to-3d|tasks\/[a-z-]+))$/);
     requests.push({ url, options });
     return respond(url, options);
   } });
   const bound = h.bindApi("session-a", scope);
   const render = () => h.renderBoundWorkspace(bound);
-  return { h, bound, localStorage, requests, render };
+  return { h, bound, localStorage, requests, modelListRequests, render };
 }
 
 const historyRow = (id) => ({
@@ -2695,4 +2703,79 @@ test("the completed Meshy prompt replaces only its task-linked generic server ro
     ["1", "디자인 생성"], ["2", textAction.prompt], ["3", "Question"], ["4", "Fixture answer"],
   ]);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 2);
+});
+
+test("saved models restore thumbnail and GLB with one scoped GET and stable print-action props while typing", async () => {
+  const saved = [{ taskId: "saved-model", modelUrl: url,
+    thumbnailUrl: "https://storage.invalid/fixture.png", glbUrl: "https://storage.invalid/fixture.glb" }];
+  const { h, bound, modelListRequests } = apiHarness(() => Response.json({
+    hasNext: false, nextCursor: null, chats: [],
+  }), undefined, () => Response.json(saved));
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  let tree = render();
+  const preview = h.memoProps("PreviewPanel");
+  assert.equal(preview.modelParams.stlUrl, url);
+  assert.equal(preview.modelParams.glbUrl, saved[0].glbUrl);
+  assert.equal(preview.printAction.props.model.id, "saved-model");
+  assert.equal(preview.printAction.props.getCurrent().model.id, "saved-model");
+  assert(find(tree, ({ props }) => props.src === saved[0].thumbnailUrl));
+  element(tree, "textarea").onChange({ currentTarget: { value: "draft" } });
+  tree = render();
+  assertStableMemoProps(preview, h.memoProps("PreviewPanel"));
+  assert.equal(modelListRequests.length, 1);
+  openNewWork(render);
+  assert.equal(preview.printAction.props.getCurrent(), null);
+  render();
+  assert.equal(h.memoProps("PreviewPanel").printAction, undefined);
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url);
+  h.unmount();
+});
+
+test("a delayed saved-model list cannot reauthorize an action after a new workspace task or unmount", async () => {
+  let finish;
+  const { h, bound, modelListRequests } = apiHarness(() => Response.json({
+    hasNext: false, nextCursor: null, chats: [],
+  }), undefined, () => new Promise((resolve) => { finish = resolve; }));
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  openNewWork(render);
+  finish(Response.json([{ taskId: "stale-model", modelUrl: url }]));
+  await tick();
+  render();
+  assert.equal(h.memoProps("PreviewPanel").printAction, undefined);
+  h.unmount();
+  assert.equal(modelListRequests[0].options.signal.aborted, true);
+});
+
+
+test("saved-model restoration aborts on session replacement and ignores a late old-account list", async () => {
+  let finishOld;
+  const { h, bound, localStorage, modelListRequests } = apiHarness(() => Response.json({
+    hasNext: false, nextCursor: null, chats: [],
+  }), undefined, (_, options) => options.headers.get("Authorization") === "Bearer fixture-token-session-a"
+    ? new Promise((resolve) => { finishOld = resolve; })
+    : Response.json([{ taskId: "new-account-model", modelUrl: url }]));
+  function FixtureModelAction() { return null; }
+  h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  await tick();
+  localStorage.setItem(sessionKey, sessionRecord("session-b"));
+  const other = h.bindApi("session-b", "other-account");
+  const render = () => h.renderBoundWorkspace(other, "other-account", "session-b", FixtureModelAction);
+  render();
+  await tick();
+  assert.equal(modelListRequests[0].options.signal.aborted, true);
+  finishOld(Response.json([{ taskId: "old-account-model", modelUrl: url }]));
+  await tick();
+  const tree = render();
+  assert.equal(JSON.stringify(tree).includes("old-account-model"), false);
+  const preview = h.memoProps("PreviewPanel");
+  assert.equal(preview.printAction.props.model.id, "new-account-model");
+  assert.equal(preview.printAction.props.getCurrent().sessionId, "session-b");
+  assert.equal(modelListRequests.length, 2);
+  h.unmount();
 });

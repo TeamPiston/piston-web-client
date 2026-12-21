@@ -5,6 +5,7 @@ import {
   type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { ChevronDown, Plus } from "lucide-react";
+import { PrintModelButton } from "@/features/print-artwork";
 import { Header } from "@/widgets/header";
 import {
   canRecheckCreateApiTask,
@@ -79,6 +80,7 @@ interface ApiCreateWorkspaceProps {
   sessionId?: string;
   getVerifiedAccountScope?: GetVerifiedCreateAccountScope;
   getHistory?: GetCreateHistory;
+  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string; thumbnailUrl?: string; glbUrl?: string }[]>;
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
@@ -109,7 +111,7 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
       </>
     );
   }
-  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} />;
+  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={PrintModelButton} />;
 }
 
 export function ApiCreateWorkspace(props: ApiCreateWorkspaceProps) {
@@ -239,7 +241,7 @@ interface PreviewRetry {
   stlUrl: string;
 }
 
-function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, ModelAction }: ApiCreateWorkspaceProps) {
+function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, getModels, ModelAction }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
   const chatState = useSyncExternalStore(chatFlow.subscribe, chatFlow.getSnapshot, chatFlow.getSnapshot);
@@ -267,6 +269,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }, [resetAttachments]);
   const [showHistory, setShowHistory] = useState(false);
   const [models, setModels] = useState<DesignVersion[]>([]);
+  const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -276,6 +279,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const previewRetryScope = useRef<PreviewRetryScope | null>(null);
   const currentModelId = useRef("");
   const modelActionReady = useRef(false);
+  const modelActionEpoch = useRef(0);
   const previousConversationTasks = useRef(new Set<string>());
   const [actionModelIds, setActionModelIds] = useState<string[]>([]);
   const [modelActionEnabled, setModelActionEnabled] = useState(false);
@@ -293,10 +297,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const hasText = draft.trim().length > 0;
   const validInput = kind === "image" ? hasImage && !hasText : hasText && (kind !== "text" || !hasImage);
   const model = models.find(({ id }) => id === selectedModel);
-  const modelActionContext: CompletedModelContext | null =
+  const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
       ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED" } }
-      : null;
+      : null, [ModelAction, sessionId, modelActionEnabled, model, actionModelIds]);
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
     previewRetry.scope.requestScope === requestScope;
@@ -309,9 +313,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     messageList.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   }, [messages]);
   const stlUrl = model?.stlUrl ?? "";
-  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
-    stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-  }), [stlUrl]);
+  const glbUrl = model?.glbUrl;
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string }>(() => ({
+    stlUrl, glbUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl, glbUrl]);
   const handleZoom = useCallback((direction: "in" | "out") => {
     setCameraDistance((distance) =>
       direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
@@ -327,9 +332,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     return () => { committedModelAction.current = null; };
   });
 
-  function getCurrentModelAction() {
-    return committedModelAction.current?.() ?? null;
-  }
+  const getCurrentModelAction = useCallback(() => committedModelAction.current?.() ?? null, []);
+  const printAction = useMemo(() => ModelAction && modelActionContext ? (
+    <ModelAction key={modelActionContext.model.id} {...modelActionContext}
+      getCurrent={getCurrentModelAction}
+      preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
+    />
+  ) : undefined, [ModelAction, modelActionContext, getCurrentModelAction, modelParams]);
 
   const invalidatePreviewRetry = useCallback(() => {
     if (!activePreviewRetry.current) return;
@@ -361,6 +370,41 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       meshyFlow.setAccountVerifier(undefined);
     };
   }, [chatFlow, meshyFlow, getVerifiedAccountScope]);
+
+  useEffect(() => {
+    if (!getModels) return;
+    const controller = new AbortController();
+    const actionEpoch = modelActionEpoch.current;
+    // Restore saved versions and their thumbnail/GLB metadata without granting
+    // a stale action after a new generation or a local conversation reset.
+    void getModels(controller.signal).then((saved) => {
+      if (controller.signal.aborted || !requestScope ||
+        getVerifiedAccountScope?.("request") !== requestScope || saved.length === 0) return;
+
+      const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
+      setModels((current) => [
+        ...saved.filter(({ taskId }) => !current.some(({ id }) => id === taskId))
+          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl, description: "생성된 STL 모델", meta: "" })),
+        ...current,
+      ].map((version, index) => ({
+        ...version, label: "버전 " + (index + 1),
+        ...extras.get(version.id),
+      })));
+
+      if (modelActionEpoch.current !== actionEpoch) return;
+      const eligibleIds = saved.map(({ taskId }) => taskId)
+        .filter((id) => !previousConversationTasks.current.has(id));
+      if (eligibleIds.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
+        modelActionReady.current = true;
+        setModelActionEnabled(true);
+        setActionModelIds((ids) => [...new Set([...eligibleIds, ...ids])]);
+      }
+      if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
+    }).catch(() => {
+      // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
+    });
+    return () => controller.abort();
+  }, [getModels, getVerifiedAccountScope, meshyFlow, requestScope, selectPreviewModel, savedModelsRevision]);
 
   useEffect(() => {
     function updateInput(channel: "chat" | "meshy", state: CreateApiState) {
@@ -405,6 +449,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }]);
       selectPreviewModel(taskId);
       setCameraDistance(42);
+      setSavedModelsRevision((revision) => revision + 1);
     });
     chatFlow.restore();
     meshyFlow.restore();
@@ -487,6 +532,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     scrollToSubmission.current = true;
     appendInput(submittedMessage, action.kind);
     if (action.kind !== "chat") {
+      modelActionEpoch.current += 1;
       invalidatePreviewRetry();
       modelActionReady.current = false;
       setModelActionEnabled(false);
@@ -501,6 +547,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }
 
   function handleNewChat() {
+    modelActionEpoch.current += 1;
     invalidatePreviewRetry();
     for (const item of models) previousConversationTasks.current.add(item.id);
     const active = meshyFlow.getSnapshot();
@@ -670,16 +717,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 printSuccessPhase="hidden"
                 recoverPreviewErrors={false}
                 onZoom={handleZoom}
+                printAction={printAction}
               />
             </PreviewErrorBoundary>
-            {ModelAction && modelActionContext && model?.stlUrl && (
-              <ModelAction key={modelActionContext.model.id} {...modelActionContext}
-                getCurrent={getCurrentModelAction}
-                preview={<GeneratedPreview cameraDistance={42} modelParams={{
-                  stlUrl: model.stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-                }}>{null}</GeneratedPreview>}
-              />
-            )}
         </>
       )}
       versions={(
