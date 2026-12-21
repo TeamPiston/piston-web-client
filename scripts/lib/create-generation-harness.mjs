@@ -10,6 +10,7 @@ const workspacePath = "src/page-slices/create/ui/create-workspace.tsx";
 const generationPath = "src/page-slices/create/model/use-create-generation.ts";
 const allowedPaths = new Set([
   workspacePath, generationPath,
+  "src/page-slices/create/ui/components/create-workspace-layout.tsx",
   "src/page-slices/create/model/use-create-attachments.ts",
   "src/page-slices/create/model/use-create-print-flow.ts",
   "src/page-slices/create/model/model-utils.ts",
@@ -177,7 +178,8 @@ export function createGenerationHarness({
   function render() {
     assert(mounted, "Cannot render after unmount");
     cursor = 0;
-    const result = run();
+    const entry = run();
+    const result = entry?.type?.name === "CreateWorkspaceLayout" ? entry.type(entry.props) : entry;
     for (const phase of ["layout", "passive"]) {
       for (const slot of pendingEffects) {
         const effect = effects.get(slot);
