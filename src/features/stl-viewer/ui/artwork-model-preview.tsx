@@ -4,7 +4,7 @@ import { Center, OrbitControls, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { Box3, MathUtils, Vector3 } from "three";
+import { Box3, BufferAttribute, Color, MathUtils, Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui/stl-preview";
 import type { ArtworkModelScale } from "../model/artwork-model";
 import { useStlModel } from "../model/use-stl-model";
@@ -43,13 +43,42 @@ function fitScale(size: Vector3) {
 }
 
 /** 색(텍스처)이 있는 생성 모델. glTF는 Y축이 위라 돌리지 않는다. */
-function GlbModel({ url }: { url: string }) {
+/** 삼각형마다 칠할 색. labels[t]번 삼각형은 colors[labels[t]] 색이다(GLB 삼각형 순서). */
+export interface ModelPaint {
+  labels: Uint8Array;
+  colors: string[];
+}
+
+/** 첫 메시를 삼각형별 색(정점 색)으로 칠한다. 삼각형 수가 다르면 칠하지 않는다. */
+function applyPaint(model: { traverse: (fn: (object: unknown) => void) => void }, paint: ModelPaint) {
+  let painted = false;
+  model.traverse((object) => {
+    if (painted || !(object instanceof Mesh)) return;
+    painted = true;
+    const geometry = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
+    const position = geometry.getAttribute("position");
+    if (position.count / 3 !== paint.labels.length) return;
+    const palette = paint.colors.map((hex) => new Color(hex));
+    const colors = new Float32Array(position.count * 3);
+    paint.labels.forEach((label, triangle) => {
+      const color = palette[label] ?? palette[0];
+      for (let k = 0; k < 3; k++) color.toArray(colors, (triangle * 3 + k) * 3);
+    });
+    geometry.deleteAttribute("uv");
+    geometry.setAttribute("color", new BufferAttribute(colors, 3));
+    object.geometry = geometry;
+    object.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  });
+}
+
+function GlbModel({ url, paint }: { url: string; paint?: ModelPaint }) {
   const { scene } = useGLTF(url);
   // 같은 모델을 미리보기와 출력 확인창 두 캔버스에 그리므로 복제해서 쓴다.
   const { model, fit } = useMemo(() => {
     const model = scene.clone();
+    if (paint) applyPaint(model, paint);
     return { model, fit: fitScale(new Box3().setFromObject(model).getSize(new Vector3())) };
-  }, [scene]);
+  }, [scene, paint]);
 
   return (
     <group scale={fit}>
@@ -161,6 +190,8 @@ interface ArtworkModelPreviewProps {
   stlUrl: string;
   /** 있으면 STL 대신 색 있는 GLB로 보여준다. */
   glbUrl?: string;
+  /** GLB를 원래 텍스처 대신 이 색으로 칠해 보여준다(컬러 출력 미리보기). */
+  paint?: ModelPaint;
   variant?: "detail" | "detail-compact" | "create";
 }
 
@@ -174,6 +205,7 @@ export function ArtworkModelPreview({
   static: isStatic = false,
   stlUrl,
   glbUrl,
+  paint,
   variant = "detail",
 }: ArtworkModelPreviewProps) {
   const previewRef = useRef<HTMLDivElement>(null);
@@ -217,7 +249,7 @@ export function ArtworkModelPreview({
       <directionalLight position={[10, 15, 8]} intensity={1.1} />
       <Suspense fallback={null}>
         <Center>
-          {glbUrl ? <GlbModel url={glbUrl} /> : <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />}
+          {glbUrl ? <GlbModel url={glbUrl} paint={paint} /> : <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />}
         </Center>
       </Suspense>
       {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}
