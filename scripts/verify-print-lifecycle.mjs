@@ -199,6 +199,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "lucide-react": { CircleUserRound: "CircleUserRound" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
+        "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },

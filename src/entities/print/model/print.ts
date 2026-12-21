@@ -61,6 +61,16 @@ function unwrapResponse(value: unknown) {
   return value.data;
 }
 
+/** 서버가 ISO 시각으로 주면 "오늘 23:47 완료 예정"처럼 읽기 쉽게 바꾼다. 이미 문장이면 그대로 둔다. */
+function formatEndTime(value: unknown) {
+  const text = String(value ?? "");
+  const date = /^\d{4}-\d{2}-\d{2}T/.test(text) ? new Date(text) : null;
+  if (!date || Number.isNaN(date.getTime())) return text;
+  const time = date.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = date.toDateString() === new Date().toDateString() ? "오늘" : `${date.getMonth() + 1}/${date.getDate()}`;
+  return `${day} ${time} 완료 예정`;
+}
+
 function normalizePrintTask(value: unknown): PrintTask | null {
   const candidate = unwrapResponse(value);
 
@@ -117,7 +127,7 @@ function normalizePrintTask(value: unknown): PrintTask | null {
     status,
     progress: Number.isNaN(progress) ? 0 : progress,
     remainingMinutes: Number(candidate.remainingMinutes ?? 0),
-    estimatedEndTime: String(candidate.estimatedEndTime ?? ""),
+    estimatedEndTime: formatEndTime(candidate.estimatedEndTime),
     createdAt: String(candidate.createdAt ?? ""),
   };
 }

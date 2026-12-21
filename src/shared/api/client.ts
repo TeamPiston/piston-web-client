@@ -10,7 +10,7 @@ export interface ApiRequestOptions<T = unknown> extends Omit<RequestInit, "body"
   /** Bind the request to credentials captured after verifying the session owner. */
   authSnapshot?: AuthSnapshot;
   body?: unknown;
-  responseBody?: "text";
+  responseBody?: "text" | "blob";
   decode?: (data: unknown, status: number) => T;
 }
 
@@ -105,12 +105,13 @@ function isFormData(body: unknown): body is FormData {
   return typeof FormData !== "undefined" && body instanceof FormData;
 }
 
-async function parseResponse(response: Response, responseBody?: "text"): Promise<unknown> {
+async function parseResponse(response: Response, responseBody?: "text" | "blob"): Promise<unknown> {
   if (response.status === 204) {
     return null;
   }
 
   if (response.ok && responseBody === "text") return response.text();
+  if (response.ok && responseBody === "blob") return response.blob();
 
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
