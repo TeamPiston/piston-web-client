@@ -66,7 +66,7 @@ function describeState(state: CreateApiState) {
 
 interface CompletedModelContext {
   sessionId: string;
-  model: { id: string; name: string; status: "SUCCEEDED" };
+  model: { id: string; name: string; status: "SUCCEEDED"; colored?: boolean };
 }
 
 interface ApiCreateWorkspaceProps {
@@ -279,7 +279,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const model = models.find(({ id }) => id === selectedModel);
   const modelActionContext: CompletedModelContext | null =
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
-      ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED" } }
+      ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
       : null;
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&

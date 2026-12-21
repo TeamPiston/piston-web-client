@@ -136,7 +136,7 @@ function normalizePrintTask(value: unknown): PrintTask | null {
 export async function createPrintTask(
   artworkName = PRINT_ARTWORK_NAME,
   modelVersion?: PrintModelVersion,
-  target?: { meshyTaskId?: string; printerId?: string },
+  target?: { meshyTaskId?: string; printerId?: string; colorMode?: "single" | "multi" },
 ) {
   if (isMockModeEnabled()) {
     return createMockPrintTask(artworkName, undefined, modelVersion);
