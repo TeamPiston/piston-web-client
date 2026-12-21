@@ -112,6 +112,8 @@ else {
                     return { PRINT_ARTWORK_NAME: "Fixture" };
                 if (name === "@/features/stl-viewer")
                     return { ArtworkModelPreview: "ArtworkModelPreview" };
+                if (name === "@/features/printer-webcam")
+                    return { PrinterWebcam: "PrinterWebcam" };
                 if (name === "@/widgets/header")
                     return { Header: "Header" };
                 if (name.startsWith("./") && /(?:design-detail|print-retry-confirm|printer-management-page|print-status-detail)-?/.test(name)) {
