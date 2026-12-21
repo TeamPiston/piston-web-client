@@ -75,7 +75,7 @@ interface ApiCreateWorkspaceProps {
   sessionId?: string;
   getVerifiedAccountScope?: GetVerifiedCreateAccountScope;
   getHistory?: GetCreateHistory;
-  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string }[]>;
+  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string; thumbnailUrl?: string }[]>;
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
@@ -253,6 +253,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [inputError, setInputError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [models, setModels] = useState<DesignVersion[]>([]);
+  const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -348,8 +349,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     if (!getModels) return;
     const controller = new AbortController();
     // 새로고침해도 이전에 만든 모델이 버전 목록과 출력 대상에 남도록 서버 목록으로 채운다.
+    // 새 모델이 생기면 다시 불러와 서버가 저장한 썸네일도 붙인다.
     void getModels(controller.signal).then((saved) => {
       if (saved.length === 0) return;
+      const thumbnails = new Map(saved.map(({ taskId, thumbnailUrl }) => [taskId, thumbnailUrl]));
       modelActionReady.current = true;
       setModelActionEnabled(true);
       setActionModelIds((ids) => [...new Set([...saved.map(({ taskId }) => taskId), ...ids])]);
@@ -359,13 +362,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         ...current,
       ].map(({ id, stlUrl }, index) => ({
         id, stlUrl, label: "버전 " + (index + 1), description: "생성된 STL 모델", meta: "",
+        thumbnailUrl: thumbnails.get(id),
       })));
       if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
     }).catch(() => {
       // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
     });
     return () => controller.abort();
-  }, [getModels, selectPreviewModel]);
+  }, [getModels, selectPreviewModel, savedModelsRevision]);
 
   useEffect(() => {
     const unsubscribeChat = chatFlow.subscribe(() => {
@@ -390,6 +394,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }]);
       selectPreviewModel(taskId);
       setCameraDistance(42);
+      setSavedModelsRevision((revision) => revision + 1);
     });
     chatFlow.restore();
     meshyFlow.restore();

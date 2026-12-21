@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Sparkles } from "lucide-react";
 import type { DesignVersion } from "../../model/types";
 
@@ -42,7 +43,12 @@ export function VersionHistory({
                     : "border-gray-200 bg-white hover:bg-gray-50",
                 ].join(" ")}
               >
-                <span className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50" />
+                {version.thumbnailUrl ? (
+                  <Image src={version.thumbnailUrl} alt="" width={40} height={40} unoptimized
+                    className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50 object-cover" />
+                ) : (
+                  <span className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50" />
+                )}
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-gray-950">{version.label}</span>
                   <span className="mt-1 block text-xs leading-4 text-gray-500">
