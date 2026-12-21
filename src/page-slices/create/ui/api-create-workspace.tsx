@@ -4,6 +4,7 @@ import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
+import { PrintModelButton } from "@/features/print-artwork";
 import { Header } from "@/widgets/header";
 import {
   canRecheckCreateApiTask,
@@ -74,6 +75,7 @@ interface ApiCreateWorkspaceProps {
   sessionId?: string;
   getVerifiedAccountScope?: GetVerifiedCreateAccountScope;
   getHistory?: GetCreateHistory;
+  getModels?: (signal?: AbortSignal) => Promise<{ taskId: string; modelUrl: string; thumbnailUrl?: string; glbUrl?: string }[]>;
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
@@ -104,7 +106,7 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
       </>
     );
   }
-  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} />;
+  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={PrintModelButton} />;
 }
 
 export function ApiCreateWorkspace(props: ApiCreateWorkspaceProps) {
@@ -234,7 +236,7 @@ interface PreviewRetry {
   stlUrl: string;
 }
 
-function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, ModelAction }: ApiCreateWorkspaceProps) {
+function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, getModels, ModelAction }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
   const chatState = useSyncExternalStore(chatFlow.subscribe, chatFlow.getSnapshot, chatFlow.getSnapshot);
@@ -251,6 +253,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [inputError, setInputError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [models, setModels] = useState<DesignVersion[]>([]);
+  const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -289,9 +292,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     ...history.pendingReplies,
   ], [history.chats, history.pendingReplies]);
   const stlUrl = model?.stlUrl ?? "";
-  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale">>(() => ({
-    stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-  }), [stlUrl]);
+  const glbUrl = model?.glbUrl;
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string }>(() => ({
+    stlUrl, glbUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl, glbUrl]);
   const handleZoom = useCallback((direction: "in" | "out") => {
     setCameraDistance((distance) =>
       direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
@@ -343,6 +347,32 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }, [chatFlow, meshyFlow, getVerifiedAccountScope]);
 
   useEffect(() => {
+    if (!getModels) return;
+    const controller = new AbortController();
+    // 새로고침해도 이전에 만든 모델이 버전 목록과 출력 대상에 남도록 서버 목록으로 채운다.
+    // 새 모델이 생기면 다시 불러와 서버가 저장한 썸네일도 붙인다.
+    void getModels(controller.signal).then((saved) => {
+      if (saved.length === 0) return;
+      const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
+      modelActionReady.current = true;
+      setModelActionEnabled(true);
+      setActionModelIds((ids) => [...new Set([...saved.map(({ taskId }) => taskId), ...ids])]);
+      setModels((current) => [
+        ...saved.filter(({ taskId }) => !current.some(({ id }) => id === taskId))
+          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl })),
+        ...current,
+      ].map(({ id, stlUrl }, index) => ({
+        id, stlUrl, label: "버전 " + (index + 1), description: "생성된 STL 모델", meta: "",
+        ...extras.get(id),
+      })));
+      if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
+    }).catch(() => {
+      // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
+    });
+    return () => controller.abort();
+  }, [getModels, selectPreviewModel, savedModelsRevision]);
+
+  useEffect(() => {
     const unsubscribeChat = chatFlow.subscribe(() => {
       const next = chatFlow.getSnapshot();
       if (next.phase !== "succeeded" || !("reply" in next.result)) return;
@@ -365,6 +395,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }]);
       selectPreviewModel(taskId);
       setCameraDistance(42);
+      setSavedModelsRevision((revision) => revision + 1);
     });
     chatFlow.restore();
     meshyFlow.restore();
@@ -600,16 +631,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                 printSuccessPhase="hidden"
                 recoverPreviewErrors={false}
                 onZoom={handleZoom}
+                printAction={ModelAction && modelActionContext && model?.stlUrl ? (
+                  <ModelAction key={modelActionContext.model.id} {...modelActionContext}
+                    getCurrent={getCurrentModelAction}
+                    preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
+                  />
+                ) : undefined}
               />
             </PreviewErrorBoundary>
-            {ModelAction && modelActionContext && model?.stlUrl && (
-              <ModelAction key={modelActionContext.model.id} {...modelActionContext}
-                getCurrent={getCurrentModelAction}
-                preview={<GeneratedPreview cameraDistance={42} modelParams={{
-                  stlUrl: model.stlUrl, color: "#9ca3af", scale: [1, 1, 1],
-                }}>{null}</GeneratedPreview>}
-              />
-            )}
           </section>
           <VersionHistory
             isGenerated={models.length > 0}

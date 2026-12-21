@@ -53,6 +53,8 @@ export interface DesignVersion extends ArtworkModelParams {
   id: string;
   label: string;
   meta: string;
+  thumbnailUrl?: string;
+  glbUrl?: string;
 }
 
 export interface ResolvedArtworkModelParams {

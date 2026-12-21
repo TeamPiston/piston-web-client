@@ -10,7 +10,8 @@ function StlMesh({ url, loader }: { url: string; loader?: StlModelLoader }) {
   const geometry = useStlModel(url, loader);
 
   return (
-    <mesh geometry={geometry} castShadow receiveShadow>
+    // STL은 Z축이 위라 Y축이 위인 화면에 맞게 세운다(상세 미리보기와 같은 방향).
+    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
       <meshStandardMaterial color="#b2b8c2" roughness={0.4} metalness={0.1} />
     </mesh>
   );
