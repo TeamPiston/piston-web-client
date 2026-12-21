@@ -71,7 +71,7 @@ function describeState(state: CreateApiState) {
 
 interface CompletedModelContext {
   sessionId: string;
-  model: { id: string; name: string; status: "SUCCEEDED" };
+  model: { id: string; name: string; status: "SUCCEEDED"; colored?: boolean };
 }
 
 interface ApiCreateWorkspaceProps {
@@ -84,6 +84,7 @@ interface ApiCreateWorkspaceProps {
   ModelAction?: ComponentType<CompletedModelContext & {
     getCurrent: () => CompletedModelContext | null;
     preview: ReactNode;
+    renderColorPreview?: (paint: { labels: Uint8Array; colors: string[] }) => ReactNode;
   }>;
 }
 
@@ -299,7 +300,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const model = models.find(({ id }) => id === selectedModel);
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
-      ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED" } }
+      ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
       : null, [ModelAction, sessionId, modelActionEnabled, model, actionModelIds]);
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
@@ -337,6 +338,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     <ModelAction key={modelActionContext.model.id} {...modelActionContext}
       getCurrent={getCurrentModelAction}
       preview={<GeneratedPreview cameraDistance={42} modelParams={modelParams}>{null}</GeneratedPreview>}
+      renderColorPreview={(paint) => (
+        <GeneratedPreview cameraDistance={42} modelParams={{ ...modelParams, paint }}>{null}</GeneratedPreview>
+      )}
     />
   ) : undefined, [ModelAction, modelActionContext, getCurrentModelAction, modelParams]);
 

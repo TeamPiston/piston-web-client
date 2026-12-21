@@ -2,6 +2,7 @@
 
 import { Download, Minus, Move3d, Plus, RotateCw } from "lucide-react";
 import { Component, lazy, memo, Suspense, useState, type ReactNode, type RefObject } from "react";
+import type { ModelPaint } from "@/features/stl-viewer";
 import { PistonLogo } from "@/shared/ui";
 import type { PrintSuccessPhase, ResolvedArtworkModelParams } from "../../model/types";
 
@@ -60,7 +61,7 @@ interface PreviewPanelProps {
   isPrintBlocked: boolean;
   isPrintCheckFailed: boolean;
   isPrintStatusChecking: boolean;
-  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl"> & { glbUrl?: string };
+  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl"> & { glbUrl?: string; paint?: ModelPaint };
   onPrint?: () => void;
   /** 기본 출력 버튼 대신 넣을 출력 동작(API 모드의 실제 출력 버튼). */
   printAction?: ReactNode;
@@ -97,6 +98,7 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
           scale={modelParams.scale}
           stlUrl={modelParams.stlUrl}
           glbUrl={modelParams.glbUrl}
+          paint={modelParams.paint}
           variant="create"
           fullscreenButtonPosition="top-right"
           recoverOnError={recoverPreviewErrors}

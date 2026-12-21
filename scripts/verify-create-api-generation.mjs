@@ -2721,6 +2721,15 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   assert.equal(preview.modelParams.glbUrl, saved[0].glbUrl);
   assert.equal(preview.printAction.props.model.id, "saved-model");
   assert.equal(preview.printAction.props.getCurrent().model.id, "saved-model");
+  assert.equal(preview.printAction.props.model.colored, true);
+  assert.equal(preview.printAction.props.getCurrent().model.colored, true);
+  const paint = { labels: new Uint8Array([0, 1]), colors: ["#223344", "#aabbcc"] };
+  const colored = preview.printAction.props.renderColorPreview(paint);
+  assert.equal(colored.type.name, "GeneratedPreview");
+  assert.equal(colored.props.modelParams.stlUrl, url);
+  assert.equal(colored.props.modelParams.glbUrl, saved[0].glbUrl);
+  assert.equal(colored.props.modelParams.paint, paint);
+  assert.equal(preview.modelParams.paint, undefined, "Color confirmation must not mutate the main preview");
   assert(find(tree, ({ props }) => props.src === saved[0].thumbnailUrl));
   element(tree, "textarea").onChange({ currentTarget: { value: "draft" } });
   tree = render();
@@ -2776,6 +2785,7 @@ test("saved-model restoration aborts on session replacement and ignores a late o
   const preview = h.memoProps("PreviewPanel");
   assert.equal(preview.printAction.props.model.id, "new-account-model");
   assert.equal(preview.printAction.props.getCurrent().sessionId, "session-b");
+  assert.equal(preview.printAction.props.model.colored, false);
   assert.equal(modelListRequests.length, 2);
   h.unmount();
 });

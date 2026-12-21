@@ -1,30 +1,48 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPrintTask } from "@/entities/print";
+import { ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui";
+import { getBoxSlots, type BoxSlot } from "../api/box";
+import { getColorPreview, type ColorPreview } from "../api/color-preview";
 
 interface ModelContext {
   sessionId: string;
-  model: { id: string; name: string; status: "SUCCEEDED" };
+  model: { id: string; name: string; status: "SUCCEEDED"; colored?: boolean };
 }
 
 interface PrintModelButtonProps extends ModelContext {
   getCurrent: () => ModelContext | null;
   preview: ReactNode;
+  /** 컬러 출력 미리보기. 삼각형별 색으로 칠한 모델을 그린다. */
+  renderColorPreview?: (paint: { labels: Uint8Array; colors: string[] }) => ReactNode;
 }
 
 type PrintRequestState = "idle" | "pending" | "accepted" | "failed";
+type ColorMode = "single" | "multi";
+type BoxState = { status: "loading" | "error" } | { status: "ready"; slots: BoxSlot[] };
+type PreviewState =
+  | { status: "idle" | "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; preview: ColorPreview; paint: { labels: Uint8Array; colors: string[] }; shares: number[] };
+
+/** 컬러 출력에 쓰는 칸: 필라멘트가 꽂힌 PLA. 서버도 같은 기준으로 고른다. */
+const usableForColor = (slot: BoxSlot) => slot.inserted && slot.material === "PLA";
 
 /** 생성된 Meshy 모델을 서버 기본 프린터로 실제 출력한다. */
 export function PrintModelButton({
   model,
   getCurrent,
   preview,
+  renderColorPreview,
 }: PrintModelButtonProps) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<PrintRequestState>("idle");
   const [error, setError] = useState("");
+  const [colorMode, setColorMode] = useState<ColorMode>("single");
+  const [box, setBox] = useState<BoxState>({ status: "loading" });
+  const [colorPreview, setColorPreview] = useState<PreviewState>({ status: "idle" });
   const submitting = useRef(false);
   const title = useId();
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -37,6 +55,46 @@ export function PrintModelButton({
     initialFocusRef: closeButton,
   });
 
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    getBoxSlots(controller.signal)
+      .then((slots) => setBox({ status: "ready", slots }))
+      .catch(() => {
+        if (!controller.signal.aborted) setBox({ status: "error" });
+      });
+    return () => controller.abort();
+  }, [open]);
+
+  const colorSlots = box.status === "ready" ? box.slots.filter(usableForColor) : [];
+  const canPrintInColor = Boolean(model.colored) && colorSlots.length >= 2;
+  const mode: ColorMode = canPrintInColor ? colorMode : "single";
+
+  // 컬러를 고르면 서버가 실제 출력과 똑같이 칠한 결과를 받아 미리 보여준다.
+  useEffect(() => {
+    if (!open || mode !== "multi" || colorPreview.status !== "loading") return;
+    const controller = new AbortController();
+    getColorPreview(model.id, controller.signal)
+      .then((result) => {
+        const counts = result.palette.map(() => 0);
+        result.labels.forEach((label) => { counts[label] = (counts[label] ?? 0) + 1; });
+        setColorPreview({
+          status: "ready",
+          preview: result,
+          paint: { labels: result.labels, colors: result.palette.map(({ color }) => color) },
+          shares: counts.map((count) => Math.round((count / Math.max(1, result.labels.length)) * 100)),
+        });
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setColorPreview({
+          status: "error",
+          message: serverMessage(cause) ?? "컬러 미리보기를 만들지 못했어요.",
+        });
+      });
+    return () => controller.abort();
+  }, [open, mode, colorPreview.status, model.id]);
+
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
     if (submitting.current || getCurrent()?.model.id !== model.id) return;
@@ -44,7 +102,7 @@ export function PrintModelButton({
     setState("pending");
     setError("");
     try {
-      await createPrintTask(model.name, undefined, { meshyTaskId: model.id });
+      await createPrintTask(model.name, undefined, { meshyTaskId: model.id, colorMode: mode });
       setState("accepted");
     } catch (cause) {
       setState("failed");
@@ -60,7 +118,12 @@ export function PrintModelButton({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          // 열 때마다 Box 상태를 새로 읽는다.
+          setBox({ status: "loading" });
+          setColorPreview({ status: "idle" });
+          setOpen(true);
+        }}
         className="h-12 w-full rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5] disabled:cursor-not-allowed disabled:bg-gray-300"
         disabled={state === "accepted"}
       >
@@ -81,7 +144,64 @@ export function PrintModelButton({
             주세요.
           </p>
           <p className="mt-4 font-semibold">{model.name}</p>
-          <div className="my-3 h-52">{preview}</div>
+          <div className="my-3 h-52">
+            {mode === "multi" && colorPreview.status === "ready" && renderColorPreview
+              ? renderColorPreview(colorPreview.paint)
+              : preview}
+          </div>
+          {mode === "multi" && (
+            <div className="text-xs text-gray-600" aria-live="polite">
+              {colorPreview.status === "loading" && <p role="status">출력될 색으로 칠하는 중이에요. 잠시만 기다려 주세요.</p>}
+              {colorPreview.status === "error" && <p role="alert" className="text-red-700">{colorPreview.message}</p>}
+              {colorPreview.status === "ready" && (
+                <>
+                  <p>위 미리보기는 실제로 출력될 색이에요. Box에 없는 색은 가장 가까운 색으로 바뀌어요.</p>
+                  <ul className="mt-1 flex flex-wrap gap-3" aria-label="색별 비율">
+                    {colorPreview.preview.palette.map(({ slot, color }, index) => (
+                      <li key={slot} className="inline-flex items-center gap-1">
+                        <span className="h-3 w-3 rounded-full border border-gray-300" style={{ backgroundColor: color }} aria-hidden="true" />
+                        {slot + 1}번 {colorPreview.shares[index]}%
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+          <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
+            <legend className="text-sm font-semibold">출력 색</legend>
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <input type="radio" name="color-mode" checked={mode === "single"} onChange={() => setColorMode("single")} />
+              단색 (Box 1번 칸)
+              {box.status === "ready" && box.slots[0] && <SlotChip slot={box.slots[0]} />}
+            </label>
+            <label className={`mt-2 flex items-center gap-2 text-sm ${canPrintInColor ? "" : "text-gray-400"}`}>
+              <input type="radio" name="color-mode" checked={mode === "multi"} disabled={!canPrintInColor}
+                onChange={() => {
+                  setColorMode("multi");
+                  if (colorPreview.status !== "ready") setColorPreview({ status: "loading" });
+                }} />
+              컬러 (모델 색을 Box 색에 맞춰 출력)
+            </label>
+            {box.status === "ready" && box.slots.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2" aria-label="프린터 Box 필라멘트">
+                {box.slots.map((slot) => (
+                  <li key={slot.slot} className={usableForColor(slot) ? "" : "opacity-40"}>
+                    <SlotChip slot={slot} showLabel />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-gray-500">
+              {box.status === "loading" && "프린터 Box 상태를 확인하고 있어요."}
+              {box.status === "error" && "프린터 Box 상태를 확인하지 못해 단색으로만 출력할 수 있어요."}
+              {box.status === "ready" && !model.colored && "이 모델은 색 정보가 없어 단색으로만 출력할 수 있어요."}
+              {box.status === "ready" && model.colored && colorSlots.length < 2 &&
+                "컬러로 출력하려면 Box에 PLA 필라멘트가 2개 이상 꽂혀 있어야 해요."}
+              {mode === "multi" &&
+                "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 색이 바뀔 때마다 필라멘트를 교체해서 단색보다 몇 배 오래 걸려요."}
+            </p>
+          </fieldset>
           {state === "pending" && (
             <p role="status" className="text-sm">
               출력 요청을 보내는 중이에요.
@@ -120,4 +240,20 @@ export function PrintModelButton({
       )}
     </>
   );
+}
+
+function SlotChip({ slot, showLabel = false }: { slot: BoxSlot; showLabel?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-gray-600">
+      <span className="h-4 w-4 rounded-full border border-gray-300" style={{ backgroundColor: slot.color }} aria-hidden="true" />
+      {showLabel && `${slot.slot + 1}번 ${slot.material}${slot.inserted ? "" : " (비어 있음)"}`}
+    </span>
+  );
+}
+
+/** 서버가 보낸 오류 문구(예: Box에 PLA가 부족함)를 그대로 보여준다. */
+function serverMessage(cause: unknown) {
+  if (!(cause instanceof ApiError) || typeof cause.data !== "object" || cause.data === null) return null;
+  const { message } = cause.data as { message?: unknown };
+  return typeof message === "string" ? message : null;
 }
