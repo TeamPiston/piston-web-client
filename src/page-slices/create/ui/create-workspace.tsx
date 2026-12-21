@@ -13,7 +13,6 @@ import {
 import { isMockPrinterConnected } from "@/shared/mock/mock-data";
 import { usePrinterQuery } from "@/entities/printer";
 import { PrintSettingsModal } from "@/features/print-artwork";
-import { Header } from "@/widgets/header";
 import {
   CREATE_ESTIMATED_PRINT_TIME,
   CREATE_FILAMENT_COLORS,
@@ -25,6 +24,7 @@ import { useCreateGeneration } from "../model/use-create-generation";
 import { useCreatePrintFlow } from "../model/use-create-print-flow";
 import type { ChatHistory } from "../model/types";
 import { ChatPanel } from "./components/chat-panel";
+import { CreateWorkspaceLayout } from "./components/create-workspace-layout";
 import { HistorySidebar } from "./components/history-sidebar";
 import { PreviewPanel } from "./components/preview-panel";
 import { PrintInProgressModal } from "./components/print-in-progress-modal";
@@ -149,7 +149,7 @@ export default function CreateWorkspace() {
       ? `${prompt || "참고 이미지를 바탕으로 디자인을 만들어 주세요."}\n참고 이미지: ${imageNames}`
       : prompt;
 
-    if (!startGeneration({ prompt, userContent })) {
+    if (!startGeneration({ prompt, userContent, images: attachedImages.map(({ file, name }) => ({ file, name })) })) {
       return;
     }
 
@@ -241,92 +241,70 @@ export default function CreateWorkspace() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[1920px] flex-col overflow-x-clip bg-white xl:h-dvh xl:min-h-0 xl:overflow-x-hidden xl:overflow-y-auto">
-      <Header />
-      <main className="relative min-h-[calc(100dvh-var(--header-height))] w-full flex-1 bg-white xl:h-[calc(100dvh-var(--header-height))] xl:min-h-[720px] xl:flex-none xl:overflow-hidden">
-        <div className="grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-cols-[280px_minmax(0,1fr)_280px] xl:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[360px_minmax(0,1fr)_360px]">
-          <aside className="relative hidden min-h-0 border-r border-gray-200 bg-white xl:block">
-            {isDesktop && isHistoryOpen && (
-              <HistorySidebar
-                chatHistories={chatHistories}
-                editingHistoryId={editingHistoryId}
-                editingHistoryTitle={editingHistoryTitle}
-                historyTitleInputRef={historyTitleInputRef}
-                onClose={() => setIsHistoryOpen(false)}
-                onEditTitle={handleStartHistoryEdit}
-                onSaveTitle={handleSaveHistoryTitle}
-                onTitleChange={setEditingHistoryTitle}
-                onTitleKeyDown={handleHistoryTitleKeyDown}
-                onNewChat={handleNewChat}
-              />
-            )}
-          </aside>
-
-          <section className="grid min-h-[calc(100dvh-var(--header-height))] min-w-0 lg:grid-cols-2 xl:min-h-0 xl:grid-rows-[minmax(0,1fr)]">
-            <ChatPanel
-              attachedImages={attachedImages}
-              attachmentError={attachmentError}
-              imageAccept={imageAccept}
-              draft={draft}
-              draftTextareaRef={draftTextareaRef}
-              fileInputRef={fileInputRef}
-              isGenerated={isGenerated}
-              isLoading={isLoading}
-              isPrintBlocked={isPrintBlocked}
-              messages={messages}
-              onDraftChange={handleDraftChange}
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onFileChange={handleFileChange}
-              onInputKeyDown={handleInputKeyDown}
-              onAutoFix={handleAutoFix}
-              onPaste={handlePaste}
-              onRemoveAttachment={handleRemoveAttachment}
-              onSubmit={handleSubmit}
-              onToggleHistory={() => setIsHistoryOpen((isOpen) => !isOpen)}
-            />
-            <PreviewPanel
-              cameraDistance={cameraDistance}
-              isGenerated={isGenerated}
-              isPrintBlocked={isPrintBlocked}
-              isPrintCheckFailed={isPrintCheckFailed}
-              isPrintStatusChecking={isPrintStatusChecking}
-              onRetryPrintCheck={handlePrintOpen}
-              modelParams={currentModelParams}
-              onPrint={handlePrintOpen}
-              printSuccessPhase={printSuccessPhase}
-              printButtonRef={printButtonRef}
-              onZoom={handleZoom}
-            />
-          </section>
-
-          <VersionHistory
-            isGenerated={isGenerated}
-            selectedVersionId={selectedVersionId}
-            onSelectVersion={handleVersionSelect}
-            versions={versions}
-          />
-        </div>
-
-        {!isDesktop && isHistoryOpen && (
-          <div className="absolute inset-0 z-30 bg-black/10 xl:hidden">
-            <div className="h-full w-[min(360px,calc(100vw-28px))]">
-              <HistorySidebar
-                chatHistories={chatHistories}
-                editingHistoryId={editingHistoryId}
-                editingHistoryTitle={editingHistoryTitle}
-                historyTitleInputRef={historyTitleInputRef}
-                onClose={() => setIsHistoryOpen(false)}
-                onEditTitle={handleStartHistoryEdit}
-                onSaveTitle={handleSaveHistoryTitle}
-                onTitleChange={setEditingHistoryTitle}
-                onTitleKeyDown={handleHistoryTitleKeyDown}
-                onNewChat={handleNewChat}
-              />
-            </div>
-          </div>
-        )}
-      </main>
+    <CreateWorkspaceLayout
+      history={isHistoryOpen && (
+        <HistorySidebar
+          chatHistories={chatHistories}
+          editingHistoryId={editingHistoryId}
+          editingHistoryTitle={editingHistoryTitle}
+          historyTitleInputRef={historyTitleInputRef}
+          onClose={() => setIsHistoryOpen(false)}
+          onEditTitle={handleStartHistoryEdit}
+          onSaveTitle={handleSaveHistoryTitle}
+          onTitleChange={setEditingHistoryTitle}
+          onTitleKeyDown={handleHistoryTitleKeyDown}
+          onNewChat={handleNewChat}
+        />
+      )}
+      chat={(
+        <ChatPanel
+          attachedImages={attachedImages}
+          attachmentError={attachmentError}
+          imageAccept={imageAccept}
+          draft={draft}
+          draftTextareaRef={draftTextareaRef}
+          fileInputRef={fileInputRef}
+          isGenerated={isGenerated}
+          isLoading={isLoading}
+          isPrintBlocked={isPrintBlocked}
+          messages={messages}
+          historyMenuExpanded={isHistoryOpen}
+          onDraftChange={handleDraftChange}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onFileChange={handleFileChange}
+          onInputKeyDown={handleInputKeyDown}
+          onAutoFix={handleAutoFix}
+          onPaste={handlePaste}
+          onRemoveAttachment={handleRemoveAttachment}
+          onSubmit={handleSubmit}
+          onToggleHistory={() => setIsHistoryOpen((isOpen) => !isOpen)}
+        />
+      )}
+      preview={(
+        <PreviewPanel
+          cameraDistance={cameraDistance}
+          isGenerated={isGenerated}
+          isPrintBlocked={isPrintBlocked}
+          isPrintCheckFailed={isPrintCheckFailed}
+          isPrintStatusChecking={isPrintStatusChecking}
+          onRetryPrintCheck={handlePrintOpen}
+          modelParams={currentModelParams}
+          onPrint={handlePrintOpen}
+          printSuccessPhase={printSuccessPhase}
+          printButtonRef={printButtonRef}
+          onZoom={handleZoom}
+        />
+      )}
+      versions={(
+        <VersionHistory
+          isGenerated={isGenerated}
+          selectedVersionId={selectedVersionId}
+          onSelectVersion={handleVersionSelect}
+          versions={versions}
+        />
+      )}
+    >
       <PrintSettingsModal
         returnFocusRef={printButtonRef}
         isOpen={isPrintModalOpen && !isPrintCheckFailed && !isPrintStatusChecking}
@@ -355,6 +333,6 @@ export default function CreateWorkspace() {
         onClose={handlePrinterConnectionModalClose}
         onOpenPrinterManagement={handleOpenPrinterManagement}
       />
-    </div>
+    </CreateWorkspaceLayout>
   );
 }

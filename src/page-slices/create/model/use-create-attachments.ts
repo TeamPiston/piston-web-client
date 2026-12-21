@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -29,20 +30,20 @@ export function useCreateAttachments() {
     };
   }, []);
 
-  const clearAttachmentError = () => setAttachmentError(null);
-  const resetFileInput = () => {
+  const clearAttachmentError = useCallback(() => setAttachmentError(null), []);
+  const resetFileInput = useCallback(() => {
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-  };
+  }, []);
 
-  const resetAttachments = () => {
+  const resetAttachments = useCallback(() => {
     attachedImagesRef.current.forEach((image) => URL.revokeObjectURL(image.url));
     attachedImagesRef.current = [];
     setAttachedImages([]);
     clearAttachmentError();
     resetFileInput();
-  };
+  }, [clearAttachmentError, resetFileInput]);
 
   const addImages = (files: File[]) => {
     const availableSlots = maxImages - attachedImagesRef.current.length;
@@ -87,7 +88,7 @@ export function useCreateAttachments() {
     event.target.value = "";
   };
 
-  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (event: ClipboardEvent<HTMLElement>) => {
     const files = Array.from(event.clipboardData.files);
     if (files.some((file) => file.type.startsWith("image/"))) {
       event.preventDefault();

@@ -34,8 +34,14 @@ export interface CopyrightWarning {
   title: string;
 }
 
+export type ChatMessageImage =
+  | { name: string; file: File }
+  | { name: string; url: string };
+
 export interface ChatMessage {
   content: string;
+  images?: ChatMessageImage[];
+  deliveryNote?: string;
   id: string;
   copyrightWarning?: CopyrightWarning;
   hasPrintIssue?: boolean;

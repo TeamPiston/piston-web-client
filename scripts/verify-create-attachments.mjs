@@ -18,6 +18,9 @@ const sources = new Map([
   "src/page-slices/create/model/use-create-print-flow.ts",
   workspacePath,
   chatPanelPath,
+  "src/page-slices/create/ui/components/create-workspace-layout.tsx",
+  "src/page-slices/create/ui/components/chat-message-image.tsx",
+  "src/page-slices/create/model/create-chat-messages.ts",
   "src/page-slices/create/model/model-utils.ts",
   "src/page-slices/create/model/mock-data.ts",
   "src/shared/mock/mock-data.ts",
@@ -33,7 +36,7 @@ const sources = new Map([
   fileName: path,
 }).outputText]));
 
-function createHarness(context, { workspace = false, desktop = false, mock = true } = {}) {
+function createHarness(context, { workspace = false, desktop = false, mock = true, messageImage = false } = {}) {
   const slots = [];
   const effects = new Map();
   const pendingEffects = new Set();
@@ -89,7 +92,7 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "next/image": { default: "Image" },
-    "lucide-react": { CornerDownLeft: "Send", Menu: "Menu", Plus: "Plus", X: "X" },
+    "lucide-react": { CornerDownLeft: "Send", Menu: "Menu", Plus: "Plus", X: "X", ImageOff: "ImageOff" },
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "./chat-message-cards": {},
     "next/navigation": { useRouter: () => ({ push: unexpected }) },
@@ -120,22 +123,22 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     new Script("(function(require, module, exports) {\n" + sources.get(path) + "\n})", {
       filename: path,
     }).runInNewContext({
-      crypto: { randomUUID },
+      crypto: { randomUUID }, queueMicrotask,
       process: { env: { NODE_ENV: "production", NEXT_PUBLIC_USE_MOCK: String(mock) } },
       fetch() { networkRequests++; return unexpected(); },
-      URL: {
-        createObjectURL(file) {
+      URL: class extends URL {
+        static createObjectURL(file) {
           assert.equal(rendering, false, "URLs must not be allocated during render");
           const url = "blob:attachment-" + (created.length + 1);
           created.push(url);
           liveUrls.set(url, file);
           return url;
-        },
-        revokeObjectURL(url) {
+        }
+        static revokeObjectURL(url) {
           assert.equal(rendering, false, "URLs must not be revoked during render");
           assert(liveUrls.delete(url), "Duplicate or unknown URL revocation: " + url);
           revoked.push(url);
-        },
+        }
       },
       window: {
         setTimeout(callback) {
@@ -147,9 +150,10 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     })(requireSource, loaded, loaded.exports);
     return loaded.exports;
   }
-  const run = workspace
-    ? load(resolve(root, workspacePath)).default
-    : load(resolve(root, hookPath)).useCreateAttachments;
+  let imageSource;
+  const run = messageImage
+    ? () => load(resolve(root, "src/page-slices/create/ui/components/chat-message-image.tsx")).ChatMessageImage({ image: imageSource })
+    : workspace ? load(resolve(root, workspacePath)).default : load(resolve(root, hookPath)).useCreateAttachments;
   function unmount() {
     for (const effect of effects.values()) effect.cleanup?.();
     effects.clear();
@@ -165,12 +169,14 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
   return {
     created, revoked, liveUrls, timers, unmount,
     renderChatPanel: (props) => load(resolve(root, chatPanelPath)).ChatPanel(props),
+    setMessageImage: (source) => { imageSource = source; },
     render() {
       cursor = 0;
       rendering = true;
       let result;
       try {
-        result = run();
+        const entry = run();
+        result = entry?.type?.name === "CreateWorkspaceLayout" ? entry.type(entry.props) : entry;
       } finally {
         rendering = false;
       }
@@ -504,4 +510,46 @@ test("API attachment error is announced and the file picker shows supported type
   assert.equal(alert.children, apiMimeError);
   assert.equal(attach["aria-describedby"], alert.id);
   assert.equal(picker.accept, "image/jpeg,image/png,image/webp");
+});
+
+test("sent message images own a distinct URL, release it on replacement and show a load-error fallback", async (context) => {
+  const harness = createHarness(context, { messageImage: true });
+  const first = imageFile("sent.png");
+  harness.setMessageImage({ file: first, name: first.name });
+  harness.render();
+  await Promise.resolve();
+  let preview = findProps(harness.render(), "Image");
+  assert.equal(preview.alt, "sent.png");
+  assert.match(preview.className, /object-contain/);
+  assert.equal(harness.liveUrls.get(preview.src), first);
+  const firstUrl = preview.src;
+  preview.onError();
+  assert.equal(findProps(harness.render(), "Image"), undefined);
+  const second = imageFile("next.png");
+  harness.setMessageImage({ file: second, name: second.name });
+  harness.render();
+  await Promise.resolve();
+  preview = findProps(harness.render(), "Image");
+  assert.equal(harness.liveUrls.has(firstUrl), false);
+  assert.equal(harness.liveUrls.get(preview.src), second);
+  harness.setMessageImage({ url: "https://storage.invalid/history.png", name: "전송된 이미지" });
+  const remote = findProps(harness.render(), "Image");
+  assert.equal(remote.src, "https://storage.invalid/history.png");
+  assert.equal(harness.liveUrls.size, 0);
+  harness.setMessageImage({ url: "javascript:alert(1)", name: "잘못된 URL" });
+  assert.equal(findProps(harness.render(), "Image"), undefined);
+});
+
+test("a Mock message retains the actual submitted File after its composer URL is released", (context) => {
+  const harness = createHarness(context, { workspace: true });
+  const file = imageFile("retained.png");
+  let chat = findProps(harness.render(), "ChatPanel");
+  chat.onFileChange(selectFiles([file]));
+  chat = findProps(harness.render(), "ChatPanel");
+  const composerUrl = chat.attachedImages[0].url;
+  chat.onSubmit({ preventDefault() {} });
+  chat = findProps(harness.render(), "ChatPanel");
+  assert.equal(chat.attachedImages.length, 0);
+  assert.equal(chat.messages[0].images[0].file, file);
+  assert.equal(harness.liveUrls.has(composerUrl), false);
 });
