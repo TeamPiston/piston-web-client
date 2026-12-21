@@ -410,12 +410,12 @@ function MyProfilePage() {
           modelUrl={getPrintModelUrl(selectedPrintTask)}
           filamentRemaining={selectedPrintTask.filamentRemaining ?? "정보 없음"}
           onClose={() => setSelectedPrintTask(null)}
-          onCancel={isMock ? async () => {
+          onCancel={async () => {
             const cancelled = await cancelPrintTask(selectedPrintTask.id);
             setPrintTask(cancelled ?? await getCurrentPrintTask());
             setSelectedPrintTask(null);
             setPrintLoadError(null);
-          } : undefined}
+          }}
         />
       )}
       {isMock && printTask && isRetryModalOpen && isFailedPrint(printTask.status) && (

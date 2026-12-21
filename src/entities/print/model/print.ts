@@ -122,9 +122,21 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   };
 }
 
-export async function createPrintTask(artworkName = PRINT_ARTWORK_NAME, modelVersion?: PrintModelVersion) {
-  requireMockPrintActions();
-  return createMockPrintTask(artworkName, undefined, modelVersion);
+/** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
+export async function createPrintTask(
+  artworkName = PRINT_ARTWORK_NAME,
+  modelVersion?: PrintModelVersion,
+  target?: { meshyTaskId?: string; printerId?: string },
+) {
+  if (isMockModeEnabled()) {
+    return createMockPrintTask(artworkName, undefined, modelVersion);
+  }
+
+  const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", { artworkName, ...target }));
+  if (!task) {
+    throw new Error("출력 요청 응답 형식이 올바르지 않습니다.");
+  }
+  return task;
 }
 
 export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: AuthSnapshot) {
@@ -146,10 +158,15 @@ export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: A
 }
 
 export async function cancelPrintTask(printTaskId: number) {
-  requireMockPrintActions();
-  return cancelMockPrint(printTaskId);
+  if (isMockModeEnabled()) {
+    return cancelMockPrint(printTaskId);
+  }
+
+  await apiClient.delete<unknown>(`/api/prints/${printTaskId}`);
+  return null;
 }
 
+// 서버에 재출력 API가 없어 Mock 모드에서만 지원한다.
 export async function retryPrintTask(printTask: PrintTask) {
   requireMockPrintActions();
   return retryMockPrint(printTask.id);

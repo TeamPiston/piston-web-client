@@ -62,6 +62,8 @@ interface PreviewPanelProps {
   isPrintStatusChecking: boolean;
   modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl">;
   onPrint?: () => void;
+  /** 기본 출력 버튼 대신 넣을 출력 동작(API 모드의 실제 출력 버튼). */
+  printAction?: ReactNode;
   onRetryPrintCheck?: () => void;
   printSuccessPhase: PrintSuccessPhase;
   recoverPreviewErrors?: boolean;
@@ -112,6 +114,7 @@ export const PreviewPanel = memo(function PreviewPanel({
   isPrintStatusChecking,
   modelParams,
   onPrint,
+  printAction,
   onRetryPrintCheck,
   printSuccessPhase,
   recoverPreviewErrors,
@@ -175,7 +178,7 @@ export const PreviewPanel = memo(function PreviewPanel({
       </div>
 
       <div className="mt-5 grid w-full max-w-[432px] grid-cols-[minmax(0,1fr)_48px] gap-7">
-        <button
+        {printAction ?? <button
           ref={printButtonRef}
           type="button"
           onClick={onPrint}
@@ -183,7 +186,7 @@ export const PreviewPanel = memo(function PreviewPanel({
           className="h-12 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5] disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-white"
         >
           {isPrintStatusChecking ? "프린터 상태 확인 중..." : isGenerated ? (onPrint ? "출력하기" : "미리보기 전용") : "디자인을 생성해 주세요."}
-        </button>
+        </button>}
         {isGenerated ? (
           <a
             href={modelParams.stlUrl}
@@ -229,7 +232,7 @@ export const PreviewPanel = memo(function PreviewPanel({
             <br />
             Feed에 올리려면 마이페이지에서 공개로 바꿔 주세요.
           </>
-        ) : "이 화면에서는 미리보기와 다운로드만 제공해요."}
+        ) : printAction ? "출력하기를 누르면 학교 3D 프린터에서 바로 출력돼요." : "이 화면에서는 미리보기와 다운로드만 제공해요."}
       </p>
     </section>
   );

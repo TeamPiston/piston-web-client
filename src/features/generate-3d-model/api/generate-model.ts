@@ -179,3 +179,24 @@ export async function getMeshyTaskStatus(
     throw error;
   }
 }
+
+export interface MeshyModel {
+  taskId: string;
+  modelUrl: string;
+}
+
+/** 본인이 만든 Meshy 모델 목록(오래된 순). 새로고침 뒤 생성 페이지 버전을 되살린다. */
+export async function listMeshyModels({ signal, authSnapshot }: GenerationOptions = {}): Promise<MeshyModel[]> {
+  return apiClient.get("/meshy/tasks", {
+    signal,
+    authSnapshot,
+    cache: "no-store",
+    decode: (value) => {
+      if (!Array.isArray(value)) throw new Error("Invalid Meshy model list");
+      return value.flatMap((item): MeshyModel[] =>
+        isRecord(item) && isTaskId(item.taskId) && isNonBlankString(item.modelUrl) && isModelUrl(item.modelUrl)
+          ? [{ taskId: item.taskId, modelUrl: item.modelUrl }]
+          : []);
+    },
+  });
+}
