@@ -199,6 +199,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "lucide-react": { CircleUserRound: "CircleUserRound" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
+        "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
@@ -367,9 +368,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert.equal(printing.props.printTask.artworkName, "Task for Bearer token-session-a");
   printing.props.onSelect();
   const detail = named(render(), "PrintStatusDetailModal");
-  assert.equal(detail.props.onCancel, undefined);
-  const detailUi = detail.type(detail.props);
-  assert(!findElement(detailUi, ({ props }) => props.children === "출력 취소"));
+  assert.equal(typeof detail.props.onCancel, "function");
 
   const poll = async () => {
     assert.equal(intervals.size, 1);
@@ -879,7 +878,7 @@ async function verifyApiMutationSafety() {
   const { print, mock, window } = await loadPrintRuntime({
     baseUrl: "https://blocked-print.invalid",
     fetchImpl: async (url, options) => {
-      mutations.push(options.method + " " + new URL(url).pathname);
+      mutations.push(options.method + " " + new URL(url).pathname + (options.body ? " " + options.body : ""));
       return options.method === "DELETE"
         ? new Response(null, { status: 204 })
         : Response.json({ id: 7110, status: "PRINTING" }, { status: 201 });
@@ -896,10 +895,19 @@ async function verifyApiMutationSafety() {
     print.retryPrintTask({ id: 7110, artworkName: "Fixture" }),
     print.cancelPrintTask(7110),
   ]);
-  assert.deepEqual(mutations, [], "API print mutations must stop before reaching fetch");
-  assert(results.every(({ status, reason }) => status === "rejected" && reason.message === "출력 기능 준비 중"));
+  const meshyPrint = await print.createPrintTask("Meshy fixture", undefined, { meshyTaskId: "task-1" });
+  assert.deepEqual(mutations.sort(), [
+    'DELETE /api/prints/7110',
+    'POST /api/prints {"artworkName":"Fixture"}',
+    'POST /api/prints {"artworkName":"Meshy fixture","meshyTaskId":"task-1"}',
+  ]);
+  assert.equal(results[0].status, "fulfilled");
+  assert.equal(results[0].value.id, 7110);
+  assert.equal(meshyPrint.id, 7110);
+  assert(results[1].status === "rejected" && results[1].reason.message === "출력 기능 준비 중", "retry has no server API");
+  assert.deepEqual(results[2], { status: "fulfilled", value: null });
   assert.equal(await mock.fetchMockPrintStatus(), null);
-  console.log("PASS print adapter rejects create, retry and cancel in API mode; write requests=0");
+  console.log("PASS print adapter sends create and cancel to the API, retry stays Mock-only in API mode");
 }
 
 async function verifyFrontendContracts() {

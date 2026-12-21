@@ -23,6 +23,7 @@ import {
   toggleMockDesignPublish,
 } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
+import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { DeleteAccountModal } from "./delete-account-modal";
@@ -410,12 +411,12 @@ function MyProfilePage() {
           modelUrl={getPrintModelUrl(selectedPrintTask)}
           filamentRemaining={selectedPrintTask.filamentRemaining ?? "정보 없음"}
           onClose={() => setSelectedPrintTask(null)}
-          onCancel={isMock ? async () => {
+          onCancel={async () => {
             const cancelled = await cancelPrintTask(selectedPrintTask.id);
             setPrintTask(cancelled ?? await getCurrentPrintTask());
             setSelectedPrintTask(null);
             setPrintLoadError(null);
-          } : undefined}
+          }}
         />
       )}
       {isMock && printTask && isRetryModalOpen && isFailedPrint(printTask.status) && (
@@ -458,6 +459,8 @@ function PrintStatusSection({
 }) {
   const isFailed = isFailedPrint(printTask.status);
   const isCompleted = printTask.status === "COMPLETED";
+  // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
+  const showLiveCamera = !isMockModeEnabled() && printTask.status === "PRINTING";
   const progress = Math.min(100, Math.max(0, printTask.progress));
   const remainingText = isCompleted
     ? printTask.estimatedEndTime
@@ -478,9 +481,11 @@ function PrintStatusSection({
       <DemoNotice isVisible={isMockModeEnabled()} className="mt-2">
         <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
       </DemoNotice>
-      {!onRetry && <p className="mt-2 text-sm text-gray-500">출력 기능 준비 중 · 현재 상태만 확인할 수 있어요.</p>}
+      {!onRetry && <p className="mt-2 text-sm text-gray-500">프린터 상태를 실시간으로 보여줘요. 다시 출력하기는 준비 중이에요.</p>}
       <article className="mt-6 flex w-full flex-col gap-6 rounded-2xl border border-gray-300 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
-        <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl bg-[#f6f6f6] sm:w-40" aria-hidden="true">
+        {showLiveCamera ? (
+          <PrinterWebcam className="aspect-video w-full shrink-0 sm:w-[480px]" />
+        ) : <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl bg-[#f6f6f6] sm:w-40" aria-hidden="true">
           {modelUrl && (
             <ArtworkModelPreview
               stlUrl={modelUrl}
@@ -491,7 +496,7 @@ function PrintStatusSection({
               static
             />
           )}
-        </div>
+        </div>}
         {isFailed ? (
           <div className="min-w-0 flex-1">{content}</div>
         ) : (

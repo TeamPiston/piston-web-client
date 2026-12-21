@@ -1,5 +1,5 @@
 import { getChatHistory, type ChatHistoryOptions } from "@/entities/chat";
-import { generateImageTo3D, generateTextTo3D, getMeshyTaskStatus } from "@/features/generate-3d-model";
+import { generateImageTo3D, generateTextTo3D, getMeshyTaskStatus, listMeshyModels } from "@/features/generate-3d-model";
 import { sendChatMessage } from "@/features/send-chat-message";
 import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import { captureAuth, type AuthSnapshot } from "@/shared/api/auth";
@@ -49,5 +49,7 @@ export function bindCreateApi(sessionId: string, accountScope: string) {
     getVerifiedAccountScope,
     getHistory: (options: ChatHistoryOptions) => request(options.signal,
       (authSnapshot) => getChatHistory({ ...options, authSnapshot })),
+    getModels: (signal?: AbortSignal) => request(signal,
+      (authSnapshot) => listMeshyModels({ signal, authSnapshot })),
   };
 }
