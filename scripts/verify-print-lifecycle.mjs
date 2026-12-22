@@ -27,6 +27,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
       "src/page-slices/mypage/ui/print-retry-api-modal.tsx",
       "src/page-slices/mypage/model/use-print-finish-notice.ts",
+      "src/page-slices/mypage/model/print-time-text.ts",
       "src/shared/ui/use-native-dialog.ts",
     ] : []),
   ];
@@ -1201,6 +1202,32 @@ async function verifyApiRetryFlow() {
     await settle();
     assert.equal(Boolean(cardRetry()), visible, status + " retry visibility");
   }
+  // 서버 값이 비었거나 0일 때 카드와 상세 모달이 같은 규칙으로 안내하는지 확인한다.
+  const end = "오늘 23:47 완료 예정";
+  for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText] of [
+    ["PRINTING", 0, "", "남은 시간 계산 중", "남은 시간 계산 중"],
+    ["PRINTING", null, null, "남은 시간 계산 중", "남은 시간 계산 중"],
+    ["PRINTING", 0, end, "곧 완료돼요", "곧 완료돼요"],
+    ["PRINTING", 32, "", "약 32분 남음 · 완료 시간 확인 중", "약 32분 남음 (완료 시간 확인 중)"],
+    ["PRINTING", 1, end, "약 1분 남음 · " + end, "약 1분 남음 (" + end + ")"],
+    ["COMPLETED", 0, end, "오늘 23:47 완료", "오늘 23:47 완료"],
+    ["COMPLETED", 0, "2020-01-02T03:04:00", "1/2 03:04 완료", "1/2 03:04 완료"],
+    ["COMPLETED", 0, "", "", "출력이 완료됐어요."],
+  ]) {
+    unmount("modal");
+    unmount("page");
+    current = { id: 7114, artworkName: "Time fixture", status, remainingMinutes, estimatedEndTime };
+    render();
+    await settle();
+    const element = card();
+    assert.equal(named(element.type(element.props), "PrintStatusCardContent").props.remainingText, cardText);
+    element.props.onSelect();
+    const detail = run("modal", named(render(), "PrintStatusDetailModal"));
+    assert(findElement(detail, ({ type, props }) => type === "p" && props.children === modalText), "Detail modal must show: " + modalText);
+  }
+  unmount("modal");
+  console.log("PASS MyPage card and detail modal share remaining-time and completion wording");
+
   unmount("page");
   assert.equal(intervals.size, 0);
   console.log("PASS MyPage API retry: visibility, single request lock, server messages, uncertain result, refresh, finish notice and session change; fake fetch, real HTTP=0");

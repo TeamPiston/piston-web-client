@@ -7,6 +7,7 @@ import { ArtworkModelPreview } from "@/features/stl-viewer";
 import type { PrintTask } from "@/entities/print";
 import { isMockModeEnabled, MOCK_ACCOUNT_SETTINGS } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
+import { getPrintTimeText } from "../model/print-time-text";
 
 interface PrintStatusDetailModalProps {
   filamentRemaining: string;
@@ -65,9 +66,10 @@ export function PrintStatusDetailModal({
     }
   };
 
-  const timeSummary = isPrinting
-    ? `약 ${printTask.remainingMinutes}분 남음 (${printTask.estimatedEndTime || "완료 시간 확인 중"})`
-    : printTask.estimatedEndTime || "출력이 완료됐어요.";
+  const timeText = getPrintTimeText(printTask);
+  const timeSummary = timeText.detail
+    ? `${timeText.summary} (${timeText.detail})`
+    : timeText.summary || "출력이 완료됐어요.";
 
   return (
     <dialog
