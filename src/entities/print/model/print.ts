@@ -138,7 +138,7 @@ export interface PrintTarget {
   colorMode?: "single" | "multi";
   /** Box 칸 번호(0~3). 단색 출력에만 적용된다. */
   slot?: number;
-  /** Meshy 모델의 가장 긴 변(mm, 20~200). 생략하면 서버가 80으로 처리한다. */
+  /** Meshy 모델의 가장 긴 변(mm, 20~340). 생략하면 서버가 80으로 처리한다. */
   sizeMm?: number;
   /** true면 자동 서포트(트리)를 넣는다. 생략하면 넣지 않는다. */
   support?: boolean;
