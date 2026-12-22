@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Box, Check, CornerDownLeft, Plus, X } from "lucide-react";
+import { isMockModeEnabled } from "@/shared/mock/mock-data";
 
 interface FeatureItem {
   eyebrow: string;
@@ -10,14 +11,19 @@ interface FeatureItem {
   tone?: "blue" | "violet";
 }
 
+const isMock = isMockModeEnabled();
+
+const printerSetupFeature: FeatureItem = {
+  eyebrow: "연결",
+  title: "처음 한 번만\n프린터를 연결하세요",
+  description:
+    "같은 와이파이에 있다면 IP 주소 하나로 끝나요. 복잡한 드라이버 설치나 케이블 연결이 필요 없어요.",
+  graphic: <PrinterSetupCard />,
+};
+
 const features: FeatureItem[] = [
-  {
-    eyebrow: "연결",
-    title: "처음 한 번만\n프린터를 연결하세요",
-    description:
-      "같은 와이파이에 있다면 IP 주소 하나로 끝나요. 복잡한 드라이버 설치나 케이블 연결이 필요 없어요.",
-    graphic: <PrinterSetupCard />,
-  },
+  // API 모드는 서버에 설정된 프린터 한 대를 함께 쓰므로 프린터 등록을 안내하지 않는다.
+  ...(isMock ? [printerSetupFeature] : []),
   {
     eyebrow: "만들기",
     title: "만들고 싶은 걸\n말로 설명하세요",
@@ -44,8 +50,9 @@ const features: FeatureItem[] = [
   {
     eyebrow: "출력",
     title: "버튼 하나로\n프린터까지 이어져요",
-    description:
-      "연결된 프린터를 고르고 색상만 정하면 끝이에요. 진행 상황은 마이페이지에서 볼 수 있어요.",
+    description: isMock
+      ? "연결된 프린터를 고르고 색상만 정하면 끝이에요. 진행 상황은 마이페이지에서 볼 수 있어요."
+      : "색상과 크기만 정하면 학교 3D 프린터에서 바로 출력돼요. 진행 상황은 마이페이지에서 볼 수 있어요.",
     graphic: <PrintControlCard />,
     tone: "violet",
   },
