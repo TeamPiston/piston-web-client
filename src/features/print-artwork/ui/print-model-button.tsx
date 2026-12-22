@@ -31,7 +31,7 @@ type PreviewState =
 const usableForColor = (slot: BoxSlot) => slot.inserted && slot.material === "PLA";
 
 const MIN_SIZE_MM = 20;
-const MAX_SIZE_MM = 200;
+const MAX_SIZE_MM = 340;
 const DEFAULT_SIZE_MM = 80;
 
 /** 20~200 사이의 정수만 받는다. 아니면 null. */
