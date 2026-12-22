@@ -96,7 +96,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   return (
     <>
       <Header />
-      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-6 lg:pt-[52px] 2xl:px-16">
+      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-6 lg:pt-0 2xl:px-16">
         <div className="mx-auto h-12 max-w-[1600px]">
           {(isQueued || anotherPrintIsActive || printFailed) && (
             <div
@@ -124,7 +124,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
           )}
         </div>
 
-        <div className="mx-auto max-w-[1320px]">
+        <div className="mx-auto max-w-[1320px] lg:-mt-12">
           <button
           type="button"
           onClick={handleBack}
@@ -135,7 +135,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
           <ArrowLeft className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
           </button>
 
-          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:min-h-[600px] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
+          <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:min-h-[min(600px,calc(100dvh-240px))] lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:p-[28px] 2xl:grid-cols-[504px_504px] 2xl:gap-24">
           <div className="flex min-w-0 flex-col">
             <ArtworkModelPreview stlUrl={stlUrl} />
 
@@ -156,14 +156,14 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
               type="button"
               onClick={() => setIsPrintModalOpen(true)}
               disabled={!canSimulatePrint || hasActivePrint}
-              className="mt-10 h-11 w-full rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition hover:bg-[#4a6ee5] active:scale-[0.99] disabled:cursor-default disabled:hover:bg-[#5a7bff]"
+              className="mt-6 h-11 w-full rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition hover:bg-[#4a6ee5] active:scale-[0.99] disabled:cursor-default disabled:hover:bg-[#5a7bff]"
             >
               {!canSimulatePrint ? "작품 출력 연동 준비 중" : hasActivePrint ? "출력 대기 중" : "출력하기"}
             </button>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-start gap-7 py-1">
-            <div className="min-h-[255px]">
+          <div className="flex min-w-0 flex-col justify-start gap-6 py-1 lg:gap-4">
+            <div className="lg:flex-1">
               <p className="h-full max-h-[190px] overflow-y-auto text-[13px] leading-[1.75] text-gray-950 font-normal">
                 {description}
               </p>
