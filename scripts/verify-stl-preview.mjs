@@ -61,6 +61,34 @@ test("fullscreen position is explicit and independent of viewer variant", () => 
   }
 });
 
+test("artwork detail gives the print dialog previews that fill its fixed-height slot", () => {
+  const artwork = { id: "5", title: "Fixture", author: "maker", description: "", mine: false, colored: true,
+    stlUrl: "/model.stl", glbUrl: "/model.glb" };
+  const { ApiArtworkDetailPage } = load("../src/page-slices/artwork-detail/ui/api-artwork-detail-page.tsx", {
+    react: { useState: initial => [initial?.status ? { status: "ready", artwork } : initial, () => {}], useEffect() {} },
+    "lucide-react": { ArrowLeft: "ArrowLeft", Download: "Download" },
+    "next/link": { default: "Link" },
+    "next/navigation": { useRouter: () => ({}) },
+    "@/entities/artwork": {}, "@/shared/api": {},
+    "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
+    "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
+    "@/widgets/header": { Header: "Header" },
+  });
+  const detail = find(ApiArtworkDetailPage({ id: "5" }), node => node.type?.name === "ArtworkDetail");
+  const view = detail.type(detail.props);
+  const paint = { labels: new Uint8Array([0]), colors: ["#ffffff"] };
+  const print = find(view, "PrintModelButton").props;
+  for (const [preview, expectedPaint] of [[print.preview, undefined], [print.renderColorPreview(paint), paint]]) {
+    assert.equal(preview.props.stlUrl, artwork.stlUrl);
+    assert.equal(preview.props.glbUrl, artwork.glbUrl);
+    assert.equal(preview.props.paint, expectedPaint);
+    const { className } = ArtworkModelPreview(preview.props).props;
+    assert.match(className, /(^| )h-full( |$)/);
+    assert.doesNotMatch(className, /min-h-|aspect-|clamp/, "The preview must not grow over the print options");
+  }
+  assert.match(ArtworkModelPreview(find(view, "ArtworkModelPreview").props).props.className, /aspect-\[4\/3\]/);
+});
+
 test("preview errors are bounded outside Canvas and keyed to the model URL", () => {
   const first = ArtworkModelPreview({ stlUrl: "/missing.stl" });
   const second = ArtworkModelPreview({ stlUrl: "/valid.stl" });
