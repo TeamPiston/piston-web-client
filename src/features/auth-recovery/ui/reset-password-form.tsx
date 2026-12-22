@@ -100,8 +100,8 @@ export function ResetPasswordForm() {
       </form>
 
       <div className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs font-medium text-gray-600">
-        <Link href="/find-pwd" className="hover:text-gray-900">새 코드 요청</Link>
-        <Link href="/login" className="hover:text-gray-900">로그인</Link>
+        <Link href="/find-pwd" className="-my-2 py-2 hover:text-gray-900">새 코드 요청</Link>
+        <Link href="/login" className="-my-2 py-2 hover:text-gray-900">로그인</Link>
       </div>
     </div>
   );

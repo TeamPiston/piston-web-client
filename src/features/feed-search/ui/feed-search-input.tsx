@@ -17,7 +17,7 @@ export function FeedSearchInput({ value, onChange }: FeedSearchInputProps) {
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="검색어를 입력하세요."
-          className="w-full bg-transparent text-xs text-gray-700 placeholder:text-gray-300 focus:outline-none"
+          className="h-full w-full bg-transparent text-xs text-gray-700 placeholder:text-gray-300 focus:outline-none"
         />
         <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-gray-400" strokeWidth={2.5} />
       </div>

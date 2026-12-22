@@ -661,6 +661,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
   return (
     <CreateWorkspaceLayout
+      isBusy={busy}
+      resultKey={model?.id}
       history={showHistory && (
         <HistorySidebarFrame onClose={() => setShowHistory(false)}>
           <button type="button" aria-label="새 작업" onClick={handleNewChat} className="mt-6 flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5]">

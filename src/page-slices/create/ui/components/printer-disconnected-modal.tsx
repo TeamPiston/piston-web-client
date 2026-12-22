@@ -95,14 +95,14 @@ export function PrinterDisconnectedModal({
         tabIndex={-1}
         aria-labelledby="printer-disconnected-title"
         aria-modal="true"
-        className="w-full max-w-[460px] rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
+        className="w-full max-w-[420px] rounded-3xl bg-white p-6 shadow-2xl sm:p-7"
         role="dialog"
       >
-        <div className="relative text-center">
-          <h2 id="printer-disconnected-title" className="text-base font-bold text-gray-950">
+        <div className="relative pt-5 text-center">
+          <h2 id="printer-disconnected-title" className="text-lg font-bold text-gray-950">
             프린터에 연결되지 않았어요
           </h2>
-          <p className="mt-3 text-xs leading-5 text-gray-500">
+          <p className="mt-2 text-sm leading-6 text-gray-500">
             {isMockModeEnabled() ? (
               <>데모 프린터의 연결 상태는 프린터 관리에서 확인할 수 있어요. 실제 프린터는 작동하지 않습니다.</>
             ) : (
@@ -114,9 +114,9 @@ export function PrinterDisconnectedModal({
             onClick={onClose}
             aria-label="프린터 연결 안내 닫기"
             title="닫기"
-            className="absolute right-0 top-0 text-gray-400 transition-colors hover:text-gray-700"
+            className="absolute -right-3 -top-3 rounded-full p-2 hover:bg-gray-100 text-gray-400 transition-colors hover:text-gray-700"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -135,14 +135,14 @@ export function PrinterDisconnectedModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-12 rounded-lg border border-gray-200 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
+            className="h-12 rounded-xl border border-gray-200 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
           >
             닫기
           </button>
           <button
             type="button"
             onClick={onOpenPrinterManagement}
-            className="h-12 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
+            className="h-12 rounded-xl bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
           >
             프린터 관리로 이동
           </button>

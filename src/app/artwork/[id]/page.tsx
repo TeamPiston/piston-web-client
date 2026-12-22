@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   getMockArtworkDetailById,
@@ -6,6 +7,8 @@ import {
 import { ProtectedRoute } from "@/features/auth-guard";
 import ArtworkDetailPage, { ApiArtworkDetailPage, MockOwnedArtworkPage } from "@/pages/artwork-detail";
 import { isMockModeEnabled, isMockOwnedDesignId } from "@/shared/mock/mock-data";
+
+export const metadata: Metadata = { title: "작품 상세" };
 
 interface ArtworkDetailRouteProps {
   params: Promise<{ id: string }>;

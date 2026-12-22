@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Sparkles } from "lucide-react";
+import { Box, Sparkles } from "lucide-react";
 import type { DesignVersion } from "../../model/types";
 
 interface VersionHistoryProps {
@@ -47,7 +47,9 @@ export function VersionHistory({
                   <Image src={version.thumbnailUrl} alt="" width={40} height={40} unoptimized
                     className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50 object-cover" />
                 ) : (
-                  <span className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50" />
+                  <span aria-hidden="true" className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
+                    <Box className="h-5 w-5" strokeWidth={1.6} />
+                  </span>
                 )}
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-gray-950">{version.label}</span>
