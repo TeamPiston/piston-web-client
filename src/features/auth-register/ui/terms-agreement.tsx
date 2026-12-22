@@ -11,10 +11,10 @@ export function TermsAgreement() {
 
   return (
     <>
-      <DemoNotice isVisible={isMockModeEnabled()} className="mb-4 w-full max-w-[600px]">
+      <DemoNotice isVisible={isMockModeEnabled()} className="mb-4 w-full max-w-[600px] shrink-0">
         <p>데모에서는 회원가입 화면만 체험할 수 있어요. 실제 계정 생성과 이메일 인증은 진행되지 않습니다.</p>
       </DemoNotice>
-      <div className="box-border max-h-[calc(100dvh-220px)] w-full max-w-[600px] overflow-y-auto rounded-sm border border-gray-100 bg-gray-50 p-5 text-sm leading-relaxed sm:max-h-[488px] sm:p-7">
+      <div className="box-border min-h-40 w-full max-w-[600px] flex-1 overflow-y-auto rounded-sm border border-gray-100 bg-gray-50 p-5 text-sm leading-relaxed sm:max-h-[640px] sm:p-7" tabIndex={0} role="region" aria-label="이용약관 내용">
         <p>이용약관</p>
 
         <br></br>
@@ -165,10 +165,16 @@ export function TermsAgreement() {
       </div>
 
       {/* 하단 동의 체크박스 및 다음 버튼 */}
-      <div className="mt-6 flex w-full max-w-[500px] flex-col items-start">
+      <div className="mt-4 flex w-full max-w-[600px] shrink-0 flex-col items-start">
         <label className="group flex cursor-pointer select-none items-center gap-2">
+          <input
+            type="checkbox"
+            className="peer sr-only"
+            checked={isChecked}
+            onChange={(e) => setIsChecked(e.target.checked)}
+          />
           <div
-            className={`w-5 h-5 border rounded flex items-center justify-center transition-colors ${
+            className={`w-5 h-5 border rounded flex items-center justify-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600 ${
               isChecked
                 ? "bg-blue-600 border-blue-600"
                 : "border-gray-300 bg-white group-hover:border-gray-400"
@@ -176,12 +182,6 @@ export function TermsAgreement() {
           >
             {isChecked && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
           </div>
-          <input
-            type="checkbox"
-            className="hidden"
-            checked={isChecked}
-            onChange={(e) => setIsChecked(e.target.checked)}
-          />
           <span className="text-sm text-gray-600 font-medium">이용 약관 동의</span>
         </label>
 
@@ -190,7 +190,7 @@ export function TermsAgreement() {
           onClick={(e) => {
             if (!isChecked) e.preventDefault();
           }}
-          className={`w-full h-12 mt-6 rounded-md font-semibold text-white flex items-center justify-center transition-all ${
+          className={`w-full h-12 mt-4 rounded-md font-semibold text-white flex items-center justify-center transition-all ${
             isChecked
               ? "bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md cursor-pointer"
               : "bg-blue-300 cursor-not-allowed pointer-events-none"
