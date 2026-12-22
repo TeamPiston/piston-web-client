@@ -96,7 +96,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   return (
     <>
       <Header />
-      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-6 lg:pt-0 2xl:px-16">
+      <main className="box-border min-h-[calc(100vh-100px)] w-full overflow-x-hidden bg-[#fbfbfb] px-4 py-3 sm:px-8 sm:py-4 lg:h-[calc(100vh-100px)] lg:overflow-y-auto lg:px-12 lg:pb-4 lg:pt-3 2xl:px-16">
         <div className="mx-auto h-12 max-w-[1600px]">
           {(isQueued || anotherPrintIsActive || printFailed) && (
             <div

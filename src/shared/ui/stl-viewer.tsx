@@ -49,7 +49,7 @@ export function StlViewer({
             aria-hidden={!interactive}
             className={interactive ? undefined : "pointer-events-none"}
             camera={{
-              fov: compact ? 42 : 75,
+              fov: compact ? 52 : 75,
               near: 0.1,
               far: 200,
               position: compact ? [0, 14, 42] : [0, 20, 50],
