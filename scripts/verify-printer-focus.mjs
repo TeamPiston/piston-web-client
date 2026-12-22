@@ -66,6 +66,7 @@ function modalHarness({ print = false, myPage = null } = {}) {
       if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
       if (specifier === "@/shared/ui/demo-notice") return { DemoNotice: "DemoNotice" };
       if (specifier === "@/features/stl-viewer") return { ArtworkModelPreview: "ArtworkModelPreview" };
+      if (specifier === "@/features/printer-webcam") return { PrinterWebcam: "PrinterWebcam" };
       if (specifier === "@/entities/session") return { AccountDeletionSessionChangedError: class extends Error {} };
       if (specifier === "@/shared/ui" || specifier === "@/shared/ui/use-native-dialog") return load(fileURLToPath(new URL("../src/shared/ui/use-native-dialog.ts", import.meta.url)));
       if (specifier === "./delete-design-confirm-modal") return load(fileURLToPath(new URL("../src/page-slices/mypage/ui/delete-design-confirm-modal.tsx", import.meta.url)));
