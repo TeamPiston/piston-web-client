@@ -236,14 +236,17 @@ export async function cancelPrintTask(printTaskId: number) {
   return null;
 }
 
-// 서버에 재출력 API가 없어 Mock 모드에서만 지원한다.
-export async function retryPrintTask(printTask: PrintTask) {
-  requireMockPrintActions();
-  return retryMockPrint(printTask.id);
-}
-
-function requireMockPrintActions() {
-  if (!isMockModeEnabled()) {
-    throw new Error("출력 기능 준비 중");
+/** 같은 모델·옵션으로 새 출력을 시작한다. 옵션은 서버가 저장한 값을 재사용하므로 바디를 보내지 않는다. */
+export async function retryPrintTask(printTask: Pick<PrintTask, "id">, authSnapshot?: AuthSnapshot) {
+  if (isMockModeEnabled()) {
+    return retryMockPrint(printTask.id);
   }
+
+  const task = normalizePrintTask(
+    await apiClient.post<unknown>(`/api/prints/${printTask.id}/retry`, undefined, { authSnapshot }),
+  );
+  if (!task) {
+    throw new Error("재출력 요청 응답 형식이 올바르지 않습니다.");
+  }
+  return task;
 }
