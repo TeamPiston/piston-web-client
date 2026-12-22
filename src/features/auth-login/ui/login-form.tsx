@@ -41,6 +41,7 @@ export function LoginForm() {
         <div className="relative">
           <TextInput
             type="text"
+            aria-label="아이디"
             value={id}
             onChange={(e) => setId(e.target.value)}
             placeholder="아이디를 입력해 주세요."
@@ -51,6 +52,7 @@ export function LoginForm() {
         <div className="relative">
           <TextInput
             type={showPassword ? "text" : "password"}
+            aria-label="비밀번호"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="비밀번호를 입력해 주세요."
@@ -59,9 +61,10 @@ export function LoginForm() {
           <button
             type="button"
             onClick={togglePasswordVisibility}
+            aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
             className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
           >
-            {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
+            {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
           </button>
         </div>
 

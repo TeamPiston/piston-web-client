@@ -140,13 +140,14 @@ export function RegisterForm() {
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">아이디 - 4자 이상</label>
+            <label htmlFor="register-id" className="font-medium text-[#171717]">아이디 - 4자 이상</label>
             {idTouched && !idValid && id.length > 0 && (
               <span className="text-[11px] text-red-500 font-medium">올바른 아이디 형식이 아닙니다.</span>
             )}
           </div>
           <div className="relative">
             <input
+              id="register-id"
               type="text"
               maxLength={12}
               placeholder="아이디를 입력해 주세요."
@@ -199,6 +200,7 @@ export function RegisterForm() {
               <button
                 type="button"
                 onClick={togglePasswordVisibility}
+                aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
                 className="text-gray-500 hover:text-gray-700 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
