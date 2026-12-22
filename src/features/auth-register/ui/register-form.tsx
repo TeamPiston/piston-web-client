@@ -86,7 +86,7 @@ export function RegisterForm() {
                 setEmail(e.target.value);
                 setEmailTouched(true);
               }}
-              className={`flex-1 h-12 px-4 border rounded-md transition-colors focus:outline-none ${
+              className={`min-w-0 flex-1 h-12 px-4 border rounded-md transition-colors focus:outline-none ${
                 emailTouched && !emailValid && email.length > 0
                   ? "border-red-400 bg-red-50/10 focus:border-red-500"
                   : "border-gray-300 bg-gray-50/50 focus:border-blue-500"
