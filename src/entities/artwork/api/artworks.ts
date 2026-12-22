@@ -7,7 +7,6 @@ export interface PublishedArtwork extends Artwork {
   /** 내가 공개한 작품인지 */
   mine: boolean;
   meshyTaskId: string;
-  thumbnailUrl?: string;
   glbUrl?: string;
   /** 컬러로 출력할 수 있는지 */
   colored: boolean;
