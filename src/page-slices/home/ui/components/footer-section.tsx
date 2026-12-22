@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { PistonLogo } from "@/shared/ui";
 
 const footerLinks = [
   { label: "Create", href: "/create" },
   { label: "Feed", href: "/feed" },
   { label: "이용약관", href: "/register" },
-  { label: "프린터 관리", href: "/mypage?tab=printer", prefetch: false },
+  // API 모드는 서버에 설정된 프린터 한 대를 함께 쓰므로 관리 화면을 안내하지 않는다.
+  ...(isMockModeEnabled() ? [{ label: "프린터 관리", href: "/mypage?tab=printer", prefetch: false }] : []),
 ];
 
 export function FooterSection() {
