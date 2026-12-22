@@ -10,15 +10,23 @@ import { Header } from "@/widgets/header";
 export default function FeedPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [artworks, setArtworks] = useState<MockFeedPost[]>([]);
+  const [hasLoadError, setHasLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const { query, setQuery, filteredItems } = useFeedSearch(artworks);
 
   useEffect(() => {
     let isMounted = true;
     const loadPosts = async () => {
-      const posts = await fetchMockFeedPosts();
-      if (isMounted) {
-        setArtworks(posts);
-        setIsLoading(false);
+      try {
+        const posts = await fetchMockFeedPosts();
+        if (isMounted) {
+          setArtworks(posts);
+          setHasLoadError(false);
+        }
+      } catch {
+        if (isMounted) setHasLoadError(true);
+      } finally {
+        if (isMounted) setIsLoading(false);
       }
     };
     const unsubscribe = subscribeMockDesigns(() => void loadPosts());
@@ -28,10 +36,11 @@ export default function FeedPage() {
       isMounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [reloadCount]);
 
   const searchQuery = query.trim();
   const hasEmptyResults = !isLoading && searchQuery.length > 0 && filteredItems.length === 0;
+  const hasNoArtworks = !isLoading && !hasLoadError && artworks.length === 0;
   const contentStateClass = isLoading
     ? "pointer-events-none opacity-0"
     : "opacity-100";
@@ -47,7 +56,28 @@ export default function FeedPage() {
         >
           <FeedSearchInput value={query} onChange={setQuery} />
 
-          {!hasEmptyResults && (
+          {hasLoadError && (
+            <div role="alert" className="py-12 text-center text-sm text-gray-600">
+              <p>작품을 불러오지 못했어요.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHasLoadError(false);
+                  setIsLoading(true);
+                  setReloadCount((count) => count + 1);
+                }}
+                className="mt-4 rounded-lg bg-[#5b7fff] px-5 py-2 font-semibold text-white hover:bg-[#4a6ee5]"
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+
+          {hasNoArtworks && (
+            <p role="status" className="py-12 text-center text-sm text-gray-600">아직 등록된 작품이 없어요.</p>
+          )}
+
+          {!hasLoadError && !hasNoArtworks && !hasEmptyResults && (
             <div className="grid w-full shrink-0 items-start">
               <div
                 aria-hidden={!isLoading}
@@ -84,7 +114,7 @@ export default function FeedPage() {
             </div>
           )}
 
-          {hasEmptyResults && <EmptyResult query={searchQuery} />}
+          {!hasLoadError && hasEmptyResults && <EmptyResult query={searchQuery} />}
         </main>
       </div>
     </div>
