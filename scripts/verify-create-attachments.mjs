@@ -95,6 +95,7 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     "lucide-react": { CornerDownLeft: "Send", Menu: "Menu", Plus: "Plus", X: "X", ImageOff: "ImageOff" },
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "./chat-message-cards": {},
+    "./chat-markdown": { ChatMarkdown: "ChatMarkdown" },
     "next/navigation": { useRouter: () => ({ push: unexpected }) },
     "@/entities/printer": { usePrinterQuery: () => ({ connectedPrinter: null, isPrinterConnected: false }) },
     "@/entities/print": { createPrintTask: unexpected, getCurrentPrintTask: unexpected },

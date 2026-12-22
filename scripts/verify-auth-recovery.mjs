@@ -131,7 +131,7 @@ function harness({ mode = "false", endpoint = "email", url = "https://frontend.i
         useRouter: () => ({ replace: (href) => location.assign(href) }),
         useSearchParams: () => new URL(location.href).searchParams,
       };
-      if (specifier === "lucide-react") return { Check: "icon" };
+      if (specifier === "lucide-react") return { Check: "icon", Circle: "empty-icon" };
       if (specifier === "@/shared/ui") return { Button: "button", TextInput: "input" };
       const base = specifier.startsWith("@/")
         ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(target), specifier);
@@ -904,4 +904,24 @@ test("an unreadable reset marker prevents profile restoration and protected requ
   await assert.rejects(h.apiClient.get("/protected-fixture"), (error) => error.status === 401);
   assert.deepEqual(h.requests, []);
   assert.deepEqual(JSON.parse(storage.get(sessionKey)), initialSession);
+});
+
+test("reset shows the password guidance and each rule's status while typing", () => {
+  const h = harness({ endpoint: "reset" });
+  const rules = () => {
+    const policy = find(h.render(), (node) => node.props?.id === "reset-password-policy");
+    assert.match(textOf(policy), /비밀번호는 8~20자/);
+    const list = find(policy, (node) => node.props?.rules);
+    const rendered = list.type(list.props);
+    assert.equal(rendered.props["aria-live"], "polite");
+    return Array.from(rendered.props.children, textOf);
+  };
+  assert.equal(find(h.render(), (node) => node.props?.id === "new-password").props["aria-describedby"], "reset-password-policy");
+  for (const [value, length, special] of [
+    ["", "미충족", "미충족"], ["abc!", "미충족", "충족"], ["abcdefgh", "충족", "미충족"], ["abcdefg!", "충족", "충족"],
+  ]) {
+    input(h, "new-password", value);
+    assert.deepEqual(rules(), ["8~20자 " + length, "특수문자 1개 이상 " + special]);
+  }
+  assert.equal(h.requests.length, 0);
 });

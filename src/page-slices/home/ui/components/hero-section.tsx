@@ -12,7 +12,7 @@ export function HeroSection() {
   return (
     <section className="px-6 py-14 sm:px-8 md:py-16 [@media(max-height:500px)]:py-8 lg:flex lg:min-h-[min(680px,calc(100dvh-var(--header-height)))] lg:items-center">
       <div className="mx-auto grid w-full max-w-[1040px] grid-cols-1 items-center gap-12 md:grid-cols-2 md:gap-8 lg:gap-16">
-        <div className="text-center md:text-left">
+        <div className="stagger text-center md:text-left">
           <h1 className="text-[34px] font-bold leading-[1.25] tracking-tight text-zinc-950 lg:text-[48px]">
             말 한마디로
             <br />

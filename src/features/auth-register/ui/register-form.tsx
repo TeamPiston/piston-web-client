@@ -1,9 +1,13 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, MAX_ACCOUNT_PASSWORD_LENGTH } from "@/shared/lib/account-password-policy";
+import {
+  ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, getAccountPasswordRules, MAX_ACCOUNT_PASSWORD_LENGTH,
+} from "@/shared/lib/account-password-policy";
 import { DemoNotice } from "@/shared/ui/demo-notice";
+import { InputRules } from "@/shared/ui/input-rules";
 import { useRegisterForm } from "../model/use-register-form";
+import { getIdRules } from "../model/validation";
 
 export function RegisterForm() {
   const {
@@ -135,20 +139,33 @@ export function RegisterForm() {
               />
             </div>
           </div>
-          {!isMockMode && <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>}
+          {!isMockMode && (
+            <>
+              <p className="rounded-md bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800">
+                인증 메일이 안 보이면 <strong className="font-semibold">스팸함</strong>을 확인해 주세요. 스팸함에 있으면 ‘스팸 아님’을 눌러 주세요.
+              </p>
+              <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>
+            </>
+          )}
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label htmlFor="register-id" className="font-medium text-[#171717]">아이디 - 4자 이상</label>
+            <label htmlFor="register-id" className="font-medium text-[#171717]">아이디</label>
             {idTouched && !idValid && id.length > 0 && (
               <span className="text-[11px] text-red-500 font-medium">올바른 아이디 형식이 아닙니다.</span>
             )}
+          </div>
+          <div id="register-id-policy" className="space-y-1.5">
+            <p className="text-xs text-gray-600">영문·숫자 4~12자</p>
+            <InputRules rules={getIdRules(id)} />
           </div>
           <div className="relative">
             <input
               id="register-id"
               type="text"
+              aria-describedby="register-id-policy"
+              aria-invalid={idTouched && !idValid && id.length > 0}
               maxLength={12}
               placeholder="아이디를 입력해 주세요."
               value={id}
@@ -173,10 +190,13 @@ export function RegisterForm() {
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <label htmlFor="register-password" className="font-medium text-[#171717]">비밀번호</label>
           </div>
-          <p id="register-password-policy" className={passwordTouched && !passwordValid && password.length > 0
-            ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
-            {ACCOUNT_PASSWORD_GUIDANCE}
-          </p>
+          <div id="register-password-policy" className="space-y-1.5">
+            <p className={passwordTouched && !passwordValid && password.length > 0
+              ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
+              {ACCOUNT_PASSWORD_GUIDANCE}
+            </p>
+            <InputRules rules={getAccountPasswordRules(password)} />
+          </div>
           <div className="relative">
             <input
               id="register-password"
