@@ -4,8 +4,8 @@ import {
   MOCK_ARTWORK_DETAILS,
 } from "@/entities/artwork";
 import { ProtectedRoute } from "@/features/auth-guard";
-import ArtworkDetailPage, { MockOwnedArtworkPage } from "@/pages/artwork-detail";
-import { isMockOwnedDesignId } from "@/shared/mock/mock-data";
+import ArtworkDetailPage, { ApiArtworkDetailPage, MockOwnedArtworkPage } from "@/pages/artwork-detail";
+import { isMockModeEnabled, isMockOwnedDesignId } from "@/shared/mock/mock-data";
 
 interface ArtworkDetailRouteProps {
   params: Promise<{ id: string }>;
@@ -19,6 +19,14 @@ export default async function ArtworkDetailRoute({
   params,
 }: ArtworkDetailRouteProps) {
   const { id } = await params;
+  // API 모드의 Feed 작품은 서버(GET /api/artworks/:id)에서 불러온다.
+  if (!isMockModeEnabled()) {
+    return (
+      <ProtectedRoute>
+        <ApiArtworkDetailPage id={id} />
+      </ProtectedRoute>
+    );
+  }
   if (isMockOwnedDesignId(id)) {
     return (
       <ProtectedRoute>

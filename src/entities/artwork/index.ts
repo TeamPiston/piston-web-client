@@ -10,3 +10,10 @@ export {
 export { MOCK_ARTWORKS } from "./model/mock-artworks";
 export { ArtworkCard } from "./ui/artwork-card";
 export { ArtworkCardSkeleton } from "./ui/artwork-card-skeleton";
+export {
+  getArtwork,
+  listArtworks,
+  publishArtwork,
+  unpublishArtwork,
+  type PublishedArtwork,
+} from "./api/artworks";

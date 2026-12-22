@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArtworkCard, ArtworkCardSkeleton } from "@/entities/artwork";
+import { ArtworkCard, ArtworkCardSkeleton, listArtworks, type Artwork } from "@/entities/artwork";
 import { EmptyResult, FeedSearchInput, useFeedSearch } from "@/features/feed-search";
 import { LikeButton } from "@/features/like-artwork";
-import { fetchMockFeedPosts, subscribeMockDesigns, type MockFeedPost } from "@/shared/mock/mock-data";
+import { fetchMockFeedPosts, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
 import { Header } from "@/widgets/header";
 
+// 좋아요는 아직 서버가 없어 Mock 모드에서만 보여준다.
+type FeedItem = Artwork & { likedByCurrentUser?: boolean };
+
 export default function FeedPage() {
+  const isMock = isMockModeEnabled();
   const [isLoading, setIsLoading] = useState(true);
-  const [artworks, setArtworks] = useState<MockFeedPost[]>([]);
+  const [artworks, setArtworks] = useState<FeedItem[]>([]);
   const [hasLoadError, setHasLoadError] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
   const { query, setQuery, filteredItems } = useFeedSearch(artworks);
@@ -18,7 +22,7 @@ export default function FeedPage() {
     let isMounted = true;
     const loadPosts = async () => {
       try {
-        const posts = await fetchMockFeedPosts();
+        const posts: FeedItem[] = isMock ? await fetchMockFeedPosts() : await listArtworks();
         if (isMounted) {
           setArtworks(posts);
           setHasLoadError(false);
@@ -29,14 +33,14 @@ export default function FeedPage() {
         if (isMounted) setIsLoading(false);
       }
     };
-    const unsubscribe = subscribeMockDesigns(() => void loadPosts());
+    const unsubscribe = isMock ? subscribeMockDesigns(() => void loadPosts()) : undefined;
     void loadPosts();
 
     return () => {
       isMounted = false;
-      unsubscribe();
+      unsubscribe?.();
     };
-  }, [reloadCount]);
+  }, [reloadCount, isMock]);
 
   const searchQuery = query.trim();
   const hasEmptyResults = !isLoading && searchQuery.length > 0 && filteredItems.length === 0;
@@ -103,10 +107,12 @@ export default function FeedPage() {
                     key={artwork.id}
                     artwork={artwork}
                     likeSlot={
-                      <LikeButton
-                        artworkId={artwork.id}
-                        initialLiked={artwork.likedByCurrentUser}
-                      />
+                      isMock ? (
+                        <LikeButton
+                          artworkId={artwork.id}
+                          initialLiked={artwork.likedByCurrentUser}
+                        />
+                      ) : undefined
                     }
                   />
                 ))}

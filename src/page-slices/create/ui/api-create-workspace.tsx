@@ -2,10 +2,11 @@
 
 import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
-  type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
+  type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { PrintModelButton } from "@/features/print-artwork";
+import { PublishArtworkButton } from "@/features/publish-artwork";
 import { Header } from "@/widgets/header";
 import {
   canRecheckCreateApiTask,
@@ -116,7 +117,17 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
       </>
     );
   }
-  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={PrintModelButton} />;
+  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={CreateModelActions} />;
+}
+
+/** 완성된 모델의 출력하기와 Feed 공개 버튼. */
+function CreateModelActions(props: ComponentProps<typeof PrintModelButton>) {
+  return (
+    <>
+      <PrintModelButton {...props} />
+      <PublishArtworkButton meshyTaskId={props.model.id} title={props.model.name} />
+    </>
+  );
 }
 
 export function ApiCreateWorkspace(props: ApiCreateWorkspaceProps) {
