@@ -1,7 +1,7 @@
-import type { PrintTask } from "@/entities/print";
+import type { PrintTask } from "./print";
 
 /**
- * 마이페이지 카드와 상세 모달이 함께 쓰는 시간 문구.
+ * 마이페이지 카드·상세 모달과 Create의 출력 중 안내가 함께 쓰는 시간 문구.
  * 서버가 준 남은 시간과 완료 시각을 그대로 쓰고, 값이 없을 때의 문구만 정한다.
  */
 export function getPrintTimeText(

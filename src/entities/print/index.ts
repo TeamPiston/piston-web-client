@@ -7,6 +7,7 @@ export {
   PRINT_USER_ID,
   retryPrintTask,
 } from "./model/print";
+export { getPrintTimeText } from "./model/print-time-text";
 export type {
   PrintFinishResult,
   PrintFinishStatus,
