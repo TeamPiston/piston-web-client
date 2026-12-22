@@ -63,6 +63,7 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
                   ? "해당 이메일로 가입된 계정이 있으면 비밀번호 재설정 코드를 보내드렸어요."
                   : "해당 이메일로 가입된 계정이 있으면 아이디 안내 메일을 보내드렸어요."}</p>
               {password && !mock && <p className="mt-1 text-xs">코드는 30분 동안 유효해요.</p>}
+              {!mock && <p className="mt-1 text-xs font-semibold text-blue-800">메일이 안 보이면 스팸함을 확인해 주세요.</p>}
             </div>
             <Check aria-hidden="true" size={18} className="text-teal-500 stroke-[2.5]" />
           </div>

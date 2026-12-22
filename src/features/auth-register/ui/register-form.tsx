@@ -135,7 +135,14 @@ export function RegisterForm() {
               />
             </div>
           </div>
-          {!isMockMode && <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>}
+          {!isMockMode && (
+            <>
+              <p className="rounded-md bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800">
+                인증 메일이 안 보이면 <strong className="font-semibold">스팸함</strong>을 확인해 주세요. 스팸함에 있으면 ‘스팸 아님’을 눌러 주세요.
+              </p>
+              <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>
+            </>
+          )}
         </div>
 
         <div className="flex flex-col gap-1.5">
