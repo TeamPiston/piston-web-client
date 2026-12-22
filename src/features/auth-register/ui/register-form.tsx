@@ -60,7 +60,7 @@ export function RegisterForm() {
       )}
       <fieldset
         disabled={pendingAction !== null || isSignupComplete}
-        className="space-y-5"
+        className="min-w-0 space-y-5"
         aria-busy={pendingAction !== null}
         aria-describedby={isMockMode ? "register-mock-limitations" : undefined}
       >
