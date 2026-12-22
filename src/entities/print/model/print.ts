@@ -132,17 +132,38 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   };
 }
 
+export interface PrintTarget {
+  meshyTaskId?: string;
+  printerId?: string;
+  colorMode?: "single" | "multi";
+  /** Box 칸 번호(0~3). 단색 출력에만 적용된다. */
+  slot?: number;
+  /** Meshy 모델의 가장 긴 변(mm, 20~200). 생략하면 서버가 80으로 처리한다. */
+  sizeMm?: number;
+  /** true면 자동 서포트(트리)를 넣는다. 생략하면 넣지 않는다. */
+  support?: boolean;
+}
+
 /** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
 export async function createPrintTask(
   artworkName = PRINT_ARTWORK_NAME,
   modelVersion?: PrintModelVersion,
-  target?: { meshyTaskId?: string; printerId?: string; colorMode?: "single" | "multi" },
+  target?: PrintTarget,
 ) {
   if (isMockModeEnabled()) {
     return createMockPrintTask(artworkName, undefined, modelVersion);
   }
 
-  const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", { artworkName, ...target }));
+  // slot은 단색 출력에만 적용된다. 컬러에서는 보내지 않는다.
+  const { slot, sizeMm, support, ...rest } = target ?? {};
+  const body = {
+    artworkName,
+    ...rest,
+    ...(rest.colorMode !== "multi" && slot !== undefined ? { slot } : {}),
+    ...(sizeMm !== undefined ? { sizeMm } : {}),
+    ...(support ? { support: true } : {}),
+  };
+  const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", body));
   if (!task) {
     throw new Error("출력 요청 응답 형식이 올바르지 않습니다.");
   }

@@ -912,6 +912,43 @@ async function verifyApiMutationSafety() {
   console.log("PASS print adapter sends create and cancel to the API, retry stays Mock-only in API mode");
 }
 
+// 출력 옵션(slot·sizeMm·support)이 요청 바디에 들어가는 규칙을 가짜 fetch로만 확인한다. 실제 네트워크 요청은 없다.
+async function verifyApiPrintOptionBody() {
+  const bodies = [];
+  const { print, mock, window } = await loadPrintRuntime({
+    baseUrl: "https://print-options.invalid",
+    fetchImpl: async (url, options) => {
+      assert.equal(options.method, "POST");
+      assert.equal(new URL(url).pathname, "/api/prints");
+      bodies.push(JSON.parse(options.body));
+      return Response.json({ id: 7110, status: "PRINTING" }, { status: 201 });
+    },
+  });
+  window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
+  mock.resetMockData("EMPTY");
+  const send = async (target) => {
+    await print.createPrintTask("Options fixture", undefined, { meshyTaskId: "task-1", ...target });
+    return bodies.at(-1);
+  };
+
+  const single = await send({ colorMode: "single", slot: 2, sizeMm: 50, support: true });
+  assert.equal(single.slot, 2);
+  assert.equal(single.sizeMm, 50);
+  assert.equal(single.support, true);
+
+  const multi = await send({ colorMode: "multi", slot: 2 });
+  assert(!("slot" in multi), "multi-color requests must not carry slot");
+
+  for (const support of [false, undefined]) {
+    assert(!("support" in await send({ colorMode: "single", slot: 1, support })), "support is omitted unless true");
+  }
+  assert(!("sizeMm" in await send({ colorMode: "single", slot: 1 })), "sizeMm is omitted when not given");
+
+  assert.equal(bodies.length, 5);
+  assert(bodies.every((body) => !("userId" in body)), "requests must not carry userId");
+  console.log("PASS print request body carries slot/sizeMm/support only when applicable and never userId; fake fetch, real HTTP=0");
+}
+
 async function verifyFrontendContracts() {
   const [createSource, printFlowSource, previewSource, myPageSource] = await Promise.all([
     readFile(resolve(ROOT_DIR, "src/page-slices/create/ui/create-workspace.tsx"), "utf8"),
@@ -1481,7 +1518,7 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();

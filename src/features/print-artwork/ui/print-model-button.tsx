@@ -27,8 +27,19 @@ type PreviewState =
   | { status: "error"; message: string }
   | { status: "ready"; preview: ColorPreview; paint: { labels: Uint8Array; colors: string[] }; shares: number[] };
 
-/** 컬러 출력에 쓰는 칸: 필라멘트가 꽂힌 PLA. 서버도 같은 기준으로 고른다. */
+/** 출력에 쓸 수 있는 칸: 필라멘트가 꽂힌 PLA. 서버도 같은 기준으로 고른다(컬러·단색 공통). */
 const usableForColor = (slot: BoxSlot) => slot.inserted && slot.material === "PLA";
+
+const MIN_SIZE_MM = 20;
+const MAX_SIZE_MM = 200;
+const DEFAULT_SIZE_MM = 80;
+
+/** 20~200 사이의 정수만 받는다. 아니면 null. */
+function parseSizeMm(text: string) {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const value = Number(text);
+  return value >= MIN_SIZE_MM && value <= MAX_SIZE_MM ? value : null;
+}
 
 /** 생성된 Meshy 모델을 서버 기본 프린터로 실제 출력한다. */
 export function PrintModelButton({
@@ -41,6 +52,9 @@ export function PrintModelButton({
   const [state, setState] = useState<PrintRequestState>("idle");
   const [error, setError] = useState("");
   const [colorMode, setColorMode] = useState<ColorMode>("single");
+  const [chosenSlot, setChosenSlot] = useState<number | null>(null);
+  const [sizeText, setSizeText] = useState(String(DEFAULT_SIZE_MM));
+  const [support, setSupport] = useState(false);
   const [box, setBox] = useState<BoxState>({ status: "loading" });
   const [colorPreview, setColorPreview] = useState<PreviewState>({ status: "idle" });
   const submitting = useRef(false);
@@ -69,6 +83,11 @@ export function PrintModelButton({
   const colorSlots = box.status === "ready" ? box.slots.filter(usableForColor) : [];
   const canPrintInColor = Boolean(model.colored) && colorSlots.length >= 2;
   const mode: ColorMode = canPrintInColor ? colorMode : "single";
+  // 단색은 꽂힌 PLA 칸 중 하나로 출력한다. 고른 칸이 없거나 사라졌으면 첫 번째 칸을 쓴다.
+  const singleSlot = colorSlots.find(({ slot }) => slot === chosenSlot) ?? colorSlots[0];
+  const noSingleSlot = box.status === "ready" && colorSlots.length === 0;
+  const sizeMm = parseSizeMm(sizeText);
+  const canSubmit = sizeMm !== null && box.status !== "loading" && !(mode === "single" && noSingleSlot);
 
   // 컬러를 고르면 서버가 실제 출력과 똑같이 칠한 결과를 받아 미리 보여준다.
   useEffect(() => {
@@ -97,17 +116,24 @@ export function PrintModelButton({
 
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
-    if (submitting.current || getCurrent()?.model.id !== model.id) return;
+    if (submitting.current || !canSubmit || sizeMm === null || getCurrent()?.model.id !== model.id) return;
     submitting.current = true;
     setState("pending");
     setError("");
     try {
-      await createPrintTask(model.name, undefined, { meshyTaskId: model.id, colorMode: mode });
+      await createPrintTask(model.name, undefined, {
+        meshyTaskId: model.id,
+        colorMode: mode,
+        ...(mode === "single" && singleSlot ? { slot: singleSlot.slot } : {}),
+        sizeMm,
+        ...(support ? { support: true } : {}),
+      });
       setState("accepted");
     } catch (cause) {
       setState("failed");
+      // 400·503처럼 서버가 보낸 문구가 있으면 그대로 보여준다.
       setError(
-        cause instanceof Error ? cause.message : "출력 요청에 실패했어요.",
+        serverMessage(cause) ?? (cause instanceof Error ? cause.message : "출력 요청에 실패했어요."),
       );
     } finally {
       submitting.current = false;
@@ -170,11 +196,25 @@ export function PrintModelButton({
           )}
           <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
             <legend className="text-sm font-semibold">출력 색</legend>
-            <label className="mt-2 flex items-center gap-2 text-sm">
-              <input type="radio" name="color-mode" checked={mode === "single"} onChange={() => setColorMode("single")} />
-              단색 (Box 1번 칸)
-              {box.status === "ready" && box.slots[0] && <SlotChip slot={box.slots[0]} />}
+            <label className={`mt-2 flex items-center gap-2 text-sm ${noSingleSlot ? "text-gray-400" : ""}`}>
+              <input type="radio" name="color-mode" checked={mode === "single"} disabled={noSingleSlot}
+                onChange={() => setColorMode("single")} />
+              {singleSlot ? `단색 (Box ${singleSlot.slot + 1}번 칸)` : "단색"}
+              {singleSlot && <SlotChip slot={singleSlot} />}
             </label>
+            {mode === "single" && colorSlots.length > 0 && (
+              <ul className="mt-2 ml-6 flex flex-wrap gap-3" aria-label="단색으로 출력할 Box 칸">
+                {colorSlots.map((slot) => (
+                  <li key={slot.slot}>
+                    <label className="inline-flex items-center gap-1 text-sm">
+                      <input type="radio" name="single-slot" checked={singleSlot?.slot === slot.slot}
+                        onChange={() => setChosenSlot(slot.slot)} />
+                      <SlotChip slot={slot} showLabel />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
             <label className={`mt-2 flex items-center gap-2 text-sm ${canPrintInColor ? "" : "text-gray-400"}`}>
               <input type="radio" name="color-mode" checked={mode === "multi"} disabled={!canPrintInColor}
                 onChange={() => {
@@ -195,11 +235,42 @@ export function PrintModelButton({
             <p className="mt-2 text-xs text-gray-500">
               {box.status === "loading" && "프린터 Box 상태를 확인하고 있어요."}
               {box.status === "error" && "프린터 Box 상태를 확인하지 못해 단색으로만 출력할 수 있어요."}
+              {noSingleSlot && "꽂힌 PLA 칸이 없습니다. 프린터 Box에 PLA 필라멘트를 꽂은 뒤 다시 열어 주세요."}
               {box.status === "ready" && !model.colored && "이 모델은 색 정보가 없어 단색으로만 출력할 수 있어요."}
               {box.status === "ready" && model.colored && colorSlots.length < 2 &&
                 "컬러로 출력하려면 Box에 PLA 필라멘트가 2개 이상 꽂혀 있어야 해요."}
               {mode === "multi" &&
                 "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 색이 바뀔 때마다 필라멘트를 교체해서 단색보다 몇 배 오래 걸려요."}
+            </p>
+          </fieldset>
+          <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
+            <legend className="text-sm font-semibold">크기와 서포트</legend>
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              가장 긴 변
+              <input
+                type="number"
+                inputMode="numeric"
+                min={MIN_SIZE_MM}
+                max={MAX_SIZE_MM}
+                step={1}
+                value={sizeText}
+                onChange={(event) => setSizeText(event.target.value)}
+                aria-invalid={sizeMm === null}
+                aria-describedby={`${title}-size`}
+                className="h-9 w-24 rounded-lg border border-gray-300 px-2 text-right"
+              />
+              mm
+            </label>
+            <p id={`${title}-size`} className={`mt-1 text-xs ${sizeMm === null ? "text-red-700" : "text-gray-500"}`}
+              role={sizeMm === null ? "alert" : undefined}>
+              {MIN_SIZE_MM}~{MAX_SIZE_MM}mm 사이의 정수로 입력해 주세요. 기본값은 {DEFAULT_SIZE_MM}mm예요.
+            </p>
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={support} onChange={(event) => setSupport(event.target.checked)} />
+              서포트 사용
+            </label>
+            <p className="mt-1 text-xs text-gray-500">
+              체크하면 자동 서포트(트리)를 넣습니다. 날개·팔처럼 공중에 뜬 부분이 있는 모델에 권장합니다.
             </p>
           </fieldset>
           {state === "pending" && (
@@ -230,7 +301,7 @@ export function PrintModelButton({
             <button
               type="button"
               onClick={() => void submit()}
-              disabled={state === "pending" || state === "accepted"}
+              disabled={state === "pending" || state === "accepted" || !canSubmit}
               className="rounded-lg bg-[#5a7bff] px-3 py-2 font-semibold text-white disabled:opacity-50"
             >
               출력하기
