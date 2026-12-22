@@ -705,7 +705,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       preview={(
         <>
           <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
-              <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
+              <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center xl:min-h-0">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
                 {model?.stlUrl && <button
                   type="button"
