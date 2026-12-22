@@ -16,10 +16,72 @@ const serverArtwork = {
   colored: true, createdAt: "2026-12-22T00:00:00.000Z",
 };
 
-function harness(respond) {
+/** 훅과 함수 컴포넌트를 펼쳐 주는 최소 렌더러. key나 자리가 바뀌면 상태를 버린다. */
+function createRenderer() {
+  const instances = new Map();
+  let current, seen, effects;
+  const slot = (create) => {
+    const owner = current, index = owner.cursor++;
+    if (!(index in owner.slots)) owner.slots[index] = create();
+    return [owner, index];
+  };
+  const react = {
+    useState(initial) {
+      const [owner, index] = slot(() => (typeof initial === "function" ? initial() : initial));
+      return [owner.slots[index], (value) => {
+        owner.slots[index] = typeof value === "function" ? value(owner.slots[index]) : value;
+      }];
+    },
+    useRef(initial) {
+      const [owner, index] = slot(() => ({ current: initial }));
+      return owner.slots[index];
+    },
+    useId() {
+      const [owner, index] = slot(() => "id");
+      return owner.slots[index];
+    },
+    useEffect(run, deps) {
+      const [owner, index] = slot(() => ({}));
+      const effect = owner.slots[index];
+      if (effect.deps && deps.every((value, i) => value === effect.deps[i])) return;
+      effects.push(() => { effect.cleanup?.(); effect.deps = deps; effect.cleanup = run(); });
+    },
+  };
+  const expand = (node, path) => {
+    if (Array.isArray(node)) return node.map((child, index) => expand(child, path + "." + index));
+    if (!node || typeof node !== "object") return node;
+    if (typeof node.type !== "function") {
+      return { ...node, props: { ...node.props, children: expand(node.props.children, path + "/" + node.type) } };
+    }
+    const id = path + "/" + node.type.name + "#" + (node.key ?? "");
+    if (!instances.has(id)) instances.set(id, { slots: [] });
+    const instance = instances.get(id), parent = current;
+    seen.add(id);
+    current = instance;
+    instance.cursor = 0;
+    const output = node.type(node.props);
+    current = parent;
+    return expand(output, id);
+  };
+  const render = (element) => {
+    seen = new Set();
+    effects = [];
+    const tree = expand(element, "");
+    for (const [id, instance] of instances) {
+      if (seen.has(id)) continue;
+      instances.delete(id);
+      instance.slots.forEach((value) => value?.cleanup?.());
+    }
+    effects.forEach((run) => run());
+    return tree;
+  };
+  return { react, render };
+}
+
+function harness(respond, { react = null } = {}) {
   const requests = [];
   const context = createContext({
-    AbortSignal, Event,
+    AbortController, AbortSignal, Event,
     process: { env: { NODE_ENV: "production", NEXT_PUBLIC_API_BASE_URL: baseUrl } },
     Headers, FormData, File, Blob, URL, URLSearchParams, ArrayBuffer,
     window: {
@@ -34,22 +96,28 @@ function harness(respond) {
     },
   });
   const modules = new Map();
+  const jsx = (type, props, key) => ({ type, props, key });
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
+    "@/shared/ui": { TextInput: "input", useNativeDialog: ({ onClose }) => ({ dialogRef: { current: null }, onCancel: onClose }) },
+  };
   function load(target) {
-    const file = [target + ".ts", resolve(target, "index.ts")].find(existsSync);
+    const file = [target + ".ts", target + ".tsx", resolve(target, "index.ts")].find(existsSync);
     assert.ok(file, "Unresolved source module: " + target);
     if (modules.has(file)) return modules.get(file).exports;
     const loadedModule = { exports: {} };
     modules.set(file, loadedModule);
     const source = ts.transpileModule(readFileSync(file, "utf8"), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
       fileName: file,
     }).outputText;
-    const require = (name) => load(name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(file), name));
+    const require = (name) => stubs[name] ?? load(name === "@/entities/artwork" ? resolve(root, "src/entities/artwork/api/artworks") : name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(file), name));
     new Script("(function(require, module, exports) {\n" + source + "\n})", { filename: file })
       .runInContext(context)(require, loadedModule, loadedModule.exports);
     return loadedModule.exports;
   }
-  return { ...load(resolve(root, "src/entities/artwork/api/artworks")), requests };
+  return { ...load(resolve(root, "src/entities/artwork/api/artworks")), requests, load: (path) => load(resolve(root, path)) };
 }
 
 test("목록은 서버 modelUrl을 stlUrl로 바꾸고 mine=true면 내 작품만 요청한다", async () => {
@@ -71,7 +139,7 @@ test("필수 필드가 없거나 목록이 아니면 거부한다", async () => 
   await assert.rejects(harness(() => Response.json(serverArtwork)).listArtworks());
 });
 
-test("공개는 meshyTaskId와 제목만 POST하고, 공개 취소는 id를 인코딩해 DELETE한다", async () => {
+test("공개는 meshyTaskId와 제목, 입력한 설명만 POST하고, 공개 취소는 id를 인코딩해 DELETE한다", async () => {
   const h = harness((request) =>
     request.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json(serverArtwork, { status: 201 }));
   const artwork = await h.publishArtwork({ meshyTaskId: "task-1", title: "고양이" });
@@ -79,7 +147,167 @@ test("공개는 meshyTaskId와 제목만 POST하고, 공개 취소는 id를 인�
   assert.equal(h.requests[0].url, baseUrl + "/api/artworks");
   assert.deepEqual(JSON.parse(h.requests[0].body), { meshyTaskId: "task-1", title: "고양이" });
 
+  await h.publishArtwork({ meshyTaskId: "task-1", title: "고양이", description: "첫 줄\n둘째 줄" });
+  assert.deepEqual(JSON.parse(h.requests.pop().body), { meshyTaskId: "task-1", title: "고양이", description: "첫 줄\n둘째 줄" });
+
   await h.unpublishArtwork("5/../x");
   assert.equal(h.requests[1].method, "DELETE");
   assert.equal(h.requests[1].url, baseUrl + "/api/artworks/" + encodeURIComponent("5/../x"));
+});
+
+const tick = () => new Promise((done) => setImmediate(done));
+const textOf = (node) => Array.isArray(node) ? node.map(textOf).join("")
+  : node && typeof node === "object" ? textOf(node.props.children)
+    : ["string", "number"].includes(typeof node) ? String(node) : "";
+const nodesOf = (node) => Array.isArray(node) ? node.flatMap(nodesOf)
+  : node && typeof node === "object" ? [node, ...nodesOf(node.props.children)] : [];
+
+/** 공개 버튼과 창을 가짜 fetch로 조작한다. respond는 목록 조회가 아닌 요청만 받는다. */
+async function publishScreen(respond, mine = []) {
+  const renderer = createRenderer();
+  const h = harness((request) => request.method === "GET" ? Response.json(mine) : respond(request), { react: renderer.react });
+  const { PublishArtworkButton } = h.load("src/features/publish-artwork/ui/publish-artwork-button");
+  let meshyTaskId = "task-1";
+  const nodes = () => nodesOf(renderer.render({ type: PublishArtworkButton, props: { meshyTaskId } }));
+  const find = (match) => nodes().find(match);
+  const byId = (id) => find((node) => node.props.id === "id-" + id);
+  const button = (label) => find((node) => node.type === "button" && textOf(node) === label);
+  const focused = [];
+  const screen = {
+    find, byId, button, focused,
+    writes: () => h.requests.filter(({ method }) => method !== "GET"),
+    dialog: () => find((node) => node.type === "dialog"),
+    alert: () => { const node = find((item) => item.props.role === "alert"); return node && Array.from(node.props.children, textOf); },
+    status: () => textOf(find((node) => node.props.role === "status")),
+    type: (id, value) => byId(id).props.onChange({ target: { value } }),
+    submit() {
+      for (const id of ["title", "description"]) byId(id).props.ref.current = { focus: () => focused.push(id) };
+      find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+    },
+    async switchModel(id) { meshyTaskId = id; nodes(); await tick(); },
+  };
+  nodes();
+  await tick();
+  return screen;
+}
+const created = () => Response.json(serverArtwork, { status: 201 });
+
+test("공개 버튼은 빈 입력 창을 열고, 공백 제목과 글자 수 초과는 보내지 않는다", async () => {
+  const s = await publishScreen(created);
+  assert.equal(s.dialog(), undefined);
+  s.button("Feed에 공개").props.onClick();
+  assert.equal(s.byId("title").props.value, "");
+  assert.equal(s.byId("description").props.value, "");
+  assert.equal(textOf(s.byId("title-error")), "");
+
+  s.type("title", "  \n ");
+  assert.equal(textOf(s.byId("title-count")), "0/100");
+  s.submit();
+  assert.equal(textOf(s.byId("title-error")), "제목을 입력해 주세요.");
+  assert.equal(s.byId("title").props["aria-invalid"], true);
+  assert.deepEqual(s.focused, ["title"]);
+
+  s.type("title", "\u{1F600}".repeat(100));
+  assert.equal(textOf(s.byId("title-count")), "100/100");
+  assert.equal(textOf(s.byId("title-error")), "");
+  s.type("title", "a".repeat(101));
+  assert.equal(textOf(s.byId("title-error")), "제목은 100자 이내로 입력해 주세요.");
+  s.submit();
+  s.type("title", "고양이");
+  s.type("description", "a".repeat(1001));
+  assert.equal(textOf(s.byId("description-count")), "1001/1000");
+  s.submit();
+  assert.deepEqual(s.focused, ["title", "title", "description"]);
+  assert.equal(s.writes().length, 0);
+});
+
+test("앞뒤 공백을 지우고 빈 설명은 빼며, 전송 중 중복 제출과 닫기를 막는다", async () => {
+  for (const [description, body] of [
+    ["  \n ", { meshyTaskId: "task-1", title: "고양이" }],
+    [" 첫 줄\n둘째 줄 ", { meshyTaskId: "task-1", title: "고양이", description: "첫 줄\n둘째 줄" }],
+  ]) {
+    let finish;
+    const s = await publishScreen(() => new Promise((done) => { finish = done; }));
+    s.button("Feed에 공개").props.onClick();
+    s.type("title", "  고양이 ");
+    s.type("description", description);
+    s.submit();
+    s.submit();
+    await tick();
+    assert.equal(s.writes().length, 1);
+    assert.deepEqual(JSON.parse(s.writes()[0].body), body);
+    assert.equal(s.button("공개 중...").props.disabled, true);
+    assert.equal(s.button("취소").props.disabled, true);
+    s.dialog().props.onCancel();
+    assert(s.dialog(), "Escape must not hide a pending request");
+    finish(created());
+    await tick();
+    assert.equal(s.dialog(), undefined);
+    assert(s.button("Feed 공개 취소"));
+    assert.equal(s.status(), "Feed에 공개했어요.");
+  }
+});
+
+test("실패하면 창과 입력값을 유지하고 문자열·배열 오류를 보여준 뒤 다시 보낼 수 있다", async () => {
+  const fallback = ["Feed에 공개하지 못했어요. 잠시 후 다시 시도해 주세요."];
+  for (const [failure, expected] of [
+    [() => Response.json({ message: "이미 Feed에 공개한 모델입니다." }, { status: 409 }), ["이미 Feed에 공개한 모델입니다."]],
+    [() => Response.json({ message: ["첫 번째 오류", 3, "", "두 번째 오류"] }, { status: 400 }), ["첫 번째 오류", "두 번째 오류"]],
+    [() => Response.json({ message: [] }, { status: 400 }), fallback],
+    [() => { throw new TypeError("private-fixture"); }, fallback],
+  ]) {
+    let respond = failure;
+    const s = await publishScreen(() => respond());
+    s.button("Feed에 공개").props.onClick();
+    s.type("title", "고양이");
+    s.type("description", "설명");
+    s.submit();
+    await tick();
+    assert.deepEqual(s.alert(), expected);
+    assert.equal(s.byId("title").props.value, "고양이");
+    assert.equal(s.byId("description").props.value, "설명");
+    assert.equal(s.writes().length, 1, "Failures are never retried automatically");
+    respond = created;
+    s.submit();
+    await tick();
+    assert.equal(s.writes().length, 2);
+    assert.equal(s.dialog(), undefined);
+  }
+});
+
+test("모델을 바꾸면 창·입력값·메시지를 버리고 이전 모델의 늦은 응답도 무시한다", async () => {
+  let finish;
+  const s = await publishScreen(() => new Promise((done) => { finish = done; }));
+  s.button("Feed에 공개").props.onClick();
+  s.type("title", "이전 모델 제목");
+  s.submit();
+  await tick();
+  await s.switchModel("task-2");
+  assert.equal(s.dialog(), undefined);
+  finish(created());
+  await tick();
+  assert(s.button("Feed에 공개"), "The previous model's result must not mark the new model as published");
+  assert.equal(s.status(), "");
+  s.button("Feed에 공개").props.onClick();
+  assert.equal(s.byId("title").props.value, "");
+});
+
+test("취소와 Esc는 입력값을 버리고 닫으며, 공개 취소는 창 없이 바로 요청한다", async () => {
+  const s = await publishScreen(created);
+  for (const close of [() => s.button("취소").props.onClick(), () => s.dialog().props.onCancel()]) {
+    s.button("Feed에 공개").props.onClick();
+    s.type("title", "버릴 제목");
+    close();
+    assert.equal(s.dialog(), undefined);
+  }
+  s.button("Feed에 공개").props.onClick();
+  assert.equal(s.byId("title").props.value, "");
+  assert.equal(s.writes().length, 0);
+
+  const published = await publishScreen(() => new Response(null, { status: 204 }), [serverArtwork]);
+  published.button("Feed 공개 취소").props.onClick();
+  assert.equal(published.dialog(), undefined);
+  await tick();
+  assert.deepEqual(published.writes().map(({ method }) => method), ["DELETE"]);
+  assert(published.button("Feed에 공개"));
 });

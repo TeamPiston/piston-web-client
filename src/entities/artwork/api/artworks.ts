@@ -7,7 +7,6 @@ export interface PublishedArtwork extends Artwork {
   /** 내가 공개한 작품인지 */
   mine: boolean;
   meshyTaskId: string;
-  thumbnailUrl?: string;
   glbUrl?: string;
   /** 컬러로 출력할 수 있는지 */
   colored: boolean;
@@ -53,7 +52,7 @@ export function getArtwork(id: string, signal?: AbortSignal) {
 }
 
 /** 내 Meshy 모델을 Feed에 공개한다. */
-export function publishArtwork(input: { meshyTaskId: string; title: string }) {
+export function publishArtwork(input: { meshyTaskId: string; title: string; description?: string }) {
   return apiClient.post("/api/artworks", input, { decode: decodeArtwork });
 }
 

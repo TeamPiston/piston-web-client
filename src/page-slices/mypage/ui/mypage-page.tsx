@@ -338,18 +338,18 @@ function MyProfilePage() {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="grid shrink-0 gap-2 min-[360px]:grid-cols-3 sm:flex sm:flex-wrap">
             <button
               type="button"
               onClick={() => router.push("/mypage?tab=printer")}
-              className="h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-950 transition-colors hover:bg-gray-50"
+              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-gray-950 transition-colors hover:bg-gray-50 sm:px-4"
             >
               프린터 관리
             </button>
             <button
               type="button"
               onClick={logout}
-              className="h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
+              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-gray-500 transition-colors hover:bg-gray-50 sm:px-4"
             >
               로그아웃
             </button>
@@ -357,7 +357,7 @@ function MyProfilePage() {
               type="button"
               ref={deleteAccountButton}
               onClick={openDeleteConfirmation}
-              className="h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-red-500 transition-colors hover:bg-red-50"
+              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-red-500 transition-colors hover:bg-red-50 sm:px-4"
             >
               회원탈퇴
             </button>

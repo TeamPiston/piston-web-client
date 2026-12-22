@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/entities/session";
 import {
   ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, getAccountPasswordRules, isValidAccountPassword,
-  MAX_ACCOUNT_PASSWORD_LENGTH,
+  limitAccountPasswordInput, MAX_ACCOUNT_PASSWORD_LENGTH,
 } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { Button, TextInput } from "@/shared/ui";
@@ -18,6 +18,9 @@ import { useRecoveryRequest } from "../model/use-recovery-request";
 const MAX_RESET_TOKEN_LENGTH = 128;
 // TextInput의 기본 테두리 색보다 우선해야 한다.
 const INVALID_INPUT_CLASSES = "border-red-400! bg-red-50/10! focus:border-red-500! focus:ring-red-500!";
+
+const FIELD_ERROR_CLASSES = "text-[11px] font-medium text-red-500";
+const NO_MISSING_FIELDS = { token: false, password: false, confirmation: false };
 
 interface PasswordInputControlsProps {
   label: string;
@@ -60,6 +63,10 @@ export function ResetPasswordForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
+  const [missingFields, setMissingFields] = useState(NO_MISSING_FIELDS);
+  const tokenRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmationRef = useRef<HTMLInputElement>(null);
   const { error, setError, isSubmitting, submit } = useRecoveryRequest({ reset: true });
 
   useEffect(() => {
@@ -74,20 +81,18 @@ export function ResetPasswordForm() {
     if (mock || isSubmitting || isComplete) return;
 
     const code = token.trim();
-    if (!code) {
-      setError("메일로 받은 재설정 코드를 입력해 주세요.");
-      return;
-    }
-    if (countValidatorCharacters(code) > MAX_RESET_TOKEN_LENGTH) {
-      setError("재설정 코드는 128자 이내로 입력해 주세요.");
-      return;
-    }
-    if (!isValidAccountPassword(password)) {
-      setError(ACCOUNT_PASSWORD_GUIDANCE);
-      return;
-    }
-    if (password !== confirmation) {
-      setError("새 비밀번호와 확인 입력이 일치하지 않아요.");
+    const missing = { token: !code, password: !password, confirmation: !confirmation };
+    const isTokenTooLong = countValidatorCharacters(code) > MAX_RESET_TOKEN_LENGTH;
+    const firstInvalidInput = missing.token || isTokenTooLong ? tokenRef
+      : !isValidAccountPassword(password) ? passwordRef
+        : password !== confirmation ? confirmationRef : null;
+    setMissingFields(missing);
+    if (firstInvalidInput) {
+      if (isTokenTooLong) setError("재설정 코드는 128자 이내로 입력해 주세요.");
+      else if (missing.token || missing.password || missing.confirmation) setError("");
+      else if (firstInvalidInput === passwordRef) setError(ACCOUNT_PASSWORD_GUIDANCE);
+      else setError("새 비밀번호와 확인 입력이 일치하지 않아요.");
+      firstInvalidInput.current?.focus();
       return;
     }
 
@@ -105,7 +110,10 @@ export function ResetPasswordForm() {
 
   const isDisabled = mock || isSubmitting || isComplete;
   const isPasswordInvalid = password.length > 0 && !isValidAccountPassword(password);
-  const isConfirmationInvalid = confirmation.length > 0 && password !== confirmation;
+  const confirmationError = missingFields.confirmation ? "새 비밀번호를 한 번 더 입력해 주세요."
+    : confirmation.length > 0 && password !== confirmation ? "비밀번호가 일치하지 않습니다." : "";
+  const clearMissing = (field: keyof typeof NO_MISSING_FIELDS) =>
+    setMissingFields((previous) => ({ ...previous, [field]: false }));
 
   return (
     <div className="box-border w-full bg-white p-5 sm:p-8">
@@ -114,14 +122,27 @@ export function ResetPasswordForm() {
 
       {isComplete && <p role="status" className="mb-3 text-sm text-gray-700">비밀번호를 변경했어요.</p>}
 
-      <form method="post" onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-3">
+      <form method="post" noValidate onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-3">
         <div className="space-y-1">
-          <label htmlFor="reset-code" className="text-sm text-gray-700">재설정 코드</label>
-          <TextInput id="reset-code" type="password" autoComplete="one-time-code" spellCheck={false}
-            value={token} onChange={(event) => setToken(event.target.value)} disabled={mock || isSubmitting || isComplete} required />
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <label htmlFor="reset-code" className="text-sm text-gray-700">재설정 코드</label>
+            <span id="reset-code-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>
+              {missingFields.token && "재설정 코드를 입력해 주세요."}
+            </span>
+          </div>
+          <TextInput ref={tokenRef} id="reset-code" type="password" autoComplete="one-time-code" spellCheck={false}
+            value={token} onChange={(event) => { setToken(event.target.value); clearMissing("token"); }}
+            aria-describedby={missingFields.token ? "reset-code-error" : undefined}
+            aria-invalid={missingFields.token} className={missingFields.token ? INVALID_INPUT_CLASSES : ""}
+            disabled={isDisabled} required />
         </div>
         <div className="space-y-1">
-          <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
+            <span id="new-password-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>
+              {missingFields.password && "새 비밀번호를 입력해 주세요."}
+            </span>
+          </div>
           <div id="reset-password-policy" className="space-y-1.5 pb-0.5">
             <p className={isPasswordInvalid ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
               {ACCOUNT_PASSWORD_GUIDANCE}
@@ -129,9 +150,12 @@ export function ResetPasswordForm() {
             <InputRules rules={getAccountPasswordRules(password)} />
           </div>
           <div className="relative">
-            <TextInput id="new-password" type={showPassword ? "text" : "password"} autoComplete="new-password" spellCheck={false}
-              value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="reset-password-policy"
-              aria-invalid={isPasswordInvalid} className={`pr-24 ${isPasswordInvalid ? INVALID_INPUT_CLASSES : ""}`}
+            <TextInput ref={passwordRef} id="new-password" type={showPassword ? "text" : "password"} autoComplete="new-password" spellCheck={false}
+              value={password}
+              onChange={(event) => { setPassword(limitAccountPasswordInput(event.target.value)); clearMissing("password"); }}
+              aria-describedby={missingFields.password ? "new-password-error reset-password-policy" : "reset-password-policy"}
+              aria-invalid={isPasswordInvalid || missingFields.password}
+              className={`pr-24 ${isPasswordInvalid || missingFields.password ? INVALID_INPUT_CLASSES : ""}`}
               disabled={isDisabled} required />
             <PasswordInputControls label="새 비밀번호" value={password} isVisible={showPassword} disabled={isDisabled}
               onToggle={() => setShowPassword((previous) => !previous)} />
@@ -140,15 +164,14 @@ export function ResetPasswordForm() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
             <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>
-            <span id="confirm-password-error" aria-live="polite" className="text-[11px] font-medium text-red-500">
-              {isConfirmationInvalid && "비밀번호가 일치하지 않습니다."}
-            </span>
+            <span id="confirm-password-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>{confirmationError}</span>
           </div>
           <div className="relative">
-            <TextInput id="confirm-password" type={showConfirmation ? "text" : "password"} autoComplete="new-password" spellCheck={false}
-              value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
-              aria-describedby={isConfirmationInvalid ? "confirm-password-error" : undefined}
-              aria-invalid={isConfirmationInvalid} className={`pr-24 ${isConfirmationInvalid ? INVALID_INPUT_CLASSES : ""}`}
+            <TextInput ref={confirmationRef} id="confirm-password" type={showConfirmation ? "text" : "password"} autoComplete="new-password" spellCheck={false}
+              value={confirmation}
+              onChange={(event) => { setConfirmation(limitAccountPasswordInput(event.target.value)); clearMissing("confirmation"); }}
+              aria-describedby={confirmationError ? "confirm-password-error" : undefined}
+              aria-invalid={Boolean(confirmationError)} className={`pr-24 ${confirmationError ? INVALID_INPUT_CLASSES : ""}`}
               disabled={isDisabled} required />
             <PasswordInputControls label="새 비밀번호 확인" value={confirmation} isVisible={showConfirmation} disabled={isDisabled}
               onToggle={() => setShowConfirmation((previous) => !previous)} />

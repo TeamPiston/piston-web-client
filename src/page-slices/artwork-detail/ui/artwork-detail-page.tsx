@@ -143,7 +143,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
 
             <div className="mt-4 flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <h1 className="max-w-[20ch] truncate text-lg font-semibold text-gray-950 sm:text-xl">
+                <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
                   {artwork.title}
                 </h1>
                 <p className="mt-2 text-sm text-gray-400">

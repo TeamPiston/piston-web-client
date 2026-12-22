@@ -56,7 +56,7 @@ export default function FeedPage() {
 
         <main
           aria-busy={isLoading}
-          className="mx-auto flex min-h-[calc(100dvh-var(--header-height))] w-full max-w-6xl flex-1 flex-col items-center px-4 py-6 sm:px-8 xl:h-[calc(100dvh-var(--header-height))] xl:min-h-0 xl:flex-none xl:overflow-y-auto"
+          className="no-scrollbar flex min-h-[calc(100dvh-var(--header-height))] w-full flex-1 flex-col items-center px-4 py-6 sm:px-8 xl:h-[calc(100dvh-var(--header-height))] xl:min-h-0 xl:flex-none xl:overflow-y-auto"
         >
           <FeedSearchInput value={query} onChange={setQuery} />
 
@@ -82,12 +82,13 @@ export default function FeedPage() {
           )}
 
           {!hasLoadError && !hasNoArtworks && !hasEmptyResults && (
-            <div className="grid w-full shrink-0 items-start">
+            <div className="grid w-full max-w-[68rem] shrink-0 items-start">
               <div
                 aria-hidden={!isLoading}
                 className={[
                   "col-start-1 row-start-1 grid w-full grid-cols-1 justify-items-center gap-6 transition-opacity duration-300 sm:grid-cols-2 lg:grid-cols-3",
-                  isLoading ? "opacity-100" : "pointer-events-none opacity-0",
+                  // 다 불러온 뒤 자리를 차지하면 작품이 적어도 빈 스크롤이 생긴다.
+                  isLoading ? "opacity-100" : "hidden",
                 ].join(" ")}
               >
                 {Array.from({ length: 6 }, (_, index) => (

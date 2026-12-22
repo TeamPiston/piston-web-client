@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getArtwork, type PublishedArtwork } from "@/entities/artwork";
 import { PrintModelButton } from "@/features/print-artwork";
-import { ArtworkModelPreview } from "@/features/stl-viewer";
+import { ArtworkModelPreview, type ModelPaint } from "@/features/stl-viewer";
 import { ApiError } from "@/shared/api";
 import { Header } from "@/widgets/header";
 
@@ -116,15 +116,21 @@ function ArtworkDetail({ artwork }: { artwork: PublishedArtwork }) {
     status: "SUCCEEDED" as const,
     colored: artwork.colored,
   };
-  const preview = (
-    <ArtworkModelPreview stlUrl={artwork.stlUrl} glbUrl={artwork.glbUrl} />
+  // 출력 창의 미리보기 칸을 넘어 색·크기 입력을 가리지 않도록, 칸을 채우는 형태로 그린다.
+  const renderDialogPreview = (paint?: ModelPaint) => (
+    <ArtworkModelPreview
+      stlUrl={artwork.stlUrl}
+      glbUrl={artwork.glbUrl}
+      paint={paint}
+      variant="create"
+    />
   );
   return (
     <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:max-w-[1200px] lg:grid-cols-2 lg:gap-8 lg:p-[28px]">
       <div className="flex min-w-0 flex-col">
-        {preview}
+        <ArtworkModelPreview stlUrl={artwork.stlUrl} glbUrl={artwork.glbUrl} />
         <div className="mt-4 min-w-0">
-          <h1 className="truncate text-lg font-semibold text-gray-950 sm:text-xl">
+          <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
             {artwork.title}
           </h1>
           <p className="mt-2 text-sm text-gray-400">
@@ -137,14 +143,8 @@ function ArtworkDetail({ artwork }: { artwork: PublishedArtwork }) {
             sessionId=""
             model={model}
             getCurrent={() => ({ sessionId: "", model })}
-            preview={preview}
-            renderColorPreview={(paint) => (
-              <ArtworkModelPreview
-                stlUrl={artwork.stlUrl}
-                glbUrl={artwork.glbUrl}
-                paint={paint}
-              />
-            )}
+            preview={renderDialogPreview()}
+            renderColorPreview={renderDialogPreview}
           />
         </div>
       </div>

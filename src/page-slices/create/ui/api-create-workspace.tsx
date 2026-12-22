@@ -19,6 +19,10 @@ import {
 } from "../model/create-api-generation-flow";
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
 import { mergeCreateChatMessages } from "../model/create-chat-messages";
+import {
+  conversationOf, currentConversation, listConversations, moveBoundary, openConversation, readConversationMarkers,
+  saveConversationMarkers,
+} from "../model/create-conversations";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
@@ -126,7 +130,7 @@ function CreateModelActions(props: ComponentProps<typeof PrintModelButton>) {
   return (
     <div className="min-w-0">
       <PrintModelButton {...props} />
-      <PublishArtworkButton meshyTaskId={props.model.id} title={props.model.name} />
+      <PublishArtworkButton meshyTaskId={props.model.id} />
     </div>
   );
 }
@@ -258,6 +262,15 @@ interface PreviewRetry {
   stlUrl: string;
 }
 
+const DESKTOP_QUERY = "(min-width: 80rem)";
+const isDesktopScreen = () => window.matchMedia?.(DESKTOP_QUERY).matches ?? false;
+const isDesktopOnServer = () => false;
+function subscribeDesktop(onChange: () => void) {
+  const query = window.matchMedia?.(DESKTOP_QUERY);
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
+}
+
 function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, getModels, ModelAction }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
@@ -271,7 +284,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, refreshLatest,
     olderPageRevision, loading: historyLoading,
   } = history;
-  const hasHistoryAction = history.hasMore || Boolean(history.error);
+  const [markers, setMarkers] = useState(() => readConversationMarkers(requestScope));
+  const conversationId = currentConversation(markers);
+  const visibleChats = useMemo(() => history.chats.filter((chat) =>
+    conversationOf(markers, chat.createdAt) === conversationId), [history.chats, markers, conversationId]);
+  // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
+  const oldestIsVisible = history.chats.length === 0 || visibleChats[0] === history.chats[0];
+  const hasHistoryAction = Boolean(history.error) || (history.hasMore && oldestIsVisible);
   const attachments = useCreateAttachments();
   const { resetAttachments, restoreImage } = attachments;
   const [draft, setDraft] = useState("");
@@ -283,7 +302,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     resetAttachments();
     setInputError("");
   }, [resetAttachments]);
-  const [showHistory, setShowHistory] = useState(false);
+  // 직접 여닫기 전에는 넓은 화면에서 항상 펼쳐 둔다.
+  const [historyChoice, setShowHistory] = useState<boolean | null>(null);
+  const isDesktop = useSyncExternalStore(subscribeDesktop, isDesktopScreen, isDesktopOnServer);
+  const showHistory = historyChoice ?? isDesktop;
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   const [selectedModel, setSelectedModel] = useState("");
@@ -317,8 +339,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const isRetryingPreview = previewRetry !== null && previewRetry.modelId === model?.id &&
     previewRetry.stlUrl === model?.stlUrl && previewRetry.scope.sessionId === sessionId &&
     previewRetry.scope.requestScope === requestScope;
-  const messages = useMemo(() => mergeCreateChatMessages(history.chats, history.pendingReplies, history.submittedInputs),
-    [history.chats, history.pendingReplies, history.submittedInputs]);
+  const messages = useMemo(() => mergeCreateChatMessages(visibleChats, history.pendingReplies, history.submittedInputs),
+    [visibleChats, history.pendingReplies, history.submittedInputs]);
+  const conversations = listConversations(history.chats, markers,
+    history.submittedInputs[0]?.message.content);
 
   useLayoutEffect(() => {
     if (!scrollToSubmission.current) return;
@@ -566,7 +590,34 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     if (!event.repeat && submissionEnabled) event.currentTarget.form?.requestSubmit();
   }
 
+  // 전송 중에 바꾸면 접수 여부를 알 수 없게 되어 새 요청이 막힌다.
+  const canSwitchConversation = !historyLoading &&
+    chatState.phase !== "submitting" && meshyState.phase !== "submitting";
+
+  function showConversation(id: string) {
+    const next = openConversation(markers, history.chats, id);
+    saveConversationMarkers(requestScope, next);
+    setMarkers(next);
+    handleLeaveChat();
+    // 방금 보낸 요청이 아직 목록에 없으면, 서버에서 확인해 경계를 그 뒤로 옮긴다.
+    if (history.submittedInputs.length === 0 || !getHistory) return;
+    void getHistory({ size: 30 }).then((page) => setMarkers((previous) => {
+      const adjusted = moveBoundary(previous, page.chats, id);
+      saveConversationMarkers(requestScope, adjusted);
+      return adjusted;
+    })).catch(() => {
+      // 확인하지 못하면 누른 시점의 경계를 그대로 쓴다.
+    });
+  }
+
   function handleNewChat() {
+    if (!canSwitchConversation) return;
+    // 지금 대화가 비어 있으면 새 구분을 만들지 않고 입력만 비운다.
+    if (visibleChats.length + history.submittedInputs.length > 0) showConversation("chat-" + crypto.randomUUID());
+    else handleLeaveChat();
+  }
+
+  function handleLeaveChat() {
     modelActionEpoch.current += 1;
     invalidatePreviewRetry();
     for (const item of models) previousConversationTasks.current.add(item.id);
@@ -580,7 +631,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     chatFlow.reset();
     meshyFlow.reset();
     resetComposer();
-    setShowHistory(false);
+    selectPreviewModel("");
+    setShowHistory(null);
   }
 
   const historyControls = getHistory && (
@@ -597,7 +649,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           {history.error ? "다시 시도" : "이전 채팅 기록 더 보기"}
         </button>
       ) : (
-        <p ref={historyEnd} tabIndex={-1} role={historyLoading || olderPageRevision > 0 ? "status" : undefined}>
+        <p ref={historyEnd} tabIndex={-1} role={historyLoading || olderPageRevision > 0 ? "status" : undefined}
+          className={historyLoading ? undefined : "sr-only"}>
           {historyLoading ? "채팅 기록을 불러오는 중이에요." : "이전 채팅 기록이 더 이상 없어요."}
         </p>
       )}
@@ -634,14 +687,35 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     <CreateWorkspaceLayout
       isBusy={busy}
       resultKey={model?.id}
+      onDismissHistory={() => setShowHistory(false)}
       history={showHistory && (
-        <HistorySidebarFrame onClose={() => setShowHistory(false)}>
-          <button type="button" aria-label="새 작업" onClick={handleNewChat} className="mt-6 flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5]">
-            <Plus aria-hidden="true" className="h-4 w-4" />새 작업
+        <HistorySidebarFrame>
+          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="mt-6 flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
+            <Plus aria-hidden="true" className="h-4 w-4" />새 채팅
           </button>
-          <p className="mt-3 text-xs leading-5 text-gray-600">서버 채팅 기록과 모델은 유지돼요. 이 화면에서만 보관 중인 전송 내용과 입력은 초기화됩니다.</p>
-          <p className="mt-8 text-xs font-semibold text-gray-400">채팅 기록</p>
-          <p className="mt-3 text-sm text-gray-700">불러온 채팅 기록 {history.chats.length}개</p>
+          <ul className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
+            {conversations.map((conversation) => (
+              <li key={conversation.id}>
+                <button
+                  type="button"
+                  aria-current={conversation.id === conversationId ? "true" : undefined}
+                  onClick={() => { if (conversation.id !== conversationId) showConversation(conversation.id); }}
+                  disabled={!canSwitchConversation}
+                  className={"block w-full truncate rounded-lg px-3 py-2 text-left text-sm disabled:cursor-wait " +
+                    (conversation.id === conversationId ? "bg-[#f4f5ff] font-semibold text-gray-950" : "text-gray-700 hover:bg-gray-100")}
+                >
+                  {conversation.title}
+                </button>
+              </li>
+            ))}
+            {history.hasMore && !oldestIsVisible && (
+              <li>
+                <button type="button" onClick={history.loadMore} className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-500 hover:bg-gray-100">
+                  이전 채팅 더 보기
+                </button>
+              </li>
+            )}
+          </ul>
         </HistorySidebarFrame>
       )}
       chat={(
