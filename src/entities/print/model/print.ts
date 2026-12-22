@@ -132,16 +132,33 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   };
 }
 
+/** 세부 출력 설정. 생략한 값은 서버가 QIDI 기본값(0.20mm Standard·PLA)을 쓴다. */
+export interface PrintSettings {
+  layerHeight?: number;
+  infillDensity?: number;
+  infillPattern?: string;
+  wallLoops?: number;
+  topLayers?: number;
+  bottomLayers?: number;
+  /** support가 true일 때만 적용된다. */
+  supportType?: "tree" | "normal";
+  brim?: "auto" | "none" | "outer";
+  ironing?: boolean;
+  nozzleTemp?: number;
+  bedTemp?: number;
+}
+
 export interface PrintTarget {
   meshyTaskId?: string;
   printerId?: string;
   colorMode?: "single" | "multi";
   /** Box 칸 번호(0~3). 단색 출력에만 적용된다. */
   slot?: number;
-  /** Meshy 모델의 가장 긴 변(mm, 20~200). 생략하면 서버가 80으로 처리한다. */
+  /** Meshy 모델의 가장 긴 변(mm, 20~340). 생략하면 서버가 80으로 처리한다. */
   sizeMm?: number;
-  /** true면 자동 서포트(트리)를 넣는다. 생략하면 넣지 않는다. */
+  /** true면 자동 서포트를 넣는다. 생략하면 넣지 않는다. */
   support?: boolean;
+  settings?: PrintSettings;
 }
 
 /** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
@@ -155,13 +172,14 @@ export async function createPrintTask(
   }
 
   // slot은 단색 출력에만 적용된다. 컬러에서는 보내지 않는다.
-  const { slot, sizeMm, support, ...rest } = target ?? {};
+  const { slot, sizeMm, support, settings, ...rest } = target ?? {};
   const body = {
     artworkName,
     ...rest,
     ...(rest.colorMode !== "multi" && slot !== undefined ? { slot } : {}),
     ...(sizeMm !== undefined ? { sizeMm } : {}),
     ...(support ? { support: true } : {}),
+    ...(settings && Object.keys(settings).length > 0 ? { settings } : {}),
   };
   const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", body));
   if (!task) {

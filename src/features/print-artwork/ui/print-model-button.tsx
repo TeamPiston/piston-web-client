@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui";
 import { getBoxSlots, type BoxSlot } from "../api/box";
 import { getColorPreview, type ColorPreview } from "../api/color-preview";
+import { PrintSettingsFields, toPrintSettings, type PrintSettingsDraft } from "./print-settings-fields";
 
 interface ModelContext {
   sessionId: string;
@@ -31,10 +32,10 @@ type PreviewState =
 const usableForColor = (slot: BoxSlot) => slot.inserted && slot.material === "PLA";
 
 const MIN_SIZE_MM = 20;
-const MAX_SIZE_MM = 200;
+const MAX_SIZE_MM = 340;
 const DEFAULT_SIZE_MM = 80;
 
-/** 20~200 사이의 정수만 받는다. 아니면 null. */
+/** MIN_SIZE_MM~MAX_SIZE_MM 사이의 정수만 받는다. 아니면 null. */
 function parseSizeMm(text: string) {
   if (!/^\d+$/.test(text.trim())) return null;
   const value = Number(text);
@@ -55,6 +56,7 @@ export function PrintModelButton({
   const [chosenSlot, setChosenSlot] = useState<number | null>(null);
   const [sizeText, setSizeText] = useState(String(DEFAULT_SIZE_MM));
   const [support, setSupport] = useState(false);
+  const [settingsDraft, setSettingsDraft] = useState<PrintSettingsDraft>({});
   const [box, setBox] = useState<BoxState>({ status: "loading" });
   const [colorPreview, setColorPreview] = useState<PreviewState>({ status: "idle" });
   const submitting = useRef(false);
@@ -87,7 +89,8 @@ export function PrintModelButton({
   const singleSlot = colorSlots.find(({ slot }) => slot === chosenSlot) ?? colorSlots[0];
   const noSingleSlot = box.status === "ready" && colorSlots.length === 0;
   const sizeMm = parseSizeMm(sizeText);
-  const canSubmit = sizeMm !== null && box.status !== "loading" && !(mode === "single" && noSingleSlot);
+  const settings = toPrintSettings(settingsDraft);
+  const canSubmit = sizeMm !== null && settings !== null && box.status !== "loading" && !(mode === "single" && noSingleSlot);
 
   // 컬러를 고르면 서버가 실제 출력과 똑같이 칠한 결과를 받아 미리 보여준다.
   useEffect(() => {
@@ -116,7 +119,7 @@ export function PrintModelButton({
 
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
-    if (submitting.current || !canSubmit || sizeMm === null || getCurrent()?.model.id !== model.id) return;
+    if (submitting.current || !canSubmit || sizeMm === null || settings === null || getCurrent()?.model.id !== model.id) return;
     submitting.current = true;
     setState("pending");
     setError("");
@@ -127,6 +130,7 @@ export function PrintModelButton({
         ...(mode === "single" && singleSlot ? { slot: singleSlot.slot } : {}),
         sizeMm,
         ...(support ? { support: true } : {}),
+        settings,
       });
       setState("accepted");
     } catch (cause) {
@@ -272,8 +276,16 @@ export function PrintModelButton({
                 서포트 사용
               </label>
               <p className="mt-1 text-xs text-gray-500">
-                체크하면 자동 서포트(트리)를 넣습니다. 날개·팔처럼 공중에 뜬 부분이 있는 모델에 권장합니다.
+                체크하면 자동 서포트를 넣습니다(모양은 세부 설정에서 고를 수 있어요). 날개·팔처럼 공중에 뜬 부분이 있는 모델에 권장합니다.
               </p>
+            </fieldset>
+            <fieldset disabled={state === "pending" || state === "accepted"}>
+              <PrintSettingsFields draft={settingsDraft} support={support} onChange={setSettingsDraft} />
+              {settings === null && (
+                <p role="alert" className="mt-2 text-xs text-red-700">
+                  세부 설정에 범위를 벗어난 값이 있어요. 빨간 칸을 고치거나 비워 주세요.
+                </p>
+              )}
             </fieldset>
           </div>
           <div className="mt-4 shrink-0">

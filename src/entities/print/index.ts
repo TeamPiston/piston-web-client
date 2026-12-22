@@ -12,6 +12,7 @@ export type {
   PrintFinishResult,
   PrintFinishStatus,
   PrintModelVersion,
+  PrintSettings,
   PrintStatus,
   PrintTarget,
   PrintTask,

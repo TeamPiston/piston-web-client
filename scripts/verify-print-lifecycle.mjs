@@ -952,9 +952,41 @@ async function verifyApiPrintOptionBody() {
   }
   assert(!("sizeMm" in await send({ colorMode: "single", slot: 1 })), "sizeMm is omitted when not given");
 
-  assert.equal(bodies.length, 5);
+  const tuned = await send({ colorMode: "single", settings: { layerHeight: 0.12, nozzleTemp: 205, brim: "none" } });
+  assert.deepEqual(tuned.settings, { layerHeight: 0.12, nozzleTemp: 205, brim: "none" });
+  assert(!("settings" in await send({ colorMode: "single", settings: {} })), "empty settings are omitted");
+
+  assert.equal(bodies.length, 7);
   assert(bodies.every((body) => !("userId" in body)), "requests must not carry userId");
-  console.log("PASS print request body carries slot/sizeMm/support only when applicable and never userId; fake fetch, real HTTP=0");
+  console.log("PASS print request body carries slot/sizeMm/support/settings only when applicable and never userId; fake fetch, real HTTP=0");
+}
+
+// 출력 확인창 세부 설정 입력을 서버 형식으로 바꾸는 규칙. 범위는 서버 DTO와 같아야 한다.
+async function verifyPrintSettingsDraft() {
+  const path = "src/features/print-artwork/ui/print-settings-fields.tsx";
+  const source = ts.transpileModule(await readFile(resolve(ROOT_DIR, path), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    fileName: path,
+  }).outputText;
+  const loaded = { exports: {} };
+  new Script("(function(require, module, exports) {\n" + source + "\n})", { filename: path })
+    .runInContext(createContext({}))(() => ({}), loaded, loaded.exports);
+  // vm 안에서 만든 객체는 프로토타입이 달라 이쪽 객체로 복사해 비교한다.
+  const toPrintSettings = (draft) => {
+    const settings = loaded.exports.toPrintSettings(draft);
+    return settings && { ...settings };
+  };
+
+  assert.deepEqual(toPrintSettings({}), {});
+  assert.deepEqual(toPrintSettings({ layerHeight: " ", infillPattern: undefined, ironing: false }), {});
+  assert.deepEqual(
+    toPrintSettings({ layerHeight: "0.12", infillDensity: "40", nozzleTemp: "205", bedTemp: "60", infillPattern: "gyroid", brim: "none", supportType: "normal", ironing: true }),
+    { layerHeight: 0.12, infillDensity: 40, nozzleTemp: 205, bedTemp: 60, infillPattern: "gyroid", brim: "none", supportType: "normal", ironing: true },
+  );
+  for (const bad of [{ layerHeight: "0.5" }, { layerHeight: "0.125" }, { infillDensity: "101" }, { wallLoops: "0" }, { nozzleTemp: "250" }, { bedTemp: "1e2" }, { topLayers: "2.5" }, { bedTemp: "abc" }]) {
+    assert.equal(toPrintSettings(bad), null, JSON.stringify(bad));
+  }
+  console.log("PASS print settings draft keeps blanks as server defaults and rejects values outside the server range");
 }
 
 // 재출력 어댑터를 가짜 fetch로만 확인한다. 실제 네트워크 요청은 없다.
@@ -1824,7 +1856,7 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();
