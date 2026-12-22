@@ -71,9 +71,9 @@ export function PrintSettingsModal({
       }}
     >
       <section
-        className="max-h-[calc(100dvh-2rem)] w-full max-w-[460px] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
       >
-        <div className="relative text-center">
+        <div className="relative shrink-0 text-center">
           <h2 id="print-settings-title" className="text-base font-bold text-gray-950">
             출력 전 꼭 확인해 주세요
           </h2>
@@ -93,8 +93,9 @@ export function PrintSettingsModal({
           </button>
         </div>
 
-        <div className="mt-7 space-y-5">
-          <fieldset>
+        {/* 낮은 화면에서는 본문만 스크롤하고 아래 버튼은 항상 보이게 한다. */}
+        <div className="-mx-5 mt-7 min-h-0 space-y-5 overflow-y-auto px-5 sm:-mx-7 sm:px-7">
+          <fieldset className="min-w-0">
             <legend className="mb-2 text-xs font-bold text-gray-950">출력할 프린터</legend>
             {isPrinterConnected ? (
               <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
@@ -191,7 +192,9 @@ export function PrintSettingsModal({
               </li>
             ))}
           </ol>
+        </div>
 
+        <div className="mt-5 shrink-0">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
