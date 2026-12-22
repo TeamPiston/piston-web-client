@@ -53,7 +53,7 @@ export function getArtwork(id: string, signal?: AbortSignal) {
 }
 
 /** 내 Meshy 모델을 Feed에 공개한다. */
-export function publishArtwork(input: { meshyTaskId: string; title: string }) {
+export function publishArtwork(input: { meshyTaskId: string; title: string; description?: string }) {
   return apiClient.post("/api/artworks", input, { decode: decodeArtwork });
 }
 

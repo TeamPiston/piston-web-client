@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { listArtworks, publishArtwork, unpublishArtwork } from "@/entities/artwork";
-import { ApiError } from "@/shared/api";
+import { getServerMessages } from "../model/server-messages";
+import { PublishArtworkDialog } from "./publish-artwork-dialog";
 
 type PublishState =
   | { status: "loading" }
@@ -10,8 +11,14 @@ type PublishState =
   | { status: "ready"; artworkId: string | null; busy: boolean; message?: string };
 
 /** 생성한 Meshy 모델을 Feed에 공개하거나 공개를 취소한다. */
-export function PublishArtworkButton({ meshyTaskId, title }: { meshyTaskId: string; title: string }) {
+export function PublishArtworkButton({ meshyTaskId }: { meshyTaskId: string }) {
+  // 모델이 바뀌면 열린 창, 입력값, 메시지, 진행 중이던 요청의 결과를 모두 버린다.
+  return <PublishArtworkControls key={meshyTaskId} meshyTaskId={meshyTaskId} />;
+}
+
+function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
   const [state, setState] = useState<PublishState>({ status: "loading" });
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,18 +42,25 @@ export function PublishArtworkButton({ meshyTaskId, title }: { meshyTaskId: stri
   const published = ready.artworkId !== null;
   async function toggle() {
     if (ready.busy) return;
+    if (!ready.artworkId) {
+      setState({ ...ready, message: undefined });
+      setIsDialogOpen(true);
+      return;
+    }
     setState({ ...ready, busy: true, message: undefined });
     try {
-      if (ready.artworkId) {
-        await unpublishArtwork(ready.artworkId);
-        setState({ status: "ready", artworkId: null, busy: false, message: "Feed에서 내렸어요." });
-      } else {
-        const artwork = await publishArtwork({ meshyTaskId, title });
-        setState({ status: "ready", artworkId: artwork.id, busy: false, message: "Feed에 공개했어요." });
-      }
+      await unpublishArtwork(ready.artworkId);
+      setState({ status: "ready", artworkId: null, busy: false, message: "Feed에서 내렸어요." });
     } catch (cause) {
-      setState({ ...ready, busy: false, message: serverMessage(cause) ?? "Feed 공개 상태를 바꾸지 못했어요." });
+      setState({ ...ready, busy: false, message: getServerMessages(cause).join(" ") || "Feed 공개 상태를 바꾸지 못했어요." });
     }
+  }
+
+  /** 실패하면 창이 오류를 보여주도록 그대로 던진다. */
+  async function publish(input: { title: string; description?: string }) {
+    const artwork = await publishArtwork({ meshyTaskId, ...input });
+    setState({ status: "ready", artworkId: artwork.id, busy: false, message: "Feed에 공개했어요." });
+    setIsDialogOpen(false);
   }
 
   return (
@@ -65,12 +79,7 @@ export function PublishArtworkButton({ meshyTaskId, title }: { meshyTaskId: stri
           {ready.message}
         </p>
       )}
+      {isDialogOpen && <PublishArtworkDialog onClose={() => setIsDialogOpen(false)} onPublish={publish} />}
     </div>
   );
-}
-
-function serverMessage(cause: unknown) {
-  if (!(cause instanceof ApiError) || typeof cause.data !== "object" || cause.data === null) return null;
-  const { message } = cause.data as { message?: unknown };
-  return typeof message === "string" ? message : null;
 }

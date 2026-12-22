@@ -126,7 +126,7 @@ function CreateModelActions(props: ComponentProps<typeof PrintModelButton>) {
   return (
     <div className="min-w-0">
       <PrintModelButton {...props} />
-      <PublishArtworkButton meshyTaskId={props.model.id} title={props.model.name} />
+      <PublishArtworkButton meshyTaskId={props.model.id} />
     </div>
   );
 }
