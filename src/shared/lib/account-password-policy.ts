@@ -10,9 +10,20 @@ export function countValidatorCharacters(value: string) {
   return Array.from(value).length - (presentationSequences?.length ?? 0);
 }
 
-export function isValidAccountPassword(value: string) {
+export function getAccountPasswordRules(value: string) {
   const length = countValidatorCharacters(value);
-  return length >= MIN_ACCOUNT_PASSWORD_LENGTH &&
-    length <= MAX_ACCOUNT_PASSWORD_LENGTH &&
-    Array.from(value).some((character) => PASSWORD_SPECIAL_CHARACTERS.includes(character));
+  return [
+    {
+      label: `${MIN_ACCOUNT_PASSWORD_LENGTH}~${MAX_ACCOUNT_PASSWORD_LENGTH}자`,
+      met: length >= MIN_ACCOUNT_PASSWORD_LENGTH && length <= MAX_ACCOUNT_PASSWORD_LENGTH,
+    },
+    {
+      label: "특수문자 1개 이상",
+      met: Array.from(value).some((character) => PASSWORD_SPECIAL_CHARACTERS.includes(character)),
+    },
+  ];
+}
+
+export function isValidAccountPassword(value: string) {
+  return getAccountPasswordRules(value).every(({ met }) => met);
 }

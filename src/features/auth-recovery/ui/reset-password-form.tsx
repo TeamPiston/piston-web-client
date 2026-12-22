@@ -4,9 +4,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/entities/session";
-import { ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, isValidAccountPassword } from "@/shared/lib/account-password-policy";
+import {
+  ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, getAccountPasswordRules, isValidAccountPassword,
+} from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { Button, TextInput } from "@/shared/ui";
+import { InputRules } from "@/shared/ui/input-rules";
 import { resetPassword } from "../api/recovery";
 import { useRecoveryRequest } from "../model/use-recovery-request";
 
@@ -82,10 +85,13 @@ export function ResetPasswordForm() {
         </div>
         <div className="space-y-1">
           <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
+          <div id="reset-password-policy" className="space-y-1.5 pb-0.5">
+            <p className="text-xs text-gray-600">{ACCOUNT_PASSWORD_GUIDANCE}</p>
+            <InputRules rules={getAccountPasswordRules(password)} />
+          </div>
           <TextInput id="new-password" type="password" autoComplete="new-password"
             value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="reset-password-policy"
             disabled={mock || isSubmitting || isComplete} required />
-          <p id="reset-password-policy" className="text-xs text-gray-600">{ACCOUNT_PASSWORD_GUIDANCE}</p>
         </div>
         <div className="space-y-1">
           <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>

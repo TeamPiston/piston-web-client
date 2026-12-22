@@ -11,8 +11,15 @@ export function isValidEmail(email: string) {
     new TextEncoder().encode(localPart).byteLength <= 64;
 }
 
+export function getIdRules(id: string) {
+  return [
+    { label: "영문·숫자만", met: ID_PATTERN.test(id) },
+    { label: "4~12자", met: id.length >= 4 && id.length <= 12 },
+  ];
+}
+
 export function isValidId(id: string) {
-  return id.length >= 4 && id.length <= 12 && ID_PATTERN.test(id);
+  return getIdRules(id).every(({ met }) => met);
 }
 
 export function isValidVerificationCode(code: string) {

@@ -60,7 +60,7 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
     const require = (specifier) => {
       if (specifier === "react") return react;
       if (specifier === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-      if (specifier === "lucide-react") return { Eye: "Eye", EyeOff: "EyeOff" };
+      if (specifier === "lucide-react") return { Eye: "Eye", EyeOff: "EyeOff", Check: "Check", Circle: "Circle" };
       const target = specifier.startsWith("@/") ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(path), specifier);
       return load([target + ".ts", target + ".tsx", resolve(target, "index.ts")].find(existsSync));
     };
@@ -683,4 +683,47 @@ test("actual form JSX wires API handlers, status, disabled fields and server-sid
   tree = h.render();
   assert(nodes(tree).some((node) => node.type === "a" && node.props.href === "/login"));
   assert(text(tree).includes("회원가입이 완료"));
+});
+
+test("ID and password guidance is always visible and each rule updates while typing", () => {
+  for (const mock of [true, false]) {
+    const h = harness({ mock, component: true });
+    const field = (id) => nodes(h.render()).find((node) => node.props?.id === id);
+    const rules = (id) => {
+      const list = nodes(field(id)).find((node) => node.props?.rules);
+      const rendered = list.type(list.props);
+      assert.equal(rendered.props["aria-live"], "polite");
+      return nodes(rendered).filter((node) => node.type === "li").map((item) => {
+        const met = text(item).endsWith(" 충족");
+        assert(met || text(item).endsWith(" 미충족"), "Status must be readable without color");
+        const icon = nodes(item).find((node) => ["Check", "Circle"].includes(node.type));
+        assert.equal(icon.type, met ? "Check" : "Circle");
+        assert.equal(icon.props["aria-hidden"], "true");
+        return [text(item).replace(/ (?:미)?충족$/, ""), met];
+      });
+    };
+    const label = nodes(h.render()).find((node) => node.type === "label" && node.props.htmlFor === "register-id");
+    assert.equal(text(label), "아이디");
+    assert.equal(field("register-id").props["aria-describedby"], "register-id-policy");
+    assert.match(text(field("register-id-policy")), /영문·숫자 4~12자/);
+    assert.match(text(field("register-password-policy")), /비밀번호는 8~20자/);
+
+    for (const [value, charactersMet, lengthMet] of [
+      ["", false, false], ["abc", true, false], ["abc_", false, true], ["가나다라", false, true],
+      ["Abc4", true, true], ["a".repeat(12), true, true], ["a".repeat(13), true, false],
+    ]) {
+      field("register-id").props.onChange({ target: { value } });
+      assert.deepEqual(rules("register-id-policy"), [["영문·숫자만", charactersMet], ["4~12자", lengthMet]]);
+      assert.equal(field("register-id").props["aria-invalid"], value.length > 0 && !(charactersMet && lengthMet));
+      assert.match(text(field("register-id-policy")), /영문·숫자 4~12자/);
+    }
+    for (const [value, lengthMet, specialMet] of [
+      ["", false, false], ["abc!", false, true], ["abcdefgh", true, false], ["abcdefg！", true, false],
+      ["abcdefg!", true, true], ["a".repeat(20) + "!", false, true],
+    ]) {
+      field("register-password").props.onChange({ target: { value } });
+      assert.deepEqual(rules("register-password-policy"), [["8~20자", lengthMet], ["특수문자 1개 이상", specialMet]]);
+    }
+    assert.equal(h.requests.length, 0);
+  }
 });
