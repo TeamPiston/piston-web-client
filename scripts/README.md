@@ -348,7 +348,7 @@ Covered behavior:
 - Mock create/cancel/retry failures leave the stored task unchanged.
 - Explicit mock mode sends no HTTP requests.
 - API requests use `POST /api/prints`, `GET /api/prints/current`, and
-  `DELETE /api/prints/{id}`. Retry uses `POST /api/prints` with the original name.
+  `DELETE /api/prints/{id}`. Retry uses `POST /api/prints/{id}/retry` without a body.
 - Raw/enveloped responses, numeric string IDs, all supported statuses, empty
   responses, and HTTP 401/403/404/500 propagation without mock fallback.
 

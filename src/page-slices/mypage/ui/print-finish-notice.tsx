@@ -20,7 +20,12 @@ function formatStoppedAt(value?: string) {
 }
 
 /** 출력이 끝난 직후 마이페이지에 한 번 보여주는 안내. 실패는 role="alert", 나머지는 role="status"로 알린다. */
-export function PrintFinishNoticeBanner({ notice, onDismiss }: { notice: PrintFinishNotice; onDismiss: () => void }) {
+export function PrintFinishNoticeBanner({ notice, onDismiss, onRetry }: {
+  notice: PrintFinishNotice;
+  onDismiss: () => void;
+  /** 실패·취소한 출력을 다시 출력할 수 있을 때만 넘긴다. */
+  onRetry?: () => void;
+}) {
   const stoppedAt = formatStoppedAt(notice.stoppedAt);
   const title = notice.status === "COMPLETED"
     ? "출력이 완료됐어요."
@@ -38,13 +43,24 @@ export function PrintFinishNoticeBanner({ notice, onDismiss }: { notice: PrintFi
         <p className="mt-1">{title}{stoppedAt ? ` (${stoppedAt})` : ""}</p>
         {notice.status === "FAILED" && <p className="mt-1 break-words">{notice.failureReason ?? DEFAULT_FAILURE_REASON}</p>}
       </div>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="h-9 shrink-0 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-      >
-        닫기
-      </button>
+      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="h-9 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+          >
+            다시 출력하기
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="h-9 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+        >
+          닫기
+        </button>
+      </div>
     </div>
   );
 }
