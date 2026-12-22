@@ -52,6 +52,7 @@ function trapTab(event: KeyboardEvent) {
 // Multiple native dialogs may overlap; restore scrolling only after the last closes.
 let openDialogs = 0;
 let originalOverflow = "";
+let originalPaddingRight = "";
 
 export function useNativeDialog({
   isOpen = true, onClose, initialFocusRef, returnFocusRef, getFallbackFocusTargets,
@@ -66,13 +67,22 @@ export function useNativeDialog({
     dialog.showModal();
     dialog.addEventListener("keydown", trapTab);
     if (initialFocusRef?.current) focusIfAvailable(initialFocusRef.current);
-    if (openDialogs++ === 0) originalOverflow = document.body.style.overflow;
+    if (openDialogs++ === 0) {
+      originalOverflow = document.body.style.overflow;
+      originalPaddingRight = document.body.style.paddingRight;
+      // 스크롤바가 사라지는 만큼 여백을 줘서 뒤의 화면이 옆으로 밀리지 않게 한다.
+      const scrollbarWidth = typeof window === "undefined" ? 0 : window.innerWidth - document.documentElement.clientWidth;
+      if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
     document.body.style.overflow = "hidden";
 
     return () => {
       dialog.removeEventListener("keydown", trapTab);
       dialog.close();
-      if (--openDialogs === 0) document.body.style.overflow = originalOverflow;
+      if (--openDialogs === 0) {
+        document.body.style.overflow = originalOverflow;
+        document.body.style.paddingRight = originalPaddingRight;
+      }
       if (!focusIfAvailable(returnTarget)) {
         for (const target of getFallbackFocusTargets?.() ?? []) {
           if (focusIfAvailable(target)) break;
