@@ -13,6 +13,12 @@ The API base URL must use HTTPS and contain no credentials, query, or fragment.
 `next dev` also accepts explicit HTTP loopback addresses such as
 `http://localhost:8080`. All `NEXT_PUBLIC_*` values are public. Keep secrets out of them.
 
+### Mock 모드에는 화면 안내가 없어요
+
+상단의 "데모 버전" 안내 문구는 2026-12-22에 제거했습니다. Mock 모드에서도 실제 화면과 똑같이
+보이지만 **서버 연동과 3D 프린터 출력은 동작하지 않습니다.** 현재 모드는 화면이 아니라
+`NEXT_PUBLIC_USE_MOCK` 값으로 확인하세요.
+
 ## Getting Started
 
 First, run the development server:

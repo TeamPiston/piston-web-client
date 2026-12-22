@@ -10,16 +10,16 @@ const footerLinks = [
 
 export function FooterSection() {
   return (
-    <footer className="border-t border-zinc-100 bg-[#fbfbfb] px-6 py-14 sm:px-10">
-      <div className="mx-auto grid max-w-[1440px] gap-10 md:grid-cols-[1fr_auto] 2xl:max-w-[1600px]">
+    <footer className="border-t border-zinc-100 bg-[#fbfbfb] px-6 py-14 sm:px-8">
+      <div className="mx-auto grid max-w-[1040px] gap-10 md:grid-cols-[1fr_auto]">
         <div>
           <PistonLogo height={22} />
           <p className="mt-4 text-sm font-extrabold text-zinc-900">
             아이디어가 출력이 되는 가장 빠른 방법
           </p>
           <p className="mt-3 max-w-md text-xs font-medium leading-6 text-zinc-500">
-            말로 설명하면 AI가 3D 모델을 만들고, 출력 가능한지 검증한 뒤
-            연결된 프린터로 바로 출력하는 서비스입니다.
+            말로 설명하면 AI가 3D 모델을 만들고, 연결된 프린터로 바로
+            출력하는 서비스입니다.
           </p>
         </div>
         <nav className="flex flex-col gap-3 text-xs font-semibold text-zinc-500">
@@ -31,7 +31,7 @@ export function FooterSection() {
           ))}
         </nav>
       </div>
-      <div className="mx-auto mt-12 max-w-[1440px] border-t border-zinc-200 pt-8 text-xs font-medium text-zinc-400 2xl:max-w-[1600px]">
+      <div className="mx-auto mt-12 max-w-[1040px] border-t border-zinc-200 pt-8 text-xs font-medium text-zinc-400">
         © 2026 PISTON. All rights reserved.
       </div>
     </footer>
