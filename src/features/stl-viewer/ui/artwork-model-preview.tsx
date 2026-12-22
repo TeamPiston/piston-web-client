@@ -211,7 +211,7 @@ export function ArtworkModelPreview({
   const previewRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [initialCamera] = useState(() => ({
-    fov: 42,
+    fov: 52,
     near: 0.1,
     far: 200,
     position: (isStatic
@@ -268,7 +268,7 @@ export function ArtworkModelPreview({
             ? "h-full w-full rounded-[28px] bg-[#f5f5f5]"
             : variant === "detail-compact"
               ? "h-full w-full rounded-xl bg-transparent"
-              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[clamp(200px,calc(100dvh-420px),328px)] lg:min-h-0 lg:max-w-[504px] lg:rounded-[46px]",
+              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[clamp(240px,calc(100dvh-400px),420px)] lg:min-h-0 lg:max-w-[504px] lg:rounded-[46px]",
       ].join(" ")}
     >
       {recoverOnError ? (
