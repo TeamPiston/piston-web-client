@@ -4,10 +4,9 @@ import { useRef, useState, type RefObject } from "react";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
 import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
-import type { PrintTask } from "@/entities/print";
+import { getPrintTimeText, type PrintTask } from "@/entities/print";
 import { isMockModeEnabled, MOCK_ACCOUNT_SETTINGS } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
-import { getPrintTimeText } from "../model/print-time-text";
 
 interface PrintStatusDetailModalProps {
   filamentRemaining: string;

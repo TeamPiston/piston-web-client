@@ -8,6 +8,7 @@ import {
   cancelPrintTask,
   createPrintTask,
   getCurrentPrintTask,
+  getPrintTimeText,
   PRINT_ARTWORK_NAME,
   retryPrintTask,
   type PrintTask,
@@ -27,7 +28,6 @@ import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { usePrintFinishNotice } from "../model/use-print-finish-notice";
-import { getPrintTimeText } from "../model/print-time-text";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
 import { PrintFinishNoticeBanner } from "./print-finish-notice";

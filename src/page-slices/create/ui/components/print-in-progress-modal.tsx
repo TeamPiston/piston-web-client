@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import type { PrintTask } from "@/entities/print";
+import { getPrintTimeText, type PrintTask } from "@/entities/print";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 
@@ -43,6 +43,8 @@ export function PrintInProgressModal({
   if (!isOpen) {
     return null;
   }
+
+  const timeText = getPrintTimeText(printTask);
 
   return (
     <div
@@ -91,7 +93,7 @@ export function PrintInProgressModal({
               MAX4_02에서 {printTask.artworkName} 출력 중
             </p>
             <p className="mt-1 text-xs text-gray-400">
-              약 {printTask.remainingMinutes}분 남음 · {printTask.estimatedEndTime}
+              {timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary}
             </p>
           </div>
         </div>

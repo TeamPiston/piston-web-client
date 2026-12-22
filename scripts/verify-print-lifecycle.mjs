@@ -27,7 +27,9 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
       "src/page-slices/mypage/ui/print-retry-api-modal.tsx",
       "src/page-slices/mypage/model/use-print-finish-notice.ts",
-      "src/page-slices/mypage/model/print-time-text.ts",
+      "src/entities/print/index.ts",
+      "src/entities/print/model/print-time-text.ts",
+      "src/page-slices/create/ui/components/print-in-progress-modal.tsx",
       "src/shared/ui/use-native-dialog.ts",
     ] : []),
   ];
@@ -62,7 +64,6 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     const loadedModule = { exports: {} };
     modules.set(path, loadedModule);
     const requireSource = (specifier) => {
-      if (ui && specifier === "@/entities/print") return load(resolve(ROOT_DIR, paths[0]));
       if (ui && Object.hasOwn(ui.stubs, specifier)) return ui.stubs[specifier];
       const target = specifier.startsWith("@/")
         ? resolve(ROOT_DIR, "src", specifier.slice(2))
@@ -79,6 +80,9 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     mock: load(resolve(ROOT_DIR, paths[1])),
     api: load(resolve(ROOT_DIR, "src/shared/api/index.ts")),
     MyPage: ui ? load(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx")).default : undefined,
+    PrintInProgressModal: ui
+      ? load(resolve(ROOT_DIR, "src/page-slices/create/ui/components/print-in-progress-modal.tsx")).PrintInProgressModal
+      : undefined,
     window,
   };
 }
@@ -1224,9 +1228,16 @@ async function verifyApiRetryFlow() {
     element.props.onSelect();
     const detail = run("modal", named(render(), "PrintStatusDetailModal"));
     assert(findElement(detail, ({ type, props }) => type === "p" && props.children === modalText), "Detail modal must show: " + modalText);
+    if (status === "PRINTING") {
+      unmount("modal");
+      const inProgress = run("modal", jsx(runtime.PrintInProgressModal, {
+        isOpen: true, onClose() {}, onOpenMyPage() {}, printTask: element.props.printTask,
+      }));
+      assert(findElement(inProgress, ({ type, props }) => type === "p" && props.children === cardText), "Create modal must show: " + cardText);
+    }
   }
   unmount("modal");
-  console.log("PASS MyPage card and detail modal share remaining-time and completion wording");
+  console.log("PASS MyPage card, detail modal and Create in-progress modal share remaining-time and completion wording");
 
   unmount("page");
   assert.equal(intervals.size, 0);
