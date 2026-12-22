@@ -2,6 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
+import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import type { PrintTask } from "@/entities/print";
 import { isMockModeEnabled, MOCK_ACCOUNT_SETTINGS } from "@/shared/mock/mock-data";
@@ -33,6 +34,8 @@ export function PrintStatusDetailModal({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const isMock = isMockModeEnabled();
   const isPrinting = printTask.status === "PRINTING";
+  // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
+  const showLiveCamera = !isMock && isPrinting;
   const progress = Math.min(100, Math.max(0, printTask.progress));
 
   const handleClose = () => {
@@ -85,7 +88,12 @@ export function PrintStatusDetailModal({
           <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
         </DemoNotice>
         <div className="relative flex h-[220px] items-center justify-center rounded-2xl bg-[#F7F7F8] p-5">
-          {modelUrl && (
+          {showLiveCamera ? (
+            // 마이페이지 카드의 카메라와 서버 요청 한도(분당 120회)를 나누므로 2초 간격으로 받는다.
+            <div className="absolute inset-0 overflow-hidden rounded-2xl">
+              <PrinterWebcam className="h-full w-full rounded-none" refreshMs={2000} />
+            </div>
+          ) : modelUrl && (
             <ArtworkModelPreview
               stlUrl={modelUrl}
               color={printTask.modelVersion?.color}
