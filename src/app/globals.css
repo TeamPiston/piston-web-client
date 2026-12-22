@@ -3,7 +3,13 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  --header-height: 100px;
+  --header-height: 96px;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --header-height: 64px;
+  }
 }
 
 @theme inline {
