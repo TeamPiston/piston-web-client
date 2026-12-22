@@ -88,7 +88,7 @@ export const MOCK_ACCOUNT_PROFILE: MockUserProfile = {
 export const MOCK_ACCOUNT_SETTINGS = {
   printerConnected: true,
   printerName: "MAX4_02",
-  printerModel: "QIDI X-Max 4",
+  printerModel: "QIDI MAX4",
   printerAddress: "192.0.2.24",
   filamentRemaining: "12 m / 36 g",
 };

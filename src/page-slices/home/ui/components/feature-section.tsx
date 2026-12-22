@@ -122,7 +122,7 @@ function PrinterSetupCard() {
       </div>
       <div className="space-y-4">
         <Field label="프린터 이름" value="개인 프린터" />
-        <Field label="프린터 모델" value="QIDI X-Max 4" />
+        <Field label="프린터 모델" value="QIDI MAX4" />
         <div>
           <p className="mb-1.5 text-xs font-semibold text-zinc-600">IP 주소</p>
           <div className="grid grid-cols-[1fr_auto] gap-2">

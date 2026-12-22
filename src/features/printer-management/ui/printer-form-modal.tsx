@@ -16,7 +16,7 @@ interface PrinterFormModalProps {
   onTestConnection: (draft: PrinterDraft) => PrinterConnectionTestResult;
 }
 
-const PRINTER_MODELS = ["QIDI X-Max 4", "QIDI X-Plus 4", "QIDI Q1 Pro"];
+const PRINTER_MODELS = ["QIDI MAX4", "QIDI X-Plus 4", "QIDI Q1 Pro"];
 const IP_SEGMENT_PATTERN = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
 const IP_ADDRESS_PATTERN = `${IP_SEGMENT_PATTERN}(?:\\.${IP_SEGMENT_PATTERN}){3}`;
 const INPUT_CLASSES =
