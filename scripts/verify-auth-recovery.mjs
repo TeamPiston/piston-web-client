@@ -131,7 +131,7 @@ function harness({ mode = "false", endpoint = "email", url = "https://frontend.i
         useRouter: () => ({ replace: (href) => location.assign(href) }),
         useSearchParams: () => new URL(location.href).searchParams,
       };
-      if (specifier === "lucide-react") return { Check: "icon", Circle: "empty-icon" };
+      if (specifier === "lucide-react") return { Check: "icon", Circle: "empty-icon", Eye: "eye", EyeOff: "eye-off" };
       if (specifier === "@/shared/ui") return { Button: "button", TextInput: "input" };
       const base = specifier.startsWith("@/")
         ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(target), specifier);
@@ -288,7 +288,6 @@ test("reset validates every input, prevents concurrent submission and navigates 
   let finish;
   const h = harness({ endpoint: "reset", respond: () => new Promise((resolve) => { finish = resolve; }) });
   for (const [fields, message] of [
-    [["", codes.password], /코드를 입력/],
     [[codes.token, "short"], /8~20자/],
     [[codes.token, codes.password, "different"], /일치하지/],
   ]) {
@@ -924,4 +923,169 @@ test("reset shows the password guidance and each rule's status while typing", ()
     assert.deepEqual(rules(), ["8~20자 " + length, "특수문자 1개 이상 " + special]);
   }
   assert.equal(h.requests.length, 0);
+});
+
+// 실패 메시지에 비밀번호가 남지 않도록 값 대신 이름과 참/거짓만 비교한다.
+const resetField = (h, id) => {
+  const tree = h.render();
+  const wrapper = find(tree, (node) => node.type === "div" && Array.isArray(node.props.children) &&
+    node.props.children.some((child) => child?.type === "input" && child.props.id === id));
+  const field = wrapper.props.children.find((child) => child.type === "input");
+  const addon = wrapper.props.children.find((child) => typeof child.type === "function");
+  const controls = addon.type(addon.props);
+  return {
+    type: field.props.type, invalid: field.props["aria-invalid"], red: /border-red-400/.test(field.props.className),
+    describedBy: field.props["aria-describedby"], button: find(controls, (node) => node.type === "button"),
+    count: textOfWithNumbers(find(controls, (node) => node.type === "span")),
+  };
+};
+const textOfWithNumbers = (node) => Array.isArray(node) ? node.map(textOfWithNumbers).join("")
+  : node && typeof node === "object" ? textOfWithNumbers(node.props?.children)
+    : ["string", "number"].includes(typeof node) ? String(node) : "";
+const guidanceIsRed = (h) => {
+  const policy = find(h.render(), (node) => node.props?.id === "reset-password-policy");
+  return /text-red-500/.test(find(policy, (node) => node.type === "p").props.className);
+};
+const mismatchText = (h) => textOf(find(h.render(), (node) => node.props?.id === "confirm-password-error"));
+
+test("reset marks an invalid password and a mismatch only after input and counts characters", () => {
+  const h = harness({ endpoint: "reset" });
+  const valid = "a".repeat(8) + "!";
+  for (const [name, password, confirmation, passwordInvalid, confirmationInvalid, passwordCount, confirmationCount] of [
+    ["empty", "", "", false, false, 0, 0],
+    ["short", "a!", "", true, false, 2, 0],
+    ["no special character", "a".repeat(8), "", true, false, 8, 0],
+    ["valid without confirmation", valid, "", false, false, 9, 0],
+    ["valid with mismatch", valid, "a", false, true, 9, 1],
+    ["valid and matching", valid, valid, false, false, 9, 9],
+    ["too long but matching", "a".repeat(20) + "!", "a".repeat(20) + "!", true, false, 21, 21],
+    ["emoji counts like the validator", "a".repeat(6) + "\u{1F600}!", "", false, false, 8, 0],
+    ["confirmation only", "", "a", false, true, 0, 1],
+    ["cleared again", "", "", false, false, 0, 0],
+  ]) {
+    input(h, "new-password", password);
+    input(h, "confirm-password", confirmation);
+    const first = resetField(h, "new-password"), second = resetField(h, "confirm-password");
+    assert.deepEqual([first.invalid, first.red, guidanceIsRed(h)], Array(3).fill(passwordInvalid), name);
+    assert.deepEqual([second.invalid, second.red], Array(2).fill(confirmationInvalid), name);
+    assert.equal(mismatchText(h), confirmationInvalid ? "비밀번호가 일치하지 않습니다." : "", name);
+    assert.equal(second.describedBy, confirmationInvalid ? "confirm-password-error" : undefined, name);
+    assert.equal(first.count, passwordCount + " / 20", name);
+    assert.equal(second.count, confirmationCount + " / 20", name);
+  }
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.logs.length, 0);
+});
+
+test("reset visibility buttons toggle each field independently without submitting", () => {
+  const h = harness({ endpoint: "reset" });
+  fillReset(h);
+  const state = () => ["new-password", "confirm-password"].map((id) => {
+    const field = resetField(h, id);
+    assert.equal(field.button.props.type, "button");
+    return [field.type, field.button.props["aria-label"]];
+  });
+  const hidden = [["password", "새 비밀번호 표시"], ["password", "새 비밀번호 확인 표시"]];
+  const shown = [["text", "새 비밀번호 숨기기"], ["text", "새 비밀번호 확인 숨기기"]];
+  assert.deepEqual(state(), hidden);
+  resetField(h, "new-password").button.props.onClick();
+  assert.deepEqual(state(), [shown[0], hidden[1]]);
+  resetField(h, "confirm-password").button.props.onClick();
+  assert.deepEqual(state(), shown);
+  resetField(h, "new-password").button.props.onClick();
+  assert.deepEqual(state(), [hidden[0], shown[1]]);
+  const code = find(h.render(), (node) => node.props?.id === "reset-code");
+  assert.equal(code.props.type, "password", "The reset code field stays unchanged");
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.logs.length, 0);
+
+  const mock = harness({ endpoint: "reset", mode: "true" });
+  for (const id of ["new-password", "confirm-password"]) {
+    const field = resetField(mock, id);
+    assert.deepEqual([field.button.props.disabled, field.invalid, field.red], [true, false, false]);
+  }
+});
+
+const missingState = (h) => ["reset-code", "new-password", "confirm-password"].map((id) => {
+  const field = find(h.render(), (node) => node.type === "input" && node.props.id === id);
+  const message = textOf(find(h.render(), (node) => node.props?.id === id + "-error"));
+  const invalid = field.props["aria-invalid"];
+  assert.equal(/border-red-400/.test(field.props.className), invalid);
+  assert.equal((field.props["aria-describedby"] ?? "").split(" ").includes(id + "-error"), message !== "");
+  return [invalid, message];
+});
+const submitAndGetFocus = (h) => {
+  const focused = [];
+  for (const id of ["reset-code", "new-password", "confirm-password"]) {
+    find(h.render(), (node) => node.type === "input" && node.props.id === id).props.ref.current = { focus: () => focused.push(id) };
+  }
+  submit(h);
+  return focused;
+};
+const missingMessages = ["재설정 코드를 입력해 주세요.", "새 비밀번호를 입력해 주세요.", "새 비밀번호를 한 번 더 입력해 주세요."];
+
+test("reset replaces browser validation with per-field messages shown only after submitting", () => {
+  const h = harness({ endpoint: "reset" });
+  const clear = [false, ""];
+  assert.equal(find(h.render(), (node) => node.type === "form").props.noValidate, true);
+  assert.deepEqual(missingState(h), [clear, clear, clear]);
+  assert.deepEqual(submitAndGetFocus(h), ["reset-code"]);
+  assert.deepEqual(missingState(h), missingMessages.map((message) => [true, message]));
+  assert.equal(alert(h), "");
+
+  input(h, "reset-code", codes.token);
+  assert.deepEqual(missingState(h)[0], clear);
+  input(h, "new-password", codes.password);
+  assert.deepEqual(missingState(h)[1], clear);
+  assert.deepEqual(missingState(h)[2], [true, missingMessages[2]]);
+  input(h, "confirm-password", codes.password);
+  assert.deepEqual(missingState(h), [clear, clear, clear]);
+  input(h, "reset-code", "");
+  assert.deepEqual(missingState(h)[0], clear, "Cleared input stays neutral until the next submit");
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.logs.length, 0);
+});
+
+test("reset focuses the first invalid field in form order", () => {
+  const valid = codes.password;
+  for (const [name, fields, focus] of [
+    ["blank code", ["   ", valid, valid], "reset-code"],
+    ["long code", ["x".repeat(129), valid, valid], "reset-code"],
+    ["long code with missing passwords", ["x".repeat(129), "", ""], "reset-code"],
+    ["missing password", [codes.token, "", ""], "new-password"],
+    ["invalid password without confirmation", [codes.token, "short", ""], "new-password"],
+    ["missing confirmation", [codes.token, valid, ""], "confirm-password"],
+    ["mismatch", [codes.token, valid, "different"], "confirm-password"],
+  ]) {
+    const h = harness({ endpoint: "reset" });
+    fillReset(h, ...fields);
+    assert.deepEqual(submitAndGetFocus(h), [focus], name);
+    if (name.startsWith("long code")) assert.match(alert(h), /128자 이내/, name);
+    assert.equal(h.requests.length, 0, name);
+  }
+});
+
+test("reset password inputs keep at most 32 characters without limiting the reset code", () => {
+  const h = harness({ endpoint: "reset" });
+  for (const [name, typed, kept, invalid] of [
+    ["20 characters", "a".repeat(19) + "!", 20, false],
+    ["21 characters", "a".repeat(20) + "!", 21, true],
+    ["32 characters", "a".repeat(31) + "!", 32, true],
+    ["33 characters", "a".repeat(32) + "!", 32, true],
+    ["huge paste", "a".repeat(20000), 32, true],
+    ["20 emoji are still valid", "\u{1F600}".repeat(19) + "!", 20, false],
+    ["emoji are not split", "\u{1F600}".repeat(40), 32, true],
+    ["variation selectors stay attached", "\u2600\uFE0F".repeat(40), 32, true],
+  ]) {
+    for (const id of ["new-password", "confirm-password"]) {
+      input(h, id, typed);
+      const value = find(h.render(), (node) => node.type === "input" && node.props.id === id).props.value;
+      assert(typed.startsWith(value) && value.isWellFormed(), name);
+      assert.equal(resetField(h, id).count, kept + " / 20", name);
+    }
+    assert.equal(resetField(h, "new-password").invalid, invalid, name);
+  }
+  input(h, "reset-code", "x".repeat(200));
+  assert.equal(find(h.render(), (node) => node.props?.id === "reset-code").props.value.length, 200);
+  assert.equal(h.logs.length, 0);
 });

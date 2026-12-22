@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StlViewer } from "@/shared/ui/stl-preview";
@@ -16,12 +17,17 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
   const previewBoundsRef = useRef<HTMLAnchorElement>(null);
   const [shouldRenderViewer, setShouldRenderViewer] = useState(false);
   const [isViewerVisible, setIsViewerVisible] = useState(false);
+  // 실패한 주소를 기억해, 작품이 바뀌면 새 이미지를 다시 시도한다.
+  const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(null);
+  const thumbnailUrl = artwork.thumbnailUrl !== failedThumbnailUrl ? artwork.thumbnailUrl : undefined;
+  const hasThumbnail = Boolean(thumbnailUrl);
 
   useEffect(() => {
     const viewerElement = viewerRef.current;
     const previewBounds = previewBoundsRef.current;
 
-    if (!viewerElement || !previewBounds) {
+    // 이미지를 보여주는 동안에는 3D 미리보기를 준비하지 않는다.
+    if (hasThumbnail || !viewerElement || !previewBounds) {
       return;
     }
 
@@ -75,7 +81,7 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
       proximityObserver.disconnect();
       visibilityObserver.disconnect();
     };
-  }, []);
+  }, [hasThumbnail]);
 
   return (
     <div className="flex h-[280px] w-full max-w-[320px] flex-col justify-between rounded-[26px] bg-white/80 p-4 shadow-sm ring-1 ring-black/[0.03] backdrop-blur-sm transition hover:shadow-md xl:h-[264px]">
@@ -89,7 +95,17 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
           aria-label={artwork.title + " 작품 상세 보기"}
           className="absolute inset-0 z-10 focus-visible:-outline-offset-2"
         />
-        {shouldRenderViewer ? (
+        {thumbnailUrl ? (
+          <Image
+            src={thumbnailUrl}
+            alt=""
+            fill
+            unoptimized
+            loading="lazy"
+            onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+            className="object-contain"
+          />
+        ) : shouldRenderViewer ? (
           <StlViewer
             url={artwork.stlUrl}
             compact

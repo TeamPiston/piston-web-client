@@ -250,13 +250,13 @@ export function PrintModelButton({
                 {box.status === "ready" && model.colored && colorSlots.length < 2 &&
                   "컬러로 출력하려면 Box에 PLA 필라멘트가 2개 이상 꽂혀 있어야 해요."}
                 {mode === "multi" &&
-                  "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 색이 바뀔 때마다 필라멘트를 교체해서 단색보다 몇 배 오래 걸려요."}
+                  "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 층마다 색을 바꿔 수십 시간이 걸릴 수 있어요. 층 높이 0.2 이상 권장"}
               </p>
             </fieldset>
             <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
               <legend className="text-sm font-semibold">크기와 서포트</legend>
               <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                가장 긴 변
+                출력 크기
                 <input
                   type="number"
                   inputMode="numeric"
@@ -266,11 +266,15 @@ export function PrintModelButton({
                   value={sizeText}
                   onChange={(event) => setSizeText(event.target.value)}
                   aria-invalid={sizeMm === null}
-                  aria-describedby={`${title}-size`}
+                  aria-describedby={`${title}-size-guide ${title}-size`}
                   className="h-9 w-24 rounded-lg border border-gray-300 px-2 text-right"
                 />
                 mm
               </label>
+              <div id={`${title}-size-guide`} className="mt-1 text-xs text-gray-500">
+                <p>가로·세로·높이 중 가장 긴 쪽, 나머지는 비율대로</p>
+                <p>크게 할수록 시간과 필라멘트가 크기의 세제곱으로 늘어요.</p>
+              </div>
               <p id={`${title}-size`} className={`mt-1 text-xs ${sizeMm === null ? "text-red-700" : "text-gray-500"}`}
                 role={sizeMm === null ? "alert" : undefined}>
                 {MIN_SIZE_MM}~{MAX_SIZE_MM}mm 사이의 정수로 입력해 주세요. 기본값은 {DEFAULT_SIZE_MM}mm예요.
