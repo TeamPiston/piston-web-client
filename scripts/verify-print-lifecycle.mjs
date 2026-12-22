@@ -1236,7 +1236,18 @@ async function verifyApiRetryFlow() {
       assert(findElement(inProgress, ({ type, props }) => type === "p" && props.children === cardText), "Create modal must show: " + cardText);
     }
   }
+  // Create 안내는 실제 프린터 이름을 쓰고, 이름이 없으면 일반 문구를 쓴다.
+  for (const [printerName, expected] of [["작업실 프린터", "작업실 프린터"], [undefined, "프린터"], ["", "프린터"], ["  ", "프린터"]]) {
+    unmount("modal");
+    const inProgress = run("modal", jsx(runtime.PrintInProgressModal, {
+      isOpen: true, onClose() {}, onOpenMyPage() {},
+      printTask: { id: 7115, artworkName: "Name fixture", status: "PRINTING", remainingMinutes: 5, estimatedEndTime: "", printerName },
+    }));
+    assert(findElement(inProgress, ({ type, props }) => type === "p" && Array.isArray(props.children) &&
+      props.children.join("") === expected + "에서 Name fixture 출력 중"), "Create modal must name the printer: " + expected);
+  }
   unmount("modal");
+  console.log("PASS Create in-progress modal shows the task printer name or a generic label");
   console.log("PASS MyPage card, detail modal and Create in-progress modal share remaining-time and completion wording");
 
   unmount("page");

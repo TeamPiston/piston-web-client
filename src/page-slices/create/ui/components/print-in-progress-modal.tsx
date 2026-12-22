@@ -44,6 +44,7 @@ export function PrintInProgressModal({
     return null;
   }
 
+  const printerName = printTask.printerName?.trim() || "프린터";
   const timeText = getPrintTimeText(printTask);
 
   return (
@@ -90,7 +91,7 @@ export function PrintInProgressModal({
           <div className="h-12 w-12 shrink-0 rounded-lg bg-white" aria-hidden="true" />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-gray-950">
-              MAX4_02에서 {printTask.artworkName} 출력 중
+              {printerName}에서 {printTask.artworkName} 출력 중
             </p>
             <p className="mt-1 text-xs text-gray-400">
               {timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary}
