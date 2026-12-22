@@ -2,16 +2,25 @@
 
 import { Center, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { Suspense } from "react";
+import { Suspense, useMemo } from "react";
 import { useStlModel, type StlModelLoader } from "./stl-model";
 import { StlPreviewBoundary } from "./stl-preview-boundary";
 
+/** 회전해도 카메라를 벗어나지 않는, 모델을 감싸는 구의 반지름 */
+const MODEL_FIT_RADIUS = 18;
+
 function StlMesh({ url, loader }: { url: string; loader?: StlModelLoader }) {
   const geometry = useStlModel(url, loader);
+  // 생성 모델은 단위가 제각각(예: Meshy 약 1900)이라 크기를 카메라에 맞춘다.
+  const fit = useMemo(() => {
+    geometry.computeBoundingSphere();
+    const radius = geometry.boundingSphere?.radius ?? 0;
+    return radius > 0 ? MODEL_FIT_RADIUS / radius : 1;
+  }, [geometry]);
 
   return (
     // STL은 Z축이 위라 Y축이 위인 화면에 맞게 세운다(상세 미리보기와 같은 방향).
-    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
+    <mesh geometry={geometry} scale={fit} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow>
       <meshStandardMaterial color="#b2b8c2" roughness={0.4} metalness={0.1} />
     </mesh>
   );
