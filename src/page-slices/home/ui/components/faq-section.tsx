@@ -27,17 +27,17 @@ export function FaqSection() {
   return (
     <section className="px-6 pb-24 pt-4 sm:px-8 lg:pb-32">
       <div className="mx-auto grid max-w-[1040px] grid-cols-1 gap-8 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-16">
-        <h2 className="text-center text-2xl font-bold tracking-tight text-zinc-950 sm:text-4xl lg:pt-4 lg:text-left">
+        <h2 className="text-center text-[22px] font-bold tracking-tight text-zinc-950 sm:text-[28px] lg:pt-4 lg:text-left">
           자주 묻는 질문
         </h2>
         <div className="divide-y divide-zinc-200/70 overflow-hidden rounded-[28px] bg-white px-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] sm:px-8">
           {questions.map(({ question, answer }) => (
             <details key={question} className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 -mx-6 px-6 py-6 transition-colors hover:bg-[#f5f7ff] sm:-mx-8 sm:px-8 text-base font-semibold text-zinc-900 [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 -mx-6 px-6 py-5 transition-colors hover:bg-[#f5f7ff] sm:-mx-8 sm:px-8 text-[15px] font-semibold text-zinc-900 [&::-webkit-details-marker]:hidden">
                 {question}
                 <Plus aria-hidden="true" className="h-5 w-5 shrink-0 text-[#5a7bff] transition-transform group-open:rotate-45 motion-reduce:transition-none" />
               </summary>
-              <p className="pb-6 text-sm leading-7 text-zinc-600">{answer}</p>
+              <p className="pb-5 text-sm leading-7 text-zinc-600">{answer}</p>
             </details>
           ))}
         </div>

@@ -21,6 +21,9 @@ export function FooterSection() {
             말로 설명하면 AI가 3D 모델을 만들고, 연결된 프린터로 바로
             출력하는 서비스입니다.
           </p>
+          <p className="mt-6 text-xs font-medium text-zinc-400">
+            © 2026 PISTON. All rights reserved.
+          </p>
         </div>
         <nav className="flex flex-col gap-3 text-xs font-semibold text-zinc-500">
           <p className="mb-1 font-extrabold text-zinc-900">서비스</p>
@@ -30,9 +33,6 @@ export function FooterSection() {
             </Link>
           ))}
         </nav>
-      </div>
-      <div className="mx-auto mt-12 max-w-[1040px] border-t border-zinc-200 pt-8 text-xs font-medium text-zinc-400">
-        © 2026 PISTON. All rights reserved.
       </div>
     </footer>
   );
