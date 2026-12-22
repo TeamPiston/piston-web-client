@@ -268,7 +268,7 @@ export function ArtworkModelPreview({
             ? "h-full w-full rounded-[28px] bg-[#f5f5f5]"
             : variant === "detail-compact"
               ? "h-full w-full rounded-xl bg-transparent"
-              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[clamp(240px,calc(100dvh-370px),420px)] lg:min-h-0 lg:max-w-[504px] lg:rounded-[46px]",
+              : "aspect-[4/3] min-h-[280px] w-full rounded-[22px] bg-[#f5f5f5] sm:min-h-[340px] lg:aspect-auto lg:h-[clamp(240px,calc(100dvh-378px),420px)] lg:min-h-0 lg:max-w-[504px] lg:rounded-[46px]",
       ].join(" ")}
     >
       {recoverOnError ? (

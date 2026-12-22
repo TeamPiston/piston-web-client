@@ -3,12 +3,12 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  --header-height: 96px;
+  --header-height: 98px;
 }
 
 @media (min-width: 40rem) {
   :root {
-    --header-height: 64px;
+    --header-height: 72px;
   }
 }
 
