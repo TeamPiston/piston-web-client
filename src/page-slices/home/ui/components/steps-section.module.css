@@ -1,0 +1,68 @@
+/*
+ * 카드에 마우스를 올리면 안의 예시 화면이 한 번 움직인다.
+ * 기본 상태는 동작이 끝난 모습이라, 마우스가 없거나 움직임을 줄인 환경에서는 그대로 보인다.
+ */
+@property --percent {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 62;
+}
+
+.percent {
+  --percent: 62;
+  counter-reset: percent var(--percent);
+}
+
+.percent::after {
+  content: counter(percent) "%";
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .card:hover .press { animation: press 0.6s ease 0.3s; }
+  .card:hover .reply { animation: appear 0.5s ease 0.6s both; }
+  .card:hover .version1 { animation: first 1.5s step-end both; }
+  .card:hover .version2 { animation: second 1.5s step-end both; }
+  .card:hover .version3 { animation: third 1.5s step-end both; }
+  .card:hover .version3 svg { animation: check 1.5s step-end both; }
+  .card:hover .bar { animation: fill 1.4s ease-out both; }
+  .card:hover .percent { animation: count 1.4s ease-out both; }
+}
+
+@keyframes press {
+  40% { transform: scale(0.95); filter: brightness(0.88); }
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+/* 버전 선택이 v1 → v2 → v3 순서로 옮겨 간다. */
+@keyframes first {
+  0% { background-color: #fff; color: #18181b; }
+  34%, 100% { background-color: transparent; color: #a1a1aa; }
+}
+
+@keyframes second {
+  0% { background-color: transparent; color: #a1a1aa; }
+  34% { background-color: #fff; color: #18181b; }
+  67%, 100% { background-color: transparent; color: #a1a1aa; }
+}
+
+@keyframes third {
+  0% { background-color: transparent; color: #a1a1aa; box-shadow: none; }
+  67% { background-color: #fff; color: #18181b; }
+}
+
+@keyframes check {
+  0% { opacity: 0; }
+  67%, 100% { opacity: 1; }
+}
+
+@keyframes fill {
+  from { transform: scaleX(0); }
+}
+
+@keyframes count {
+  from { --percent: 0; }
+  to { --percent: 62; }
+}
