@@ -167,6 +167,45 @@ export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: A
   );
 }
 
+export type PrintFinishStatus = "COMPLETED" | "FAILED" | "CANCELLED";
+
+export interface PrintFinishResult {
+  status: PrintFinishStatus;
+  failureReason?: string;
+  stoppedAt?: string;
+}
+
+/**
+ * 끝난 출력 하나의 결과를 읽는다(GET만 보내며 출력에는 영향이 없다).
+ * 아직 끝나지 않았거나 알 수 없는 응답이면 null이고, 404·통신 오류는 호출한 쪽에서 처리한다.
+ */
+export async function getPrintFinishResult(
+  printTaskId: number,
+  signal?: AbortSignal,
+  authSnapshot?: AuthSnapshot,
+): Promise<PrintFinishResult | null> {
+  const response = await apiClient.get<unknown>(`/api/prints/${printTaskId}`, {
+    signal,
+    authSnapshot,
+    cache: "no-store",
+  });
+  const candidate = unwrapResponse(response);
+  if (!isRecord(candidate)) {
+    return null;
+  }
+
+  const status = candidate.status === "CANCELED" ? "CANCELLED" : candidate.status;
+  if (status !== "COMPLETED" && status !== "FAILED" && status !== "CANCELLED") {
+    return null;
+  }
+
+  return {
+    status,
+    failureReason: optionalString(candidate.failureReason)?.trim() || undefined,
+    stoppedAt: optionalString(candidate.stoppedAt),
+  };
+}
+
 export async function cancelPrintTask(printTaskId: number) {
   if (isMockModeEnabled()) {
     return cancelMockPrint(printTaskId);
