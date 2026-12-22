@@ -5,7 +5,7 @@ const footerLinks = [
   { label: "Create", href: "/create" },
   { label: "Feed", href: "/feed" },
   { label: "이용약관", href: "/register" },
-  { label: "프린터 관리", href: "/create" },
+  { label: "프린터 관리", href: "/mypage?tab=printer", prefetch: false },
 ];
 
 export function FooterSection() {
@@ -25,7 +25,7 @@ export function FooterSection() {
         <nav className="flex flex-col gap-3 text-xs font-semibold text-zinc-500">
           <p className="mb-1 font-extrabold text-zinc-900">서비스</p>
           {footerLinks.map((link) => (
-            <Link key={link.label} href={link.href} className="transition hover:text-zinc-950">
+            <Link key={link.label} href={link.href} prefetch={link.prefetch} className="transition hover:text-zinc-950">
               {link.label}
             </Link>
           ))}
