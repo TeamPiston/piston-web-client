@@ -45,6 +45,13 @@ export function useCreateAttachments() {
     resetFileInput();
   }, [clearAttachmentError, resetFileInput]);
 
+  // 전송이 거절되면 입력란이 비어 있을 때만 첨부를 되돌린다.
+  const restoreImage = useCallback((file: File) => {
+    if (attachedImagesRef.current.length > 0) return;
+    attachedImagesRef.current = [{ file, id: crypto.randomUUID(), name: file.name || "첨부 이미지", url: URL.createObjectURL(file) }];
+    setAttachedImages(attachedImagesRef.current);
+  }, []);
+
   const addImages = (files: File[]) => {
     const availableSlots = maxImages - attachedImagesRef.current.length;
     const filesToAdd: File[] = [];
@@ -128,6 +135,7 @@ export function useCreateAttachments() {
     handleDragOver,
     handleRemoveAttachment,
     resetAttachments,
+    restoreImage,
     clearAttachmentError,
   };
 }

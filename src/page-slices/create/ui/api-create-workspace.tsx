@@ -4,7 +4,7 @@ import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
-import { ChevronDown, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { Header } from "@/widgets/header";
@@ -19,6 +19,7 @@ import {
 } from "../model/create-api-generation-flow";
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
 import { mergeCreateChatMessages } from "../model/create-chat-messages";
+import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";
 import { useCreateChatHistory, type GetCreateHistory } from "../model/use-create-chat-history";
@@ -56,9 +57,8 @@ function describeState(state: CreateApiState) {
     case "waiting-to-resume":
       return { role: "status", text: "이전 상태 조회가 끝나기를 기다리고 있습니다. 종료 후 5초 뒤에 다시 조회합니다." };
     case "succeeded":
-      return "reply" in state.result
-        ? { role: "status", text: "메시지 답변을 받았습니다." }
-        : { role: "status", text: "3D 모델 생성이 완료되었습니다." };
+      // 답변과 모델이 화면에 바로 보이므로 따로 알리지 않는다.
+      return null;
     case "failed":
       return { role: "alert", text: "3D 모델 생성에 실패했습니다." };
     case "observing-stopped":
@@ -67,7 +67,7 @@ function describeState(state: CreateApiState) {
       return {
         role: "alert",
         text: (state.message ? state.message + " " : "") +
-          "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 입력 초기화로는 제한이 해제되지 않으니 관리자에게 문의해 주세요.",
+          "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요.",
       };
     case "rejected":
       return { role: "alert", text: state.message };
@@ -273,11 +273,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   } = history;
   const hasHistoryAction = history.hasMore || Boolean(history.error);
   const attachments = useCreateAttachments();
-  const { resetAttachments } = attachments;
-  const [kind, setKind] = useState<CreateApiAction["kind"]>("chat");
+  const { resetAttachments, restoreImage } = attachments;
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
-  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; cleared: boolean }>>>({});
+  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; text: string; image?: File }>>>({});
   const scrollToSubmission = useRef(false);
   const resetComposer = useCallback(() => {
     setDraft("");
@@ -308,11 +307,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     meshyState.phase === "pending" || meshyState.phase === "waiting-to-resume";
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
-  const canSelectAction = !busy && (chatEnabled || meshyEnabled);
-  const submissionEnabled = !busy && (kind === "chat" ? chatEnabled : meshyEnabled);
-  const hasImage = attachments.attachedImages.length > 0;
-  const hasText = draft.trim().length > 0;
-  const validInput = kind === "image" ? hasImage && !hasText : hasText && (kind !== "text" || !hasImage);
+  const submissionEnabled = !busy && (chatEnabled || meshyEnabled);
+  const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
   const model = models.find(({ id }) => id === selectedModel);
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
@@ -430,11 +426,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     function updateInput(channel: "chat" | "meshy", state: CreateApiState) {
       const pending = pendingInputs.current[channel];
       if (!pending) return undefined;
-      if (state.phase === "pending" || state.phase === "waiting-to-resume" || state.phase === "succeeded") {
-        if (!pending.cleared) {
-          pending.cleared = true;
-          resetComposer();
-        }
+      if (state.phase === "rejected") {
+        setDraft((current) => current || pending.text);
+        if (pending.image) restoreImage(pending.image);
       }
       if (state.phase === "rejected" || state.phase === "uncertain" || state.phase === "failed") {
         markInput(pending.id, state.phase === "rejected"
@@ -480,7 +474,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [acknowledgeModel, appendReply, chatFlow, markInput, meshyFlow, refreshLatest, resetComposer, selectPreviewModel]);
+  }, [acknowledgeModel, appendReply, chatFlow, markInput, meshyFlow, refreshLatest, restoreImage, selectPreviewModel]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -488,7 +482,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 200) + "px";
     input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";
-  }, [draft, kind]);
+  }, [draft]);
 
   async function retryStlPreview(button: HTMLButtonElement, target: DesignVersion) {
     const scope = previewRetryScope.current;
@@ -525,19 +519,23 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     if (!submissionEnabled) return;
     const text = draft.trim();
     const image = attachments.attachedImages[0]?.file;
+    if (!text && !image) return;
+    const kind = readCreateIntent(text, Boolean(image));
+    if (kind === "missing-subject") {
+      setInputError("무엇을 만들지 함께 알려 주세요. 예: 손잡이가 있는 컵 만들어줘");
+      return;
+    }
     let action: CreateApiAction;
-    if (kind === "image") {
-      if (!image || text) {
-        setInputError("이미지로 3D 모델을 생성하려면 이미지 한 장만 첨부해 주세요.");
-        return;
-      }
-      action = { kind, image };
-    } else {
-      if (!text || (kind === "text" && image)) {
-        setInputError(kind === "text" ? "텍스트로 3D 모델을 생성하려면 설명만 입력해 주세요." : "채팅 메시지를 입력해 주세요.");
-        return;
-      }
-      action = kind === "chat" ? { kind, message: text, image } : { kind, prompt: text };
+    if (kind === "image") action = { kind, image: image! };
+    else if (kind === "text") action = { kind, prompt: text };
+    else if (text) action = { kind, message: text, image };
+    else return;
+
+    if (!(kind === "chat" ? chatEnabled : meshyEnabled)) {
+      setInputError(kind === "chat"
+        ? "이전 메시지의 접수 여부를 확인할 수 없어 지금은 새 메시지를 보낼 수 없어요."
+        : "이전 3D 생성 요청이 끝나지 않아 지금은 새 모델을 만들 수 없어요.");
+      return;
     }
 
     const channel = kind === "chat" ? "chat" : "meshy";
@@ -545,11 +543,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     const submittedMessage: ChatMessage = {
       id: "local:" + crypto.randomUUID(),
       role: "user",
-      content: action.kind === "image" ? "" : text,
+      content: text,
       ...(image ? { images: [{ file: image, name: image.name || "첨부 이미지" }] } : {}),
     };
     if (!flow.submit(action)) return;
-    pendingInputs.current[channel] = { id: submittedMessage.id, cleared: false };
+    pendingInputs.current[channel] = { id: submittedMessage.id, text, image };
+    // 답변을 기다리지 않고 보내는 즉시 입력란을 비운다.
+    resetComposer();
     scrollToSubmission.current = true;
     appendInput(submittedMessage, action.kind);
     if (action.kind !== "chat") {
@@ -558,7 +558,6 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       modelActionReady.current = false;
       setModelActionEnabled(false);
     }
-    setInputError("");
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -580,13 +579,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     clearLocalInputs();
     chatFlow.reset();
     meshyFlow.reset();
-    setKind("chat");
     resetComposer();
     setShowHistory(false);
   }
 
   const historyControls = getHistory && (
-    <div className="mx-auto mb-3 min-h-6 w-full max-w-[480px] shrink-0 text-sm text-gray-600">
+    <div className="mx-auto mb-3 min-h-6 w-full max-w-[560px] shrink-0 text-sm text-gray-600">
       {hasHistoryAction ? (
         <button
           ref={historyAction}
@@ -612,36 +610,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     </div>
   );
 
-  const composerControls = (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-gray-600">
-        작업 종류
-        <span className="relative min-w-0 max-w-full">
-          <select
-            value={kind}
-            className="min-h-9 max-w-full appearance-none rounded-lg border border-[#dcdfff] bg-[#f4f5ff] py-1 pl-3 pr-9 text-sm font-semibold text-[#465ce0] outline-none focus-visible:ring-2 focus-visible:ring-[#5a7bff] disabled:opacity-50"
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            if (value === "chat" || value === "text" || value === "image") setKind(value);
-            setInputError("");
-          }}
-        >
-          <option value="chat">채팅</option>
-          <option value="text">텍스트로 3D 생성</option>
-          <option value="image">이미지로 3D 생성</option>
-          </select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#465ce0]" />
-        </span>
-      </label>
-      {(hasText || hasImage) && chatState.phase === "idle" && meshyState.phase === "idle" && <button type="button" onClick={resetComposer} className="ml-auto rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:text-[#5a7bff]">입력 초기화</button>}
-    </div>
-  );
-
   const actionClass = "min-h-9 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:border-[#5a7bff] hover:text-[#5a7bff] focus-visible:outline-2 focus-visible:outline-[#5a7bff]";
   const canRecheck = canRecheckCreateApiTask(meshyState);
-  const canResetInput = chatState.phase !== "idle" || meshyState.phase !== "idle";
-  const status = (inputError || feedback.some(Boolean) || canResetInput) && (
-    <CreateStatusCard busy={busy} actions={(busy || canRecheck || canResetInput) && <>
+  const status = (inputError || feedback.some(Boolean)) && (
+    <CreateStatusCard busy={busy} actions={(busy || canRecheck) && <>
       {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className={actionClass}>대기 중단</button>}
       {canRecheck && (
         <button type="button" onClick={meshyFlow.recheck} className={actionClass}>
@@ -649,7 +621,6 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             ? "재인증 후 상태 다시 조회" : "상태 다시 조회"}
         </button>
       )}
-      {canResetInput && <button type="button" onClick={resetComposer} className={actionClass}>입력 초기화</button>}
     </>}>
       {inputError && <p role="alert" className="text-red-700">{inputError}</p>}
       {feedback.map((item) => item && (
@@ -694,22 +665,19 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             historyControls={historyControls}
             messageListRef={messageList}
             historyMenuExpanded={showHistory}
-            composerControls={composerControls}
-            composerControlsDisabled={!canSelectAction}
+            hint="‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요"
             feedback={status}
             submissionDisabled={!submissionEnabled}
             submitDisabled={!validInput}
-            inputMode={kind}
-            onClearDraft={() => { setDraft(""); setInputError(""); }}
             onDraftChange={(value) => { setDraft(value); setInputError(""); attachments.clearAttachmentError(); }}
-            onDrop={(event) => submissionEnabled && kind !== "text" ? attachments.handleDrop(event) : event.preventDefault()}
+            onDrop={(event) => submissionEnabled ? attachments.handleDrop(event) : event.preventDefault()}
             onDragOver={attachments.handleDragOver}
             onFileChange={(event) => {
-            if (submissionEnabled && kind !== "text") attachments.handleFileChange(event);
+            if (submissionEnabled) attachments.handleFileChange(event);
             else event.target.value = "";
           }}
             onInputKeyDown={handleComposerKeyDown}
-            onPaste={(event) => { if (submissionEnabled && kind !== "text") attachments.handlePaste(event); }}
+            onPaste={(event) => { if (submissionEnabled) attachments.handlePaste(event); }}
             onRemoveAttachment={attachments.handleRemoveAttachment}
             onSubmit={handleSubmit}
             onToggleHistory={() => setShowHistory(!showHistory)}

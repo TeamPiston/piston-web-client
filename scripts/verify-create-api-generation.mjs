@@ -19,6 +19,7 @@ const allowed = new Set([
   "src/page-slices/create/model/use-create-attachments.ts",
   "src/page-slices/create/model/use-create-chat-history.ts",
   "src/page-slices/create/model/create-chat-messages.ts",
+  "src/page-slices/create/model/create-intent.ts",
   "src/page-slices/create/ui/components/chat-message-image.tsx",
   "src/page-slices/create/ui/components/create-workspace-layout.tsx",
   "src/page-slices/create/ui/components/history-sidebar.tsx",
@@ -44,7 +45,7 @@ test.afterEach(() => {
 const tick = () => new Promise((done) => setImmediate(done));
 const taskId = "fixture-task";
 const url = "https://storage.invalid/fixture.stl";
-const textAction = { kind: "text", prompt: "Synthetic model" };
+const textAction = { kind: "text", prompt: "파란 컵 만들어줘" };
 const image = new File(["fixture"], "fixture.png", { type: "image/png" });
 
 const scope = "fixture-account";
@@ -104,7 +105,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       memoProps.set(type.type.name, props);
       return renderPanels(type.type(props));
     }
-    if (typeof type === "function" && ["CreateWorkspaceLayout", "HistorySidebarFrame", "CreateStatusCard", "ChatPanel", "GeneratedPreview", "PreviewPanel", "VersionHistory"].includes(type.name)) {
+    if (typeof type === "function" && ["ChatMarkdown", "CreateWorkspaceLayout", "HistorySidebarFrame", "CreateStatusCard", "ChatPanel", "GeneratedPreview", "PreviewPanel", "VersionHistory"].includes(type.name)) {
       return renderPanels(type(props));
     }
     return { ...tree, props: { ...props, children: renderPanels(props.children) } };
@@ -232,6 +233,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
     "@/shared/mock/mock-data": { isMockModeEnabled: () => mock },
     "./create-workspace": { default: "MockCreateWorkspace" },
+    "./chat-markdown": { ChatMarkdown: function ChatMarkdown({ content }) { return jsxs("p", { children: content }); } },
   };
   const aliases = {
     "@/shared/api": "src/shared/api/client.ts",
@@ -379,7 +381,6 @@ function openNewWork(render) {
 }
 
 function chooseText(h) {
-  element(h.renderWorkspace(), "select").onChange({ currentTarget: { value: "text" } });
   element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
 }
 
@@ -925,7 +926,6 @@ test("authenticated chat history requests older cursor pages and user submission
   render();
   await tick();
   element(render(), "textarea").onChange({ currentTarget: { value: "Synthetic question" } });
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "input").onChange({ target: { files: [image], value: "" } });
   const form = element(render(), "form");
   form.onSubmit(formEvent());
@@ -956,7 +956,6 @@ test("bound image generation waits between GETs and enables STL only on server s
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "image" } });
   element(render(), "input").onChange({ target: { files: [image], value: "" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -1006,7 +1005,6 @@ test("a real 409 decoder resumes the existing task without another paid POST", a
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "text" } });
   element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -1265,7 +1263,7 @@ test("the synchronous submit handler blocks double-clicks before a render", () =
   form.onSubmit(formEvent());
   form.onSubmit(formEvent());
   assert.equal(h.calls.length, 1);
-  assert.equal(element(h.renderWorkspace(), "fieldset").disabled, true);
+  assert.equal(element(h.renderWorkspace(), "textarea").disabled, true);
 });
 
 test("Enter repeat is ignored and shifts or IME composition do not submit", () => {
@@ -1287,19 +1285,14 @@ test("Enter repeat is ignored and shifts or IME composition do not submit", () =
   assert.equal(h.calls.length, 1);
 });
 
-test("mixed text and image generation show an input error without discarding input or making requests", () => {
+test("an image sent with a generation request goes to image-to-3D", () => {
   const h = harness();
   h.renderWorkspace();
   element(h.renderWorkspace(), "input").onChange({ target: { files: [image], value: "" } });
-  chooseText(h);
+  element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "이걸로 만들어줘" } });
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
-  assert.match(role(h.renderWorkspace(), "alert").children, /설명만 입력/);
-  assert(find(h.renderWorkspace(), ({ props }) => props["aria-label"] === "fixture.png 첨부 이미지 삭제"));
-  assert.equal(element(h.renderWorkspace(), "textarea").value, textAction.prompt);
-  element(h.renderWorkspace(), "select").onChange({ currentTarget: { value: "image" } });
-  element(h.renderWorkspace(), "form").onSubmit(formEvent());
-  assert.match(role(h.renderWorkspace(), "alert").children, /이미지 한 장만/);
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(h.calls.map((call) => call.method), ["generateImageTo3D"]);
+  assert.equal(h.calls[0].input.image, image);
 });
 
 test("stopping clears the timer and aborts an in-flight GET, ignoring its late reply", async () => {
@@ -1378,7 +1371,7 @@ test("UI announces successful generation and renders STL preview without enablin
   h.calls[1].resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
   await tick();
   const ui = h.renderWorkspace();
-  assert.match(role(ui, "status").children, /생성이 완료/);
+  assert.equal(role(ui, "status"), undefined, "the finished model itself is the success feedback");
   assert.equal(element(ui, "a").href, url);
   assert.equal(element(ui, "ArtworkModelPreview").stlUrl, url);
   assert.equal(button(ui, "출력하기"), undefined);
@@ -1412,7 +1405,6 @@ test("UI distinguishes terminal failure, uncertainty, and a recoverable stopped 
 
 test("remount restores a still-unconfirmed chat and blocks a duplicate POST in the same tab", () => {
   const h = harness();
-  element(h.renderWorkspace(), "select").onChange({ currentTarget: { value: "chat" } });
   element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "Original chat" } });
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
   assert.equal(h.calls.length, 1);
@@ -1421,14 +1413,11 @@ test("remount restores a still-unconfirmed chat and blocks a duplicate POST in t
 
   let tree = h.renderWorkspace();
   assert.match(role(tree, "status").children, /이전 요청 상태를 확인/);
-  assert.equal(element(tree, "fieldset").disabled, true);
+  assert.equal(element(tree, "textarea").disabled, true);
   tree = h.renderWorkspace();
   assert.match(role(tree, "alert").children, /중복을 방지하기 위해 새 요청을 제한/);
-  element(h.renderWorkspace(), "select").onChange({ currentTarget: { value: "chat" } });
-  assert.equal(element(h.renderWorkspace(), "textarea").disabled, true);
+  element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "Another chat" } });
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
-  button(h.renderWorkspace(), "입력 초기화").onClick();
-  assert.equal(element(h.renderWorkspace(), "fieldset").disabled, false);
   assert.equal(JSON.parse(h.storage.getItem(chatStorageKey)).kind, "chat");
   assert.equal(h.calls.length, 1);
 });
@@ -1500,9 +1489,9 @@ test("scope changes reset the composer and isolate saved requests; a missing sco
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
   const alternateScope = "different-opaque-scope";
   let tree = h.renderWorkspace(h.transport, alternateScope);
-  assert.equal(element(tree, "fieldset").disabled, true);
+  assert.equal(element(tree, "textarea").disabled, true);
   tree = h.renderWorkspace(h.transport, alternateScope);
-  assert.equal(element(tree, "fieldset").disabled, false);
+  assert.equal(element(tree, "textarea").disabled, false);
   assert.equal(element(tree, "textarea").value, "");
   h.renderWorkspace();
   assert.match(role(h.renderWorkspace(), "alert").children, /새 요청을 제한/);
@@ -1736,17 +1725,18 @@ test("GET 401 preserves the task through unmount and only explicit same-account 
     ...original, status: "reauth-required", taskId,
   });
   assert.match(role(h.renderWorkspace(), "alert").children, /인증이 만료/);
-  assert.equal(element(h.renderWorkspace(), "textarea").disabled, true);
+  element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+  element(h.renderWorkspace(), "form").onSubmit(formEvent());
+  assert.equal(element(h.renderWorkspace(), "textarea").value, textAction.prompt, "a locked generation is refused and keeps the draft");
   const deniedUi = h.renderWorkspace();
   assert.equal(button(deniedUi, "재인증 후 상태 다시 조회").onClick(), false);
   element(deniedUi, "form").onSubmit(formEvent());
 
   h.unmount();
   h.renderWorkspace();
-  element(h.renderWorkspace(), "select").onChange({ currentTarget: { value: "text" } });
   const restoredUi = h.renderWorkspace();
   assert.match(role(restoredUi, "alert").children, /같은 계정으로 다시 로그인/);
-  assert.equal(element(restoredUi, "textarea").disabled, true);
+  assert.equal(element(restoredUi, "textarea").disabled, false, "chat stays usable while a model lookup is locked");
   assert.equal(button(restoredUi, "재인증 후 상태 다시 조회").onClick(), false);
   assert.equal(h.calls.length, 2);
   assert.equal(h.timers(), 0);
@@ -1769,7 +1759,7 @@ test("GET 401 preserves the task through unmount and only explicit same-account 
   h.calls[2].resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
   await tick();
   assert.equal(h.storage.getItem(meshyStorageKey), null);
-  assert.match(role(h.renderWorkspace(), "status").children, /생성이 완료/);
+  assert.equal(role(h.renderWorkspace(), "status"), undefined);
   assert.equal(h.calls.length, 3);
 });
 
@@ -1933,7 +1923,7 @@ test("a committed verifier revocation blocks the scheduled GET without resetting
   const checks = [];
   const revoked = (purpose) => { checks.push(purpose); return null; };
   const revokedTree = h.renderWorkspace(h.transport, scope, revoked);
-  assert.equal(element(revokedTree, "fieldset").disabled, true);
+  assert.equal(element(revokedTree, "textarea").disabled, true);
   assert.equal(h.timers(), 1);
   h.advance(4999);
   assert.equal(h.calls.length, 0);
@@ -1978,7 +1968,6 @@ test("a replacement verifier for a different account cannot use the saved task o
   const differentAccount = () => "other-account";
   const tree = h.renderWorkspace(h.transport, scope, differentAccount);
   assert.equal(button(tree, labelForRecheck).onClick(), false);
-  element(tree, "select").onChange({ currentTarget: { value: "text" } });
   element(tree, "textarea").onChange({ currentTarget: { value: textAction.prompt } });
   element(h.renderWorkspace(h.transport, scope, differentAccount), "form").onSubmit(formEvent());
   h.advance(10000);
@@ -2040,7 +2029,6 @@ test("a paid request rejected by auth before fetch releases only its saved reque
     write(...args);
     localStorage.removeItem(sessionKey);
   };
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: "Not sent" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -2055,7 +2043,7 @@ test("a paid request rejected by auth before fetch releases only its saved reque
   h.renderBoundWorkspace(next, scope, "session-b");
   await tick();
   const tree = h.renderBoundWorkspace(next, scope, "session-b");
-  assert.equal(element(tree, "fieldset").disabled, false);
+  assert.equal(element(tree, "textarea").disabled, false);
   assert.equal(find(tree, ({ props }) => String(props.children).includes("새 요청을 제한")), undefined);
 });
 
@@ -2078,7 +2066,6 @@ test("confirmed chat rejections explain the error and allow an explicit new subm
     });
     render();
     await tick();
-    element(render(), "select").onChange({ currentTarget: { value: "chat" } });
     element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
     const submit = element(render(), "form").onSubmit;
     submit(formEvent());
@@ -2124,7 +2111,6 @@ test("ambiguous chat errors expose only safe guidance and retain the lock after 
     }, undefined, () => Response.json([{ taskId: "kept-model", modelUrl: url }]));
     render();
     await tick();
-    element(render(), "select").onChange({ currentTarget: { value: "chat" } });
     element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
     element(render(), "form").onSubmit(formEvent());
     await tick();
@@ -2133,7 +2119,6 @@ test("ambiguous chat errors expose only safe guidance and retain the lock after 
     assert.doesNotMatch(JSON.stringify(render()), /secret-fixture-token/);
     const lock = h.storage.getItem(chatStorageKey);
     assert.equal(JSON.parse(lock).status, "uncertain");
-    button(render(), "입력 초기화").onClick();
     assert.equal(element(render(), "textarea").value, "");
     assert(find(render(), ({ props }) => props.children === "History 2"));
     assert(JSON.stringify(render()).includes("kept-model"));
@@ -2156,7 +2141,6 @@ test("late confirmed chat errors cannot clear another session's request or write
     });
   });
   const submit = (workspace, draft) => {
-    element(workspace(), "select").onChange({ currentTarget: { value: "chat" } });
     element(workspace(), "textarea").onChange({ currentTarget: { value: draft } });
     element(workspace(), "form").onSubmit(formEvent());
   };
@@ -2193,7 +2177,6 @@ test("a failed fetch retains the paid chat lock across remount without resending
   render();
   await tick();
   const tryChat = () => {
-    element(render(), "select").onChange({ currentTarget: { value: "chat" } });
     element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
     element(render(), "form").onSubmit(formEvent());
   };
@@ -2221,8 +2204,7 @@ test("a regular Meshy 404 leaves a GET recovery action and permits a separate pa
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "text" } });
-  element(render(), "textarea").onChange({ currentTarget: { value: "Fixture model" } });
+  element(render(), "textarea").onChange({ currentTarget: { value: "Fixture 컵 만들어줘" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
   h.advance(5000);
@@ -2239,7 +2221,6 @@ test("a regular Meshy 404 leaves a GET recovery action and permits a separate pa
   assert.equal(saved.taskId, taskId);
   assert.equal(saved.status, "not-found");
 
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: "Fixture question" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -2264,7 +2245,6 @@ test("chat history refresh keeps distinct equal text and ignores a late initial 
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: text } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -2306,7 +2286,6 @@ test("a successful history page without the reply retains its fallback until a l
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: "First message" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -2339,7 +2318,6 @@ test("a failed chat refresh keeps the distinct existing and newly submitted equa
     ] });
   }, layout.prepareLayout);
   render();
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: text } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
@@ -2418,7 +2396,6 @@ function previewRetryFixture({ sessionId, verifyScope, localStorage } = {}) {
   const verifier = localStorage && sessionId ? h.bindApi(sessionId, scope).getVerifiedAccountScope : verifyScope;
   const render = () => h.renderWorkspace(h.transport, scope, verifier, true, sessionId);
   const startGeneration = () => {
-    element(render(), "select").onChange({ currentTarget: { value: "text" } });
     element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
     const index = h.calls.length;
     element(render(), "form").onSubmit(formEvent());
@@ -2599,7 +2576,6 @@ test("simulation opens only for a generated current conversation model and loses
   const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
   assert.equal(action(render()), undefined);
   const generate = () => {
-    element(render(), "select").onChange({ currentTarget: { value: "text" } });
     element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
     element(render(), "form").onSubmit(formEvent());
   };
@@ -2618,7 +2594,6 @@ test("simulation opens only for a generated current conversation model and loses
   verified = false;
   assert.equal(modelAction.getCurrent(), null);
   verified = true;
-  button(render(), "입력 초기화").onClick();
   assert.equal(modelAction.getCurrent().model.id, "test-meshy", "Input reset preserves a completed model");
   openNewWork(render);
   assert.equal(modelAction.getCurrent(), null);
@@ -2650,7 +2625,6 @@ test("a conflict cannot make an earlier conversation model eligible after route 
   const render = () => h.renderWorkspace(h.transport, scope, () => scope, true, "fixture-session", injected);
   const action = tree => find(tree, ({ type }) => type?.name === "FixtureModelAction");
   const generate = () => {
-    element(render(), "select").onChange({ currentTarget: { value: "text" } });
     element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
     element(render(), "form").onSubmit(formEvent());
   };
@@ -2677,34 +2651,38 @@ test("a conflict cannot make an earlier conversation model eligible after route 
   assert.match(preview.key, /^old-meshy:/, "the recovered task remains available for STL preview");
 });
 
-test("the shared API composer defaults to chat and preserves incompatible input while changing modes", () => {
+test("the shared API composer picks chat or 3D generation from what the user asks", async () => {
+  for (const [draft, method] of [
+    ["컵은 어떻게 만들어?", "sendChatMessage"],
+    ["이름 좀 만들어줘", "sendChatMessage"],
+    ["손잡이가 있는 컵 만들어줘", "generateTextTo3D"],
+  ]) {
+    const h = harness();
+    const render = () => h.renderWorkspace();
+    render();
+    assert.equal(element(render(), "select"), undefined);
+    element(render(), "textarea").onChange({ currentTarget: { value: draft } });
+    element(render(), "form").onSubmit(formEvent());
+    assert.deepEqual(h.calls.map((call) => call.method), [method]);
+    assert.equal(element(render(), "textarea").value, "", "the composer clears as soon as the message is sent");
+  }
+});
+
+test("a generation request without a subject asks what to make and sends nothing", () => {
   const h = harness();
   const render = () => h.renderWorkspace();
   render();
-  let tree = render();
-  assert.equal(element(tree, "select").value, "chat");
-  assert.deepEqual(shape(element(tree, "select").children.map(({ props }) => props.value)), ["chat", "text", "image"]);
-  assert.equal(element(tree, "textarea").placeholder, "메시지를 입력해 주세요.");
-  element(tree, "textarea").onChange({ currentTarget: { value: "Keep this draft" } });
-  element(render(), "select").onChange({ currentTarget: { value: "text" } });
-  assert.equal(element(render(), "textarea").placeholder, "생성하고 싶은 3D 모델을 설명해 주세요.");
-  assert.equal(element(render(), "textarea").value, "Keep this draft");
-  assert.equal(element(render(), "input").disabled, true);
-  element(render(), "select").onChange({ currentTarget: { value: "image" } });
-  tree = render();
-  assert.equal(element(tree, "textarea"), undefined);
-  assert.equal(find(tree, ({ props }) => props["aria-label"] === "메시지 전송").props.disabled, true);
-  assert(find(tree, ({ props }) => props.children === "생성할 모델의 이미지를 첨부해 주세요."));
-  element(tree, "select").onChange({ currentTarget: { value: "chat" } });
-  assert.equal(element(render(), "textarea").value, "Keep this draft");
+  element(render(), "textarea").onChange({ currentTarget: { value: "그거 만들어줘" } });
+  element(render(), "form").onSubmit(formEvent());
   assert.equal(h.calls.length, 0);
+  assert.equal(element(render(), "textarea").value, "그거 만들어줘");
+  assert(role(render(), "alert"), "the user is told what is missing");
 });
 
 test("image-only requests retain the submitted file independently of the composer and never auto-resend", async () => {
   const h = harness();
   const render = () => h.renderWorkspace();
   render();
-  element(render(), "select").onChange({ currentTarget: { value: "image" } });
   element(render(), "form").onSubmit(formEvent());
   assert.equal(h.calls.length, 0);
   element(render(), "input").onChange({ target: { files: [image], value: "" } });
@@ -2723,7 +2701,6 @@ test("image-only requests retain the submitted file independently of the compose
   uploaded = find(tree, ({ type }) => type?.name === "ChatMessageImage");
   assert.equal(uploaded.props.image.file, image);
   assert.equal(find(tree, ({ props }) => props["aria-label"] === "fixture.png 첨부 이미지 삭제"), undefined);
-  button(tree, "입력 초기화").onClick();
   assert.equal(h.memoProps("ChatMessageList").messages.length, 1);
   assert.equal(h.timers(), 1);
   button(render(), "대기 중단").onClick();
@@ -2786,7 +2763,6 @@ test("a stopped POST preserves its local prompt and rejects stale completion and
   const tree = render();
   assert.equal(element(tree, "ArtworkModelPreview"), undefined);
   assert(find(tree, ({ props }) => props.children === textAction.prompt));
-  button(tree, "입력 초기화").onClick();
   assert(find(render(), ({ props }) => props.children === textAction.prompt));
   element(render(), "form").onSubmit(formEvent());
   assert.equal(h.calls.length, 1);
@@ -2813,7 +2789,6 @@ test("the completed Meshy prompt replaces only its task-linked generic server ro
   });
   render();
   await tick();
-  element(render(), "select").onChange({ currentTarget: { value: "text" } });
   element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
   element(render(), "form").onSubmit(formEvent());
   assert(find(render(), ({ props }) => props.children === textAction.prompt));
@@ -2821,7 +2796,6 @@ test("the completed Meshy prompt replaces only its task-linked generic server ro
   h.advance(5000);
   await tick();
   assert(find(render(), ({ props }) => props.children === textAction.prompt));
-  element(render(), "select").onChange({ currentTarget: { value: "chat" } });
   element(render(), "textarea").onChange({ currentTarget: { value: "Question" } });
   element(render(), "form").onSubmit(formEvent());
   await tick();
