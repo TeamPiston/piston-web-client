@@ -18,6 +18,8 @@ interface PrintModelButtonProps extends ModelContext {
   preview: ReactNode;
   /** 컬러 출력 미리보기. 삼각형별 색으로 칠한 모델을 그린다. */
   renderColorPreview?: (paint: { labels: Uint8Array; colors: string[] }) => ReactNode;
+  /** model.id가 내 Meshy 작업 id(meshy)인지 Feed 작품 id(artwork)인지. 기본 meshy. */
+  source?: "meshy" | "artwork";
 }
 
 type PrintRequestState = "idle" | "pending" | "accepted" | "failed";
@@ -48,7 +50,9 @@ export function PrintModelButton({
   getCurrent,
   preview,
   renderColorPreview,
+  source = "meshy",
 }: PrintModelButtonProps) {
+  const target = source === "artwork" ? { artworkId: model.id } : { meshyTaskId: model.id };
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<PrintRequestState>("idle");
   const [error, setError] = useState("");
@@ -96,7 +100,7 @@ export function PrintModelButton({
   useEffect(() => {
     if (!open || mode !== "multi" || colorPreview.status !== "loading") return;
     const controller = new AbortController();
-    getColorPreview(model.id, controller.signal)
+    getColorPreview(source === "artwork" ? { artworkId: model.id } : { meshyTaskId: model.id }, controller.signal)
       .then((result) => {
         const counts = result.palette.map(() => 0);
         result.labels.forEach((label) => { counts[label] = (counts[label] ?? 0) + 1; });
@@ -115,7 +119,7 @@ export function PrintModelButton({
         });
       });
     return () => controller.abort();
-  }, [open, mode, colorPreview.status, model.id]);
+  }, [open, mode, colorPreview.status, model.id, source]);
 
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
@@ -125,7 +129,7 @@ export function PrintModelButton({
     setError("");
     try {
       await createPrintTask(model.name, undefined, {
-        meshyTaskId: model.id,
+        ...target,
         colorMode: mode,
         ...(mode === "single" && singleSlot ? { slot: singleSlot.slot } : {}),
         sizeMm,

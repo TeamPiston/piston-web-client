@@ -45,6 +45,7 @@ jobs:
           npm run test:create-api-generation
           npm run test:chat-api
           npm run test:meshy-api
+          npm run test:artwork-api
           npm run test:printer-api
           npm run test:create-print-flow
           npm run test:print
