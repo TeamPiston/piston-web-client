@@ -18,7 +18,7 @@ export function HeroSection() {
   const startHref = isMounted && isLoggedIn ? "/create" : "/login";
 
   return (
-    <section className="relative flex min-h-[620px] items-center justify-center overflow-hidden bg-gradient-to-br from-sky-100 via-white to-teal-50 px-6 py-24 text-center sm:min-h-[720px]">
+    <section className="relative flex min-h-[min(620px,calc(100dvh-var(--header-height)))] items-center justify-center overflow-hidden bg-gradient-to-br from-sky-100 via-white to-teal-50 px-6 py-16 text-center sm:min-h-[clamp(480px,calc(100dvh-var(--header-height)),720px)]">
       <div
         aria-hidden
         className="absolute -left-24 -top-24 h-[30rem] w-[30rem] rounded-full border border-white/60 bg-sky-200/20 blur-[1px]"
@@ -36,7 +36,7 @@ export function HeroSection() {
         <PistonLogo height={40} />
         <p className="mt-10 text-base font-semibold leading-8 text-zinc-700 sm:text-lg">
           PISTON은 AI 챗봇을 활용하여 자연어로 3D 프린팅을 쉽게 도와주는
-          서비스입니다.
+          서비스입니다.{" "}
           <br className="hidden sm:block" />
           복잡한 3D 프린터 지식 없이 한 문장으로 아이디어를 출력해 보세요.
         </p>
