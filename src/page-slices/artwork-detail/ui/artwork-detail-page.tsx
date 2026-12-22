@@ -149,7 +149,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
                 </p>
               </div>
 
-              <LikeButton className="h-10 w-10 bg-white" />
+              <LikeButton key={artwork.id} artworkId={artwork.id} className="h-10 w-10 bg-white" />
             </div>
 
             <button

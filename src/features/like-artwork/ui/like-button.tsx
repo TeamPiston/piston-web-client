@@ -9,7 +9,7 @@ interface LikeButtonProps {
   initialLiked?: boolean;
 }
 
-export function LikeButton({ artworkId, className = "", initialLiked = false }: LikeButtonProps) {
+export function LikeButton({ artworkId, className = "", initialLiked }: LikeButtonProps) {
   const { liked, isPending, toggleLike } = useLikeArtwork(initialLiked, artworkId);
 
   return (

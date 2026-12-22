@@ -1,12 +1,28 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { toggleMockFeedLike } from "@/shared/mock/mock-data";
+import { useEffect, useRef, useState } from "react";
+import { fetchMockFeedPosts, toggleMockFeedLike } from "@/shared/mock/mock-data";
 
-export function useLikeArtwork(initialLiked = false, artworkId?: string) {
-  const [liked, setLiked] = useState(initialLiked);
-  const [isPending, setIsPending] = useState(false);
+export function useLikeArtwork(initialLiked?: boolean, artworkId?: string) {
+  const [liked, setLiked] = useState(initialLiked ?? false);
+  const needsSavedState = initialLiked === undefined && Boolean(artworkId);
+  const [isPending, setIsPending] = useState(needsSavedState);
   const isTogglingRef = useRef(false);
+
+  // 초기값을 받지 않은 화면(작품 상세)은 저장된 찜 상태를 불러온다.
+  useEffect(() => {
+    if (!needsSavedState) return;
+    let active = true;
+    void fetchMockFeedPosts()
+      .then((posts) => {
+        if (active) setLiked(posts.find((post) => post.id === artworkId)?.likedByCurrentUser ?? false);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsPending(false);
+      });
+    return () => { active = false; };
+  }, [artworkId, needsSavedState]);
 
   const toggleLike = async () => {
     if (isTogglingRef.current) {
