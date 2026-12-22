@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, CornerDownLeft, Plus } from "lucide-react";
+import { RevealItem } from "./reveal-item";
 import styles from "./steps-section.module.css";
 
 const steps = [
@@ -38,7 +39,7 @@ export function StepsSection() {
         </h2>
         <ol className="mx-auto mt-12 grid max-w-[440px] grid-cols-1 gap-6 md:max-w-none md:grid-cols-2">
           {steps.map((step, index) => (
-            <li key={step.title} className={`reveal group flex flex-col rounded-[28px] bg-white p-4 sm:p-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] transition duration-300 hover:shadow-[0_16px_40px_rgba(30,45,90,0.12)] motion-safe:hover:-translate-y-1 ${styles.card}`}>
+            <RevealItem key={step.title} delay={(index % 2) * 160} className={`group flex flex-col rounded-[28px] bg-white p-4 sm:p-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] transition duration-300 hover:shadow-[0_24px_56px_rgba(30,45,90,0.18)] motion-safe:hover:-translate-y-2 ${styles.card}`}>
               <div aria-hidden="true" className="flex h-60 flex-col justify-center gap-3 rounded-2xl bg-[#f5f6fa] px-5 transition-colors duration-300 group-hover:bg-[#eef2ff] sm:px-7">
                 {step.preview}
               </div>
@@ -57,7 +58,7 @@ export function StepsSection() {
                   ))}
                 </ul>
               </div>
-            </li>
+            </RevealItem>
           ))}
         </ol>
       </div>
@@ -71,13 +72,16 @@ function PrinterPreview() {
       {[
         ["프린터 이름", "교실 프린터"],
         ["프린터 주소", "http://192.0.2.24:7125"],
-      ].map(([label, value]) => (
+      ].map(([label, value], index) => (
         <div key={label} className="rounded-xl bg-white px-4 py-3">
           <p className="text-xs text-zinc-400">{label}</p>
-          <p className="mt-1 truncate text-sm font-medium text-zinc-800">{value}</p>
+          <p className={`mt-1 w-fit max-w-full truncate text-sm font-medium text-zinc-800 ${index === 0 ? styles.typeName : styles.typeAddress}`}>{value}</p>
         </div>
       ))}
-      <p className={`${styles.press} rounded-xl bg-[#5a7bff] py-2.5 text-center text-sm font-semibold text-white`}>등록하기</p>
+      <p className={`${styles.press} grid rounded-xl bg-[#5a7bff] py-2.5 text-center text-sm font-semibold text-white [&>span]:[grid-area:1/1]`}>
+        <span className={styles.before}>등록하기</span>
+        <span className={`opacity-0 ${styles.after}`}>등록 완료 ✓</span>
+      </p>
     </>
   );
 }
@@ -93,9 +97,18 @@ function Bubble({ children, mine = false }: { children: ReactNode; mine?: boolea
 function PromptPreview() {
   return (
     <>
-      <Bubble mine>화분 받침 만들어줘</Bubble>
-      <div className={`flex flex-col ${styles.reply}`}>
-        <Bubble>원형 받침대를 만들었어요.</Bubble>
+      <div className={`flex flex-col ${styles.ask}`}>
+        <Bubble mine>화분 받침 만들어줘</Bubble>
+      </div>
+      <div className="grid [&>*]:[grid-area:1/1]">
+        <div className={`flex w-fit items-center gap-1 self-center rounded-2xl bg-white px-4 py-3.5 opacity-0 ${styles.typing}`}>
+          {[0, 1, 2].map((dot) => (
+            <span key={dot} className={`h-2 w-2 rounded-full bg-zinc-400 ${styles.dot}`} style={{ animationDelay: `${dot * 140}ms` }} />
+          ))}
+        </div>
+        <div className={`flex flex-col ${styles.reply}`}>
+          <Bubble>원형 받침대를 만들었어요.</Bubble>
+        </div>
       </div>
       <div className="mt-2 flex h-11 items-center gap-3 rounded-xl bg-white px-4 text-zinc-400">
         <Plus className="h-4 w-4" />
@@ -127,7 +140,10 @@ function VersionPreview() {
 function ProgressPreview() {
   return (
     <div className="rounded-2xl bg-white p-5 shadow-sm">
-      <p className="text-xs font-semibold text-[#5a7bff]">출력 중</p>
+      <p className="grid text-xs font-semibold text-[#5a7bff] [&>span]:[grid-area:1/1]">
+        <span className={styles.before}>출력 중</span>
+        <span className={`opacity-0 ${styles.after}`}>출력 완료 ✓</span>
+      </p>
       <p className="mt-2 text-base font-bold text-zinc-900">화분 받침</p>
       <p className={`mt-5 text-2xl font-bold text-zinc-900 ${styles.percent}`} />
       <div className="mt-2 h-2 rounded-full bg-zinc-100">

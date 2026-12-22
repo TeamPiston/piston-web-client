@@ -1,6 +1,6 @@
 /*
- * 카드에 마우스를 올리면 안의 예시 화면이 한 번 움직인다.
- * 기본 상태는 동작이 끝난 모습이라, 마우스가 없거나 움직임을 줄인 환경에서는 그대로 보인다.
+ * 카드는 화면에 들어올 때 떠오르고, 안의 예시 화면은 5초마다 반복해서 움직인다.
+ * 기본 상태는 완성된 모습이라, 움직임을 줄인 환경에서는 그대로 보인다.
  */
 @property --percent {
   syntax: "<integer>";
@@ -17,52 +17,104 @@
   content: counter(percent) "%";
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .card:hover .press { animation: press 0.6s ease 0.3s; }
-  .card:hover .reply { animation: appear 0.5s ease 0.6s both; }
-  .card:hover .version1 { animation: first 1.5s step-end both; }
-  .card:hover .version2 { animation: second 1.5s step-end both; }
-  .card:hover .version3 { animation: third 1.5s step-end both; }
-  .card:hover .version3 svg { animation: check 1.5s step-end both; }
-  .card:hover .bar { animation: fill 1.4s ease-out both; }
-  .card:hover .percent { animation: count 1.4s ease-out both; }
+@media (prefers-reduced-motion: no-preference) {
+  .card[data-reveal="wait"] { opacity: 0; }
+  .card[data-reveal="show"] { animation: rise 0.9s cubic-bezier(0.2, 0.9, 0.25, 1.1) var(--delay) backwards; }
+
+  .card[data-reveal="show"] .typeName { animation: type-name 5s steps(12) var(--delay) infinite both; }
+  .card[data-reveal="show"] .typeAddress { animation: type-address 5s steps(24) var(--delay) infinite both; }
+  .card[data-reveal="show"] .press { animation: press 5s ease var(--delay) infinite; }
+  .card[data-reveal="show"] .before { animation: before 5s step-end var(--delay) infinite; }
+  .card[data-reveal="show"] .after { animation: after 5s step-end var(--delay) infinite; }
+  .card[data-reveal="show"] .ask { animation: ask 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .typing { animation: typing 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .dot { animation: dot 0.7s ease-in-out infinite; }
+  .card[data-reveal="show"] .reply { animation: reply 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .version1 { animation: first 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .version2 { animation: second 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .version3 { animation: third 5s ease var(--delay) infinite both; }
+  .card[data-reveal="show"] .version3 svg { animation: after 5s step-end var(--delay) infinite; }
+  .card[data-reveal="show"] .bar { animation: fill 5s ease-in-out var(--delay) infinite both; }
+  .card[data-reveal="show"] .percent { animation: count 5s ease-in-out var(--delay) infinite both; }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(72px) scale(0.9); }
+}
+
+@keyframes type-name {
+  0%, 6% { clip-path: inset(0 100% 0 0); }
+  28%, 100% { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes type-address {
+  0%, 30% { clip-path: inset(0 100% 0 0); }
+  56%, 100% { clip-path: inset(0 0 0 0); }
 }
 
 @keyframes press {
-  40% { transform: scale(0.95); filter: brightness(0.88); }
+  0%, 62%, 74%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(90, 123, 255, 0); }
+  66% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(90, 123, 255, 0.55); }
+  72% { transform: scale(1.04); box-shadow: 0 0 0 12px rgba(90, 123, 255, 0); }
 }
 
-@keyframes appear {
-  from { opacity: 0; transform: translateY(8px); }
+/* 68% 지점에서 문구가 바뀐다. */
+@keyframes before {
+  0% { opacity: 1; }
+  68% { opacity: 0; }
+}
+
+@keyframes after {
+  0% { opacity: 0; }
+  68% { opacity: 1; }
+}
+
+@keyframes ask {
+  0%, 6% { opacity: 0; transform: translateY(20px) scale(0.6); }
+  14% { opacity: 1; transform: translateY(-3px) scale(1.05); }
+  18%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@keyframes typing {
+  0%, 22% { opacity: 0; transform: translateY(10px); }
+  28%, 50% { opacity: 1; transform: none; }
+  54%, 100% { opacity: 0; }
+}
+
+@keyframes dot {
+  50% { transform: translateY(-5px); opacity: 0.4; }
+}
+
+@keyframes reply {
+  0%, 52% { opacity: 0; transform: translateY(20px) scale(0.6); }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.05); }
+  64%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
 }
 
 /* 버전 선택이 v1 → v2 → v3 순서로 옮겨 간다. */
 @keyframes first {
-  0% { background-color: #fff; color: #18181b; }
-  34%, 100% { background-color: transparent; color: #a1a1aa; }
+  0%, 28% { background-color: #fff; color: #18181b; transform: scale(1.06); box-shadow: 0 8px 20px rgba(30, 45, 90, 0.14); }
+  36%, 100% { background-color: transparent; color: #a1a1aa; transform: none; box-shadow: none; }
 }
 
 @keyframes second {
-  0% { background-color: transparent; color: #a1a1aa; }
-  34% { background-color: #fff; color: #18181b; }
-  67%, 100% { background-color: transparent; color: #a1a1aa; }
+  0%, 28%, 66%, 100% { background-color: transparent; color: #a1a1aa; transform: none; box-shadow: none; }
+  36%, 58% { background-color: #fff; color: #18181b; transform: scale(1.06); box-shadow: 0 8px 20px rgba(30, 45, 90, 0.14); }
 }
 
 @keyframes third {
-  0% { background-color: transparent; color: #a1a1aa; box-shadow: none; }
-  67% { background-color: #fff; color: #18181b; }
-}
-
-@keyframes check {
-  0% { opacity: 0; }
-  67%, 100% { opacity: 1; }
+  0%, 58% { background-color: transparent; color: #a1a1aa; transform: none; box-shadow: none; }
+  66%, 100% { background-color: #fff; color: #18181b; transform: scale(1.06); box-shadow: 0 8px 20px rgba(30, 45, 90, 0.14); }
 }
 
 @keyframes fill {
-  from { transform: scaleX(0); }
+  0%, 6% { transform: scaleX(0); }
+  68%, 100% { transform: scaleX(1.613); } /* 기본 폭 62% → 100% */
 }
 
 @keyframes count {
-  from { --percent: 0; }
-  to { --percent: 62; }
+  0%, 6% { --percent: 0; }
+  68%, 100% { --percent: 100; }
 }

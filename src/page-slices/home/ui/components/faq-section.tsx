@@ -30,14 +30,14 @@ export function FaqSection() {
         <h2 className="text-center text-[22px] font-bold tracking-tight text-zinc-950 sm:text-[28px] lg:pt-4 lg:text-left">
           자주 묻는 질문
         </h2>
-        <div className="reveal divide-y divide-zinc-200/70 overflow-hidden rounded-[28px] bg-white px-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] sm:px-8">
+        <div className="reveal divide-y divide-zinc-200/70 overflow-hidden rounded-[28px] bg-white px-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] sm:px-10">
           {questions.map(({ question, answer }) => (
             <details key={question} className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 -mx-6 px-6 py-5 transition-colors hover:bg-[#f5f7ff] sm:-mx-8 sm:px-8 rounded-2xl text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#5a7bff] font-semibold text-zinc-900 [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 -mx-6 px-6 py-7 transition-colors hover:text-[#4a6ee5] sm:-mx-10 sm:px-10 rounded-2xl text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#5a7bff] font-semibold text-zinc-900 [&::-webkit-details-marker]:hidden">
                 {question}
-                <Plus aria-hidden="true" className="h-5 w-5 shrink-0 text-[#5a7bff] transition-transform group-open:rotate-45 motion-reduce:transition-none" />
+                <Plus aria-hidden="true" className="h-5 w-5 shrink-0 text-[#5a7bff] transition-transform duration-300 group-open:rotate-45 motion-reduce:transition-none" />
               </summary>
-              <p className="-mt-2 pb-6 text-sm leading-7 text-zinc-600">{answer}</p>
+              <p className="pt-2 pb-9 text-[15px] leading-8 text-zinc-600">{answer}</p>
             </details>
           ))}
         </div>

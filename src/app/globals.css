@@ -46,26 +46,49 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   /* 페이지 이동: 헤더는 그대로 두고 본문만 올라온다. */
   main {
-    animation: page-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: page-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   /* 팝업: 배경은 서서히, 창은 살짝 올라오며 커진다. */
   dialog[open],
   dialog[open]::backdrop,
   div.fixed[role="presentation"] {
-    animation: fade-in 0.2s ease-out backwards;
+    animation: fade-in 0.3s ease-out backwards;
   }
 
   dialog[open].m-auto,
   dialog[open]:not(.m-auto) > *,
   div.fixed[role="presentation"] > [role="dialog"] {
-    animation: pop-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: pop-in 0.45s cubic-bezier(0.2, 1.25, 0.35, 1) backwards;
   }
 
   /* 펼침 목록 */
   details[open] > :not(summary) {
-    animation: drop-in 0.25s ease-out backwards;
+    animation: drop-in 0.4s ease-out backwards;
   }
+
+  /* 열고 닫을 때 높이가 부드럽게 바뀐다(지원하는 브라우저만). */
+  :root {
+    interpolate-size: allow-keywords;
+  }
+
+  details::details-content {
+    height: 0;
+    overflow: hidden;
+    transition: height 0.4s ease, content-visibility 0.4s allow-discrete;
+  }
+
+  details[open]::details-content {
+    height: auto;
+  }
+
+  /* 첫 화면은 위에서부터 차례로 올라온다. */
+  .stagger > * {
+    animation: page-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .stagger > :nth-child(2) { animation-delay: 0.15s; }
+  .stagger > :nth-child(3) { animation-delay: 0.3s; }
 
   /* 누르는 느낌 */
   button,
@@ -78,7 +101,7 @@ body {
   button:not(:disabled, [aria-disabled="true"], [role="switch"]):active,
   [role="button"]:active,
   a:active {
-    scale: 0.97;
+    scale: 0.92;
   }
 
   /* 스크롤하면서 나타나는 영역(지원하는 브라우저만) */
@@ -86,13 +109,13 @@ body {
     .reveal {
       animation: reveal linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 45%;
+      animation-range: entry 0% entry 80%;
     }
   }
 }
 
 @keyframes page-in {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(32px); }
 }
 
 @keyframes fade-in {
@@ -100,13 +123,13 @@ body {
 }
 
 @keyframes pop-in {
-  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  from { opacity: 0; transform: translateY(48px) scale(0.86); }
 }
 
 @keyframes drop-in {
-  from { opacity: 0; transform: translateY(-6px); }
+  from { opacity: 0; transform: translateY(-16px); }
 }
 
 @keyframes reveal {
-  from { opacity: 0; transform: translateY(32px); }
+  from { opacity: 0; transform: translateY(80px) scale(0.94); }
 }
