@@ -208,6 +208,7 @@ test("Artwork keeps short desktop overflow scrollable and uses a responsive prev
     "@/features/like-artwork": {}, "@/features/print-artwork": {},
     "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
     "@/widgets/header": {}, "@/shared/mock/mock-data": { isMockModeEnabled: () => true },
+    "./api-artwork-detail-page": { ApiArtworkDetailPage: "ApiArtworkDetailPage" },
   });
   const view = ArtworkDetailPage({ artwork: { title: "Artwork", stlUrl: "/model.stl" } });
   assert.match(find(view, "main").props.className, /lg:overflow-y-auto/);

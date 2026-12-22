@@ -14,6 +14,7 @@
     "test:auth-recovery": "node scripts/verify-auth-recovery.mjs",
     "test:chat-api": "node scripts/verify-chat-api.mjs",
     "test:meshy-api": "node scripts/verify-meshy-api.mjs",
+    "test:artwork-api": "node --test scripts/verify-artwork-api.mjs",
     "test:register-form": "node scripts/verify-register-form.mjs",
     "test:create-generation": "node scripts/verify-create-generation.mjs",
     "test:create-api-generation": "node scripts/verify-create-api-generation.mjs",

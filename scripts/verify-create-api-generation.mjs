@@ -217,6 +217,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "@/shared/ui": { PistonLogo: "PistonLogo" },
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
     "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
+    "@/features/publish-artwork": { PublishArtworkButton: "PublishArtworkButton" },
 
     "@/entities/session": { useAuth: () => typeof authenticated === "object" ? authenticated : { isLoggedIn: authenticated } },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),

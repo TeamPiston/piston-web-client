@@ -150,6 +150,8 @@ export interface PrintSettings {
 
 export interface PrintTarget {
   meshyTaskId?: string;
+  /** Feed 공개 작품 id. meshyTaskId 대신 다른 사람이 공개한 모델을 출력한다. */
+  artworkId?: string;
   printerId?: string;
   colorMode?: "single" | "multi";
   /** Box 칸 번호(0~3). 단색 출력에만 적용된다. */

@@ -17,9 +17,9 @@ function decode(data: unknown): ColorPreview {
   return { palette: slots, labels: Uint8Array.from(atob(labels), (char) => char.charCodeAt(0)) };
 }
 
-/** 서버가 실제 컬러 출력과 같은 방식으로 칠한 결과. */
-export function getColorPreview(meshyTaskId: string, signal?: AbortSignal) {
-  return apiClient.get(`/api/prints/color-preview?meshyTaskId=${encodeURIComponent(meshyTaskId)}`, {
+/** 서버가 실제 컬러 출력과 같은 방식으로 칠한 결과. 내 모델은 meshyTaskId, Feed 작품은 artworkId. */
+export function getColorPreview(target: { meshyTaskId: string } | { artworkId: string }, signal?: AbortSignal) {
+  return apiClient.get(`/api/prints/color-preview?${new URLSearchParams(target)}`, {
     signal,
     cache: "no-store",
     decode,

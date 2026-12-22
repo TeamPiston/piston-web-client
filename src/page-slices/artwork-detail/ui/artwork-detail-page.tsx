@@ -17,6 +17,8 @@ interface ArtworkDetailPageProps {
   artwork: ArtworkDetail;
 }
 
+export { ApiArtworkDetailPage } from "./api-artwork-detail-page";
+
 const FALLBACK_STL_URL = "/pencil-holder.stl";
 const FALLBACK_FILAMENT_COLORS: FilamentColor[] = [
   { name: "빨강", value: "#f04444" },
