@@ -8,8 +8,11 @@ import { getWebcamSnapshot } from "../api/webcam";
 /** 사진을 이 간격으로 다시 받아 실시간처럼 보여준다(서버 제한 분당 120장). */
 const REFRESH_MS = 1000;
 
-/** 프린터 웹캠. 탭이 가려지면 멈추고, 연결이 끊겨도 계속 다시 시도한다. */
-export function PrinterWebcam({ className = "" }: { className?: string }) {
+/**
+ * 프린터 웹캠. 탭이 가려지면 멈추고, 연결이 끊겨도 계속 다시 시도한다.
+ * 같은 화면에 둘 이상 띄우면 서버 한도를 함께 쓰므로 refreshMs를 늘려 준다.
+ */
+export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { className?: string; refreshMs?: number }) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -33,7 +36,7 @@ export function PrinterWebcam({ className = "" }: { className?: string }) {
           setFailed(true);
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, REFRESH_MS);
+      if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
     }
 
     void refresh();
@@ -42,7 +45,7 @@ export function PrinterWebcam({ className = "" }: { className?: string }) {
       clearTimeout(timer);
       if (shown) URL.revokeObjectURL(shown);
     };
-  }, []);
+  }, [refreshMs]);
 
   return (
     <div ref={boxRef} className={`relative overflow-hidden rounded-xl bg-black ${className}`}>
