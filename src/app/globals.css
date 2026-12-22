@@ -38,3 +38,75 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/*
+ * 화면 전환·팝업·버튼 움직임. 움직임 줄이기를 켠 사용자에게는 적용하지 않는다.
+ * 끝난 뒤 transform이 남지 않도록 fill-mode는 backwards만 쓴다(안쪽 fixed 요소 보호).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* 페이지 이동: 헤더는 그대로 두고 본문만 올라온다. */
+  main {
+    animation: page-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  /* 팝업: 배경은 서서히, 창은 살짝 올라오며 커진다. */
+  dialog[open],
+  dialog[open]::backdrop,
+  div.fixed[role="presentation"] {
+    animation: fade-in 0.2s ease-out backwards;
+  }
+
+  dialog[open].m-auto,
+  dialog[open]:not(.m-auto) > *,
+  div.fixed[role="presentation"] > [role="dialog"] {
+    animation: pop-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  /* 펼침 목록 */
+  details[open] > :not(summary) {
+    animation: drop-in 0.25s ease-out backwards;
+  }
+
+  /* 누르는 느낌 */
+  button,
+  [role="button"],
+  a {
+    transition-property: color, background-color, border-color, opacity, box-shadow, transform, translate, scale, filter;
+    transition-duration: 0.15s;
+  }
+
+  button:not(:disabled, [aria-disabled="true"], [role="switch"]):active,
+  [role="button"]:active,
+  a:active {
+    scale: 0.97;
+  }
+
+  /* 스크롤하면서 나타나는 영역(지원하는 브라우저만) */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+  }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+}
+
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(32px); }
+}

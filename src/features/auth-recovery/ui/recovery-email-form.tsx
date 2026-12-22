@@ -92,7 +92,7 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
         {links.map((link, index) => (
           <Fragment key={link.href}>
             {index > 0 && <span aria-hidden="true" className="w-[1px] h-3 bg-gray-200" />}
-            <Link href={link.href} className="hover:text-gray-800 transition-colors">{link.label}</Link>
+            <Link href={link.href} className="-my-2 py-2 hover:text-gray-800 transition-colors">{link.label}</Link>
           </Fragment>
         ))}
       </div>

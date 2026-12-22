@@ -38,11 +38,11 @@ export function StepsSection() {
         </h2>
         <ol className="mx-auto mt-12 grid max-w-[440px] grid-cols-1 gap-6 md:max-w-none md:grid-cols-2">
           {steps.map((step, index) => (
-            <li key={step.title} className={`group flex flex-col rounded-[28px] bg-white p-4 shadow-[0_8px_24px_rgba(30,45,90,0.06)] transition duration-300 hover:shadow-[0_16px_40px_rgba(30,45,90,0.12)] motion-safe:hover:-translate-y-1 ${styles.card}`}>
-              <div aria-hidden="true" className="flex h-52 flex-col justify-center gap-3 rounded-[20px] bg-[#f5f6fa] px-5 transition duration-300 group-hover:bg-[#eef2ff] motion-safe:group-hover:scale-[1.04] lg:px-16">
+            <li key={step.title} className={`reveal group flex flex-col rounded-[28px] bg-white p-4 sm:p-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] transition duration-300 hover:shadow-[0_16px_40px_rgba(30,45,90,0.12)] motion-safe:hover:-translate-y-1 ${styles.card}`}>
+              <div aria-hidden="true" className="flex h-60 flex-col justify-center gap-3 rounded-2xl bg-[#f5f6fa] px-5 transition-colors duration-300 group-hover:bg-[#eef2ff] sm:px-7">
                 {step.preview}
               </div>
-              <div className="px-2 pb-3 pt-6 lg:px-4">
+              <div className="px-1 pb-1 pt-6 sm:px-0 sm:pb-0">
                 <h3 className="text-lg font-bold text-zinc-950">
                   <span className="mr-2 text-[#5a7bff]">{index + 1}</span>
                   {step.title}
@@ -99,7 +99,7 @@ function PromptPreview() {
       </div>
       <div className="mt-2 flex h-11 items-center gap-3 rounded-xl bg-white px-4 text-zinc-400">
         <Plus className="h-4 w-4" />
-        <span className="flex-1 text-sm">메시지를 입력해 주세요.</span>
+        <span className="min-w-0 flex-1 truncate text-sm">메시지를 입력해 주세요.</span>
         <CornerDownLeft className="h-4 w-4" />
       </div>
     </>
