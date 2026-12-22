@@ -17,7 +17,7 @@ const processSteps = [
   {
     number: "04",
     title: "출력",
-    description: "손쉬운 프린터 제어가 바로 이어져요",
+    description: "연결한 프린터에서 바로 출력해요",
   },
 ];
 
