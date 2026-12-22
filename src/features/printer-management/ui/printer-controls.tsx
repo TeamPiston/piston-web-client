@@ -18,7 +18,7 @@ export function PrinterControls({ printer, onCheckConnection, onEdit, onDelete, 
         <button
           type="button"
           onClick={() => onCheckConnection(printer)}
-          className="h-10 flex-1 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-900 transition-colors hover:bg-gray-50 sm:flex-none"
+          className="h-10 flex-1 whitespace-nowrap rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-900 transition-colors hover:bg-gray-50 sm:flex-none"
         >
           연결 확인
         </button>
