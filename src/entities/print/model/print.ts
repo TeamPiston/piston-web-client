@@ -132,17 +132,38 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   };
 }
 
+export interface PrintTarget {
+  meshyTaskId?: string;
+  printerId?: string;
+  colorMode?: "single" | "multi";
+  /** Box 칸 번호(0~3). 단색 출력에만 적용된다. */
+  slot?: number;
+  /** Meshy 모델의 가장 긴 변(mm, 20~200). 생략하면 서버가 80으로 처리한다. */
+  sizeMm?: number;
+  /** true면 자동 서포트(트리)를 넣는다. 생략하면 넣지 않는다. */
+  support?: boolean;
+}
+
 /** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
 export async function createPrintTask(
   artworkName = PRINT_ARTWORK_NAME,
   modelVersion?: PrintModelVersion,
-  target?: { meshyTaskId?: string; printerId?: string; colorMode?: "single" | "multi" },
+  target?: PrintTarget,
 ) {
   if (isMockModeEnabled()) {
     return createMockPrintTask(artworkName, undefined, modelVersion);
   }
 
-  const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", { artworkName, ...target }));
+  // slot은 단색 출력에만 적용된다. 컬러에서는 보내지 않는다.
+  const { slot, sizeMm, support, ...rest } = target ?? {};
+  const body = {
+    artworkName,
+    ...rest,
+    ...(rest.colorMode !== "multi" && slot !== undefined ? { slot } : {}),
+    ...(sizeMm !== undefined ? { sizeMm } : {}),
+    ...(support ? { support: true } : {}),
+  };
+  const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", body));
   if (!task) {
     throw new Error("출력 요청 응답 형식이 올바르지 않습니다.");
   }
@@ -167,6 +188,45 @@ export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: A
   );
 }
 
+export type PrintFinishStatus = "COMPLETED" | "FAILED" | "CANCELLED";
+
+export interface PrintFinishResult {
+  status: PrintFinishStatus;
+  failureReason?: string;
+  stoppedAt?: string;
+}
+
+/**
+ * 끝난 출력 하나의 결과를 읽는다(GET만 보내며 출력에는 영향이 없다).
+ * 아직 끝나지 않았거나 알 수 없는 응답이면 null이고, 404·통신 오류는 호출한 쪽에서 처리한다.
+ */
+export async function getPrintFinishResult(
+  printTaskId: number,
+  signal?: AbortSignal,
+  authSnapshot?: AuthSnapshot,
+): Promise<PrintFinishResult | null> {
+  const response = await apiClient.get<unknown>(`/api/prints/${printTaskId}`, {
+    signal,
+    authSnapshot,
+    cache: "no-store",
+  });
+  const candidate = unwrapResponse(response);
+  if (!isRecord(candidate)) {
+    return null;
+  }
+
+  const status = candidate.status === "CANCELED" ? "CANCELLED" : candidate.status;
+  if (status !== "COMPLETED" && status !== "FAILED" && status !== "CANCELLED") {
+    return null;
+  }
+
+  return {
+    status,
+    failureReason: optionalString(candidate.failureReason)?.trim() || undefined,
+    stoppedAt: optionalString(candidate.stoppedAt),
+  };
+}
+
 export async function cancelPrintTask(printTaskId: number) {
   if (isMockModeEnabled()) {
     return cancelMockPrint(printTaskId);
@@ -176,14 +236,17 @@ export async function cancelPrintTask(printTaskId: number) {
   return null;
 }
 
-// 서버에 재출력 API가 없어 Mock 모드에서만 지원한다.
-export async function retryPrintTask(printTask: PrintTask) {
-  requireMockPrintActions();
-  return retryMockPrint(printTask.id);
-}
-
-function requireMockPrintActions() {
-  if (!isMockModeEnabled()) {
-    throw new Error("출력 기능 준비 중");
+/** 같은 모델·옵션으로 새 출력을 시작한다. 옵션은 서버가 저장한 값을 재사용하므로 바디를 보내지 않는다. */
+export async function retryPrintTask(printTask: Pick<PrintTask, "id">, authSnapshot?: AuthSnapshot) {
+  if (isMockModeEnabled()) {
+    return retryMockPrint(printTask.id);
   }
+
+  const task = normalizePrintTask(
+    await apiClient.post<unknown>(`/api/prints/${printTask.id}/retry`, undefined, { authSnapshot }),
+  );
+  if (!task) {
+    throw new Error("재출력 요청 응답 형식이 올바르지 않습니다.");
+  }
+  return task;
 }

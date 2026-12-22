@@ -3,6 +3,7 @@ import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants
 import { validatePublicEnvironment } from "./config/public-environment.mjs";
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   async headers() {
     return [
       {

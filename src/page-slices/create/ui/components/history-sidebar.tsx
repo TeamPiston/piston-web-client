@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ChatHistory } from "../../model/types";
 
@@ -48,26 +48,8 @@ export function HistorySidebar({
           return (
             <div
               key={history.id}
-              role="button"
-              tabIndex={0}
               onDoubleClick={() => onEditTitle(history)}
-              onKeyDown={(event) => {
-                if (
-                  isEditing ||
-                  event.target !== event.currentTarget ||
-                  event.nativeEvent.isComposing
-                ) {
-                  return;
-                }
-
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  if (!event.repeat) {
-                    onEditTitle(history);
-                  }
-                }
-              }}
-              className="rounded-lg px-3 py-3 text-sm text-gray-700 transition-colors hover:bg-gray-50"
+              className="rounded-lg px-3 py-2 text-sm text-gray-700"
             >
               {isEditing ? (
                 <input
@@ -80,7 +62,18 @@ export function HistorySidebar({
                   className="w-full rounded border border-[#5a7bff] bg-white px-2 py-1 text-sm text-gray-950 outline-none"
                 />
               ) : (
-                <span className="block truncate">{history.title}</span>
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate">{history.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => onEditTitle(history)}
+                    aria-label={`${history.title} 제목 수정`}
+                    title="제목 수정"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-950"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               )}
             </div>
           );

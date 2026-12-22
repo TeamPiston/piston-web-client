@@ -63,7 +63,11 @@ function describeState(state: CreateApiState) {
     case "observing-stopped":
       return { role: "alert", text: stoppedMessages[state.reason] };
     case "uncertain":
-      return { role: "alert", text: "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다." };
+      return {
+        role: "alert",
+        text: (state.message ? state.message + " " : "") +
+          "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 입력 초기화로는 제한이 해제되지 않으니 관리자에게 문의해 주세요.",
+      };
     case "rejected":
       return { role: "alert", text: state.message };
   }
@@ -421,7 +425,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         }
       }
       if (state.phase === "rejected" || state.phase === "uncertain" || state.phase === "failed") {
-        markInput(pending.id, state.phase === "rejected" ? "전송하지 못했어요."
+        markInput(pending.id, state.phase === "rejected"
+          ? (channel === "chat" ? "채팅 요청에 실패했어요." : "전송하지 못했어요.")
           : state.phase === "uncertain" ? "접수 여부를 확인할 수 없어요." : "모델 생성에 실패했어요.");
       }
       if (state.phase === "succeeded" || state.phase === "rejected" ||
@@ -700,7 +705,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       preview={(
         <>
           <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
-              <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center">
+              <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center xl:min-h-0">
                 <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
                 {model?.stlUrl && <button
                   type="button"

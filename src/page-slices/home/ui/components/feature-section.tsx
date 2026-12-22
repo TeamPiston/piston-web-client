@@ -22,7 +22,7 @@ const features: FeatureItem[] = [
     eyebrow: "만들기",
     title: "만들고 싶은 걸\n말로 설명하세요",
     description:
-      "3D 모델링을 몰라도 괜찮아요. 평소에 말하듯 자연어 AI가 알아듣고 모델을 만들어 드려요.",
+      "3D 모델링을 몰라도 괜찮아요. 평소 말하듯 적으면 AI가 알아듣고 모델을 만들어 드려요.",
     graphic: <PromptCard />,
     reversed: true,
   },
@@ -37,7 +37,7 @@ const features: FeatureItem[] = [
     eyebrow: "검증",
     title: "출력할 수 있는지\n알아서 검사해요",
     description:
-      "벽이 너무 얇거나 공중에 떠 있는 구조처럼 출력하기 전에 먼저 걸러드려요.",
+      "벽이 너무 얇거나 공중에 뜬 구조 같은 문제를 출력 전에 걸러드려요.",
     graphic: <InspectionCard />,
     reversed: true,
   },
@@ -45,7 +45,7 @@ const features: FeatureItem[] = [
     eyebrow: "출력",
     title: "버튼 하나로\n프린터까지 이어져요",
     description:
-      "연결된 프린터를 고르고 색상만 정하면 끝이에요. 진행 상황은 아이디어에서 볼 수 있어요.",
+      "연결된 프린터를 고르고 색상만 정하면 끝이에요. 진행 상황은 마이페이지에서 볼 수 있어요.",
     graphic: <PrintControlCard />,
     tone: "violet",
   },
@@ -122,16 +122,16 @@ function PrinterSetupCard() {
       </div>
       <div className="space-y-4">
         <Field label="프린터 이름" value="개인 프린터" />
-        <Field label="프린터 모델" value="QIDI X-Max 4" />
+        <Field label="프린터 모델" value="QIDI MAX4" />
         <div>
           <p className="mb-1.5 text-xs font-semibold text-zinc-600">IP 주소</p>
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <div className="rounded-lg border border-zinc-200 px-3 py-2.5 text-xs font-semibold text-zinc-700">
               192.0.2.31
             </div>
-            <button className="rounded-lg border border-zinc-200 px-3 text-xs font-bold text-zinc-700">
+            <span className="flex items-center justify-center rounded-lg border border-zinc-200 px-3 text-xs font-bold text-zinc-700">
               연결 테스트
-            </button>
+            </span>
           </div>
         </div>
         <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3">
@@ -141,12 +141,12 @@ function PrinterSetupCard() {
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 pt-1">
-          <button className="h-10 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
+          <span className="flex items-center justify-center h-10 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
             취소
-          </button>
-          <button className="h-10 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
+          </span>
+          <span className="flex items-center justify-center h-10 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
             등록하기
-          </button>
+          </span>
         </div>
       </div>
     </SurfaceCard>
@@ -232,12 +232,12 @@ function InspectionCard() {
         모델은 만들어졌지만 아래 항목이 프린터 규격을 벗어났어요.
       </p>
       <div className="mt-4 space-y-3 rounded-lg bg-zinc-50 p-4">
-        <Issue title="벽 두께" value="0.8 mm -> 최소 1.2 mm 필요" />
-        <Issue title="손잡이 기울기" value="1.4 mm -> 최소 2 mm 필요" />
+        <Issue title="벽 두께" value="0.8 mm → 최소 1.2 mm 필요" />
+        <Issue title="손잡이 두께" value="1.4 mm → 최소 2 mm 필요" />
       </div>
-      <button className="mt-4 h-11 w-full rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700">
+      <span className="flex items-center justify-center mt-4 h-11 w-full rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700">
         규격에 맞게 자동 수정
-      </button>
+      </span>
     </SurfaceCard>
   );
 }
@@ -289,12 +289,12 @@ function PrintControlCard() {
         ))}
       </ol>
       <div className="mt-5 grid grid-cols-2 gap-3">
-        <button className="h-11 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
+        <span className="flex items-center justify-center h-11 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
           취소
-        </button>
-        <button className="h-11 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
+        </span>
+        <span className="flex items-center justify-center h-11 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
           출력 시작하기
-        </button>
+        </span>
       </div>
     </SurfaceCard>
   );

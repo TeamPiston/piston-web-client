@@ -8,6 +8,7 @@ import {
   cancelPrintTask,
   createPrintTask,
   getCurrentPrintTask,
+  getPrintTimeText,
   PRINT_ARTWORK_NAME,
   retryPrintTask,
   type PrintTask,
@@ -26,8 +27,11 @@ import { DemoNotice } from "@/shared/ui/demo-notice";
 import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
+import { usePrintFinishNotice } from "../model/use-print-finish-notice";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
+import { PrintFinishNoticeBanner } from "./print-finish-notice";
+import { PrintRetryApiModal } from "./print-retry-api-modal";
 import { PrintRetryConfirmModal } from "./print-retry-confirm-modal";
 import { ApiPrinterManagementPage, PrinterManagementPage } from "./printer-management-page";
 import { PrintStatusDetailModal } from "./print-status-detail-modal";
@@ -85,6 +89,8 @@ function MyProfilePage() {
   const [printTask, setPrintTask] = useState<PrintTask | null | undefined>(undefined);
   const [selectedPrintTask, setSelectedPrintTask] = useState<PrintTask | null>(null);
   const [isRetryModalOpen, setIsRetryModalOpen] = useState(false);
+  const [apiRetryTarget, setApiRetryTarget] = useState<Pick<PrintTask, "id" | "artworkName"> | null>(null);
+  const isApiRetrying = useRef(false);
   const [isPrintLoading, setIsPrintLoading] = useState(true);
   const [printLoadError, setPrintLoadError] = useState<PrintLoadError | null>(null);
   const [createdDesigns, setCreatedDesigns] = useState<MyDesign[] | null>(null);
@@ -97,6 +103,8 @@ function MyProfilePage() {
     (deletionConfirmation.userId !== user?.userId || deletionConfirmation.sessionId !== apiSessionId);
 
   const closeDesignModal = useCallback(() => setSelectedDesign(null), []);
+  const { notice: printFinishNotice, observe: observePrintFinish, dismiss: dismissPrintFinish } =
+    usePrintFinishNotice(apiSessionId);
 
   useEffect(() => {
     if (!isMock) return;
@@ -206,13 +214,15 @@ function MyProfilePage() {
         selectedTask && selectedTask.id === task?.id ? task : null,
       );
       setPrintLoadError(null);
+      // 진행 중이던 출력이 사라진 순간에만 결과를 한 번 조회해 알린다(API 모드).
+      if (!isMock) observePrintFinish(task, snapshot);
     }
     setIsPrintLoading(false);
 
     // Only a newer return queued behind this read may request another GET now.
     // A transient failure alone waits for the next hide/return or existing active poll.
     if (needsNewRead && !hidden) void loadCurrentPrint(true);
-  }, [apiSessionId, isLoggedIn, isMock, isRestoring, userId]);
+  }, [apiSessionId, isLoggedIn, isMock, isRestoring, observePrintFinish, userId]);
 
   useEffect(() => {
     const reads: PrintReads = { pending: null, resume: "none", isPrinting: null };
@@ -276,6 +286,32 @@ function MyProfilePage() {
     };
   }, [apiSessionId, isLoggedIn, isMock, isRestoring, loadCurrentPrint, printTask?.status, userId]);
 
+  const confirmApiRetry = async () => {
+    const reads = printReads.current;
+    if (!apiRetryTarget || !reads || isApiRetrying.current) return;
+    const snapshot = captureAuth();
+    if (!snapshot.accessToken || snapshot.session?.id !== apiSessionId) {
+      throw new ApiAuthPreflightError("로그인 상태를 확인할 수 없습니다.");
+    }
+
+    isApiRetrying.current = true;
+    try {
+      const nextPrintTask = await retryPrintTask(apiRetryTarget, snapshot);
+      // 세션이 바뀐 뒤 도착한 응답은 화면에 반영하지 않는다.
+      if (printReads.current === reads && captureAuth().session?.id === apiSessionId) {
+        reads.isPrinting = nextPrintTask.status === "PRINTING";
+        setPrintTask(nextPrintTask);
+        setPrintLoadError(null);
+        dismissPrintFinish();
+      }
+      setApiRetryTarget(null);
+    } finally {
+      isApiRetrying.current = false;
+      // 성공이든 실패든 서버의 현재 출력을 다시 읽는다(GET). 재출력 요청은 자동으로 반복하지 않는다.
+      if (printReads.current === reads) void loadCurrentPrint(true);
+    }
+  };
+
   const displayProfile = isMock && (!user || user.id === "admin") ? MOCK_ACCOUNT_PROFILE : user;
   const getPrintModelUrl = (task: PrintTask) => {
     if (!isMock || task.modelUrl) return task.modelUrl;
@@ -328,6 +364,15 @@ function MyProfilePage() {
           </div>
         </section>
 
+        {printFinishNotice && (
+          <PrintFinishNoticeBanner
+            notice={printFinishNotice}
+            onDismiss={dismissPrintFinish}
+            onRetry={canRetryApiPrint(printFinishNotice.status) && printTask !== undefined && printTask?.status !== "PRINTING"
+              ? () => setApiRetryTarget({ id: printFinishNotice.printTaskId, artworkName: printFinishNotice.artworkName })
+              : undefined}
+          />
+        )}
         {printTask === undefined && (
           <PrintLoadState
             error={printLoadError}
@@ -353,7 +398,9 @@ function MyProfilePage() {
             headingRef={printSectionHeading}
             detailsButtonRef={printDetailsButton}
             onSelect={() => setSelectedPrintTask(printTask)}
-            onRetry={isMock ? () => setIsRetryModalOpen(true) : undefined}
+            onRetry={isMock
+              ? () => setIsRetryModalOpen(true)
+              : canRetryApiPrint(printTask.status) ? () => setApiRetryTarget(printTask) : undefined}
           />
         )}
         {isMock ? (
@@ -431,6 +478,14 @@ function MyProfilePage() {
           }}
         />
       )}
+      {!isMock && apiRetryTarget && (
+        <PrintRetryApiModal
+          artworkName={apiRetryTarget.artworkName}
+          getFallbackFocusTargets={getPrintFocusFallback}
+          onClose={() => setApiRetryTarget(null)}
+          onConfirm={confirmApiRetry}
+        />
+      )}
       <DeleteAccountModal
         isOpen={deletionConfirmation !== null}
         returnFocusRef={deleteAccountButton}
@@ -462,9 +517,8 @@ function PrintStatusSection({
   // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
   const showLiveCamera = !isMockModeEnabled() && printTask.status === "PRINTING";
   const progress = Math.min(100, Math.max(0, printTask.progress));
-  const remainingText = isCompleted
-    ? printTask.estimatedEndTime
-    : `약 ${printTask.remainingMinutes}분 남음 · ${printTask.estimatedEndTime}`;
+  const timeText = getPrintTimeText(printTask);
+  const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
   const content = (
     <PrintStatusCardContent
       isCompleted={isCompleted}
@@ -481,7 +535,7 @@ function PrintStatusSection({
       <DemoNotice isVisible={isMockModeEnabled()} className="mt-2">
         <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
       </DemoNotice>
-      {!onRetry && <p className="mt-2 text-sm text-gray-500">프린터 상태를 실시간으로 보여줘요. 다시 출력하기는 준비 중이에요.</p>}
+      {!isMockModeEnabled() && <p className="mt-2 text-sm text-gray-500">프린터 상태를 실시간으로 보여줘요.</p>}
       <article className="mt-6 flex w-full flex-col gap-6 rounded-2xl border border-gray-300 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
         {showLiveCamera ? (
           <PrinterWebcam className="aspect-video w-full shrink-0 sm:w-[480px]" />
@@ -582,6 +636,11 @@ function PrintStatusCardContent({
 
 function isFailedPrint(status: PrintTask["status"]) {
   return status === "FAILED" || status === "ERROR" || status === "CANCELLED" || status === "CANCELED";
+}
+
+/** API 모드에서는 실패·취소한 출력만 다시 출력할 수 있다. */
+function canRetryApiPrint(status: PrintTask["status"]) {
+  return status === "FAILED" || status === "CANCELLED" || status === "CANCELED";
 }
 
 function getPrintFailureSummary(printTask: PrintTask) {

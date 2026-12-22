@@ -2,6 +2,8 @@
 
 import { X } from "lucide-react";
 import Link from "next/link";
+import { useRef } from "react";
+import { useNativeDialog } from "@/shared/ui";
 
 interface LoginRequiredModalProps {
   isOpen: boolean;
@@ -9,27 +11,28 @@ interface LoginRequiredModalProps {
 }
 
 export function LoginRequiredModal({ isOpen, onClose }: LoginRequiredModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const { dialogRef, onCancel } = useNativeDialog({ isOpen, onClose, initialFocusRef: closeButtonRef });
+
   if (!isOpen) {
     return null;
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="presentation"
+    <dialog
+      ref={dialogRef}
+      onCancel={onCancel}
+      aria-labelledby="login-required-title"
+      className="fixed inset-0 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-black/40 p-4 backdrop:bg-transparent"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
-      <section
-        aria-labelledby="login-required-title"
-        aria-modal="true"
-        className="relative w-full max-w-[420px] rounded-2xl bg-white px-7 py-8 shadow-2xl"
-        role="dialog"
-      >
+      <section className="relative w-full max-w-[420px] rounded-2xl bg-white px-7 py-8 shadow-2xl">
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={onClose}
           aria-label="로그인 안내 닫기"
@@ -55,6 +58,6 @@ export function LoginRequiredModal({ isOpen, onClose }: LoginRequiredModalProps)
           로그인
         </Link>
       </section>
-    </div>
+    </dialog>
   );
 }

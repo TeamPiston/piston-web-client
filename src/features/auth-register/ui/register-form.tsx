@@ -86,7 +86,7 @@ export function RegisterForm() {
                 setEmail(e.target.value);
                 setEmailTouched(true);
               }}
-              className={`flex-1 h-12 px-4 border rounded-md transition-colors focus:outline-none ${
+              className={`min-w-0 flex-1 h-12 px-4 border rounded-md transition-colors focus:outline-none ${
                 emailTouched && !emailValid && email.length > 0
                   ? "border-red-400 bg-red-50/10 focus:border-red-500"
                   : "border-gray-300 bg-gray-50/50 focus:border-blue-500"
@@ -135,18 +135,19 @@ export function RegisterForm() {
               />
             </div>
           </div>
-          {!isMockMode && <p className="text-xs text-gray-500">인증코드는 회원가입 제출 시 서버에서 확인합니다.</p>}
+          {!isMockMode && <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>}
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="font-medium text-[#171717]">아이디 - 4자 이상</label>
+            <label htmlFor="register-id" className="font-medium text-[#171717]">아이디 - 4자 이상</label>
             {idTouched && !idValid && id.length > 0 && (
               <span className="text-[11px] text-red-500 font-medium">올바른 아이디 형식이 아닙니다.</span>
             )}
           </div>
           <div className="relative">
             <input
+              id="register-id"
               type="text"
               maxLength={12}
               placeholder="아이디를 입력해 주세요."
@@ -173,7 +174,7 @@ export function RegisterForm() {
             <label htmlFor="register-password" className="font-medium text-[#171717]">비밀번호</label>
           </div>
           <p id="register-password-policy" className={passwordTouched && !passwordValid && password.length > 0
-            ? "text-[11px] font-medium text-red-500" : "text-xs text-gray-600"}>
+            ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
             {ACCOUNT_PASSWORD_GUIDANCE}
           </p>
           <div className="relative">
@@ -199,6 +200,7 @@ export function RegisterForm() {
               <button
                 type="button"
                 onClick={togglePasswordVisibility}
+                aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
                 className="text-gray-500 hover:text-gray-700 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -208,9 +210,6 @@ export function RegisterForm() {
               </span>
             </div>
           </div>
-          <p className="text-[11px] text-blue-600 font-medium mt-0.5 ml-auto select-none">
-            ★ 특수문자를 1개 이상 포함해 주세요.
-          </p>
         </div>
 
         <button

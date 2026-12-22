@@ -25,6 +25,11 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     ...(ui ? [
       "src/page-slices/mypage/ui/mypage-page.tsx",
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
+      "src/page-slices/mypage/ui/print-retry-api-modal.tsx",
+      "src/page-slices/mypage/model/use-print-finish-notice.ts",
+      "src/entities/print/index.ts",
+      "src/entities/print/model/print-time-text.ts",
+      "src/page-slices/create/ui/components/print-in-progress-modal.tsx",
       "src/shared/ui/use-native-dialog.ts",
     ] : []),
   ];
@@ -59,7 +64,6 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     const loadedModule = { exports: {} };
     modules.set(path, loadedModule);
     const requireSource = (specifier) => {
-      if (ui && specifier === "@/entities/print") return load(resolve(ROOT_DIR, paths[0]));
       if (ui && Object.hasOwn(ui.stubs, specifier)) return ui.stubs[specifier];
       const target = specifier.startsWith("@/")
         ? resolve(ROOT_DIR, "src", specifier.slice(2))
@@ -76,6 +80,9 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     mock: load(resolve(ROOT_DIR, paths[1])),
     api: load(resolve(ROOT_DIR, "src/shared/api/index.ts")),
     MyPage: ui ? load(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx")).default : undefined,
+    PrintInProgressModal: ui
+      ? load(resolve(ROOT_DIR, "src/page-slices/create/ui/components/print-in-progress-modal.tsx")).PrintInProgressModal
+      : undefined,
     window,
   };
 }
@@ -204,6 +211,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
       },
@@ -416,7 +424,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   const failed = statusCard();
   assert.equal(failed.props.printTask.status, "FAILED");
   assert.equal(failed.props.printTask.artworkName, "Task for Bearer token-session-b");
-  assert(!findElement(failed.type(failed.props), ({ props }) => props.children === "다시 출력하기"));
+  assert(findElement(failed.type(failed.props), ({ props }) => props.children === "다시 출력하기"));
   finishRead(Response.json({ id: 7120, artworkName: "Late account A task", status: "PRINTING" }));
   await load();
   assert.equal(statusCard().props.printTask.artworkName, "Task for Bearer token-session-b");
@@ -900,14 +908,351 @@ async function verifyApiMutationSafety() {
     'DELETE /api/prints/7110',
     'POST /api/prints {"artworkName":"Fixture"}',
     'POST /api/prints {"artworkName":"Meshy fixture","meshyTaskId":"task-1"}',
+    'POST /api/prints/7110/retry',
   ]);
   assert.equal(results[0].status, "fulfilled");
   assert.equal(results[0].value.id, 7110);
   assert.equal(meshyPrint.id, 7110);
-  assert(results[1].status === "rejected" && results[1].reason.message === "출력 기능 준비 중", "retry has no server API");
+  assert.equal(results[1].status, "fulfilled");
+  assert.equal(results[1].value.id, 7110);
   assert.deepEqual(results[2], { status: "fulfilled", value: null });
   assert.equal(await mock.fetchMockPrintStatus(), null);
-  console.log("PASS print adapter sends create and cancel to the API, retry stays Mock-only in API mode");
+  console.log("PASS print adapter sends create, cancel and retry to the API without touching Mock state");
+}
+
+// 출력 옵션(slot·sizeMm·support)이 요청 바디에 들어가는 규칙을 가짜 fetch로만 확인한다. 실제 네트워크 요청은 없다.
+async function verifyApiPrintOptionBody() {
+  const bodies = [];
+  const { print, mock, window } = await loadPrintRuntime({
+    baseUrl: "https://print-options.invalid",
+    fetchImpl: async (url, options) => {
+      assert.equal(options.method, "POST");
+      assert.equal(new URL(url).pathname, "/api/prints");
+      bodies.push(JSON.parse(options.body));
+      return Response.json({ id: 7110, status: "PRINTING" }, { status: 201 });
+    },
+  });
+  window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
+  mock.resetMockData("EMPTY");
+  const send = async (target) => {
+    await print.createPrintTask("Options fixture", undefined, { meshyTaskId: "task-1", ...target });
+    return bodies.at(-1);
+  };
+
+  const single = await send({ colorMode: "single", slot: 2, sizeMm: 50, support: true });
+  assert.equal(single.slot, 2);
+  assert.equal(single.sizeMm, 50);
+  assert.equal(single.support, true);
+
+  const multi = await send({ colorMode: "multi", slot: 2 });
+  assert(!("slot" in multi), "multi-color requests must not carry slot");
+
+  for (const support of [false, undefined]) {
+    assert(!("support" in await send({ colorMode: "single", slot: 1, support })), "support is omitted unless true");
+  }
+  assert(!("sizeMm" in await send({ colorMode: "single", slot: 1 })), "sizeMm is omitted when not given");
+
+  assert.equal(bodies.length, 5);
+  assert(bodies.every((body) => !("userId" in body)), "requests must not carry userId");
+  console.log("PASS print request body carries slot/sizeMm/support only when applicable and never userId; fake fetch, real HTTP=0");
+}
+
+// 재출력 어댑터를 가짜 fetch로만 확인한다. 실제 네트워크 요청은 없다.
+async function verifyApiRetryAdapter() {
+  const sent = [];
+  let respond;
+  const { print, api, mock, window } = await loadPrintRuntime({
+    baseUrl: "https://print-retry.invalid",
+    fetchImpl: async (url, options) => {
+      sent.push({ method: options.method, path: new URL(url).pathname, body: options.body, type: options.headers.get("Content-Type") });
+      return respond();
+    },
+  });
+  window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
+  mock.resetMockData("EMPTY");
+  const failed = { id: 7110, artworkName: "Retry fixture", status: "FAILED" };
+
+  respond = () => Response.json({ id: "7111", artworkName: "Retry fixture", status: "PRINTING" }, { status: 201 });
+  const next = await print.retryPrintTask(failed);
+  assert.deepEqual(sent, [{ method: "POST", path: "/api/prints/7110/retry", body: undefined, type: null }]);
+  assert.equal(next.id, 7111, "The response must be normalized to a PrintTask");
+  assert.equal(next.artworkName, "Retry fixture");
+  assert.equal(next.status, "PRINTING");
+
+  for (const [status, message] of [[409, "이미 출력 중인 작업입니다."], [503, "프린터에 연결할 수 없습니다."], [404, "출력 작업을 찾을 수 없습니다."]]) {
+    const before = sent.length;
+    respond = () => Response.json({ message }, { status });
+    await assert.rejects(() => print.retryPrintTask(failed), (error) =>
+      error instanceof api.ApiError && error.status === status && error.data.message === message);
+    assert.equal(sent.length, before + 1, "A rejected retry must not be repeated");
+  }
+  respond = () => Response.json({ jobId: 1 }, { status: 201 });
+  await assert.rejects(() => print.retryPrintTask(failed), /응답 형식/);
+  assert.equal(await mock.fetchMockPrintStatus(), null, "API retry must not touch Mock state");
+  console.log("PASS retry adapter sends one bodyless POST by ID, normalizes the task and propagates 404/409/503; fake fetch, real HTTP=0");
+}
+
+// 실제 마이페이지와 확인 모달 컴포넌트를 VM에서 실행해 재출력 흐름을 확인한다. 브라우저 렌더링은 아니다.
+async function verifyApiRetryFlow() {
+  const jsx = (type, props, key) => ({ type, props, key });
+  const stores = { page: { hooks: [], effects: new Map() }, modal: { hooks: [], effects: new Map() } };
+  let store;
+  let index = 0;
+  const changed = (deps, previous) => !previous || deps.some((dep, i) => dep !== previous.deps[i]);
+  const react = {
+    Suspense: "Suspense",
+    useId: () => "retry-dialog",
+    useState(initial) {
+      const { hooks } = store;
+      const slot = index++;
+      if (!(slot in hooks)) hooks[slot] = typeof initial === "function" ? initial() : initial;
+      return [hooks[slot], (next) => { hooks[slot] = typeof next === "function" ? next(hooks[slot]) : next; }];
+    },
+    useRef(initial) { return store.hooks[index++] ??= { current: initial }; },
+    useCallback(fn, deps) {
+      const slot = index++;
+      if (changed(deps, store.hooks[slot])) store.hooks[slot] = { fn, deps };
+      return store.hooks[slot].fn;
+    },
+    useEffect(setup, deps) {
+      const slot = index++;
+      const previous = store.effects.get(slot);
+      if (changed(deps, previous)) store.effects.set(slot, { deps, cleanup: previous?.cleanup, setup });
+    },
+  };
+  const run = (name, element) => {
+    store = stores[name];
+    index = 0;
+    const tree = element.type(element.props);
+    for (const effect of store.effects.values()) {
+      if (!effect.setup) continue;
+      effect.cleanup?.();
+      effect.cleanup = effect.setup();
+      delete effect.setup;
+    }
+    return tree;
+  };
+  const unmount = (name) => {
+    for (const effect of stores[name].effects.values()) effect.cleanup?.();
+    stores[name] = { hooks: [], effects: new Map() };
+  };
+
+  const auth = { user: { id: "a", userId: "a", name: "A" }, apiSessionId: "session-a", isLoggedIn: true, isRestoring: false };
+  const credentials = (id) => ({ id, accessToken: "token-" + id, refreshToken: "refresh-" + id });
+  let storedSession = credentials("session-a");
+  let current = { id: 7110, artworkName: "Retry fixture", status: "FAILED" };
+  const posts = [];
+  let reads = 0;
+  const timeouts = new Map();
+  const intervals = new Map();
+  const document = { body: { style: {} }, hidden: false, addEventListener() {}, removeEventListener() {} };
+  const runtime = await loadPrintRuntime({
+    baseUrl: "https://mypage-retry.invalid",
+    fetchImpl: async (url, options) => {
+      const { pathname } = new URL(url);
+      if (options.method === "POST") {
+        return new Promise((resolve, reject) => {
+          posts.push({ pathname, body: options.body, authorization: options.headers.get("Authorization"), resolve, reject });
+        });
+      }
+      assert.equal(options.method, "GET");
+      if (pathname === "/api/prints/current") {
+        reads += 1;
+        return Response.json(current);
+      }
+      assert.equal(pathname, "/api/prints/7111");
+      return Response.json({ id: 7111, status: "FAILED", failureReason: "노즐 막힘", stoppedAt: null });
+    },
+    ui: {
+      document,
+      timers: {
+        setTimeout(callback) { const id = Symbol(); timeouts.set(id, callback); return id; },
+        clearTimeout(id) { timeouts.delete(id); },
+        setInterval(callback) { const id = Symbol(); intervals.set(id, callback); return id; },
+        clearInterval(id) { intervals.delete(id); },
+      },
+      stubs: {
+        react,
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
+        "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
+        "next/link": { default: "Link" },
+        "lucide-react": { CircleUserRound: "CircleUserRound" },
+        "@/entities/session": { useAuth: () => auth },
+        "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
+        "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
+        "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
+        "@/shared/ui/use-native-dialog": { useNativeDialog: () => ({ dialogRef: { current: null }, onCancel() {} }) },
+        "@/widgets/header": { Header: "Header" },
+        "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
+        "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
+        "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
+        "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
+      },
+    },
+  });
+  runtime.window.localStorage.getItem = (key) => key === "piston-api-session" ? JSON.stringify(storedSession) : null;
+
+  const render = () => {
+    const content = runtime.MyPage().props.children;
+    return run("page", findElement(content.type(), ({ type }) => type.name === "MyProfilePage"));
+  };
+  const settle = async () => {
+    for (const [id, callback] of timeouts) { timeouts.delete(id); callback(); }
+    for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const named = (tree, name) => findElement(tree, ({ type }) => type === name || type.name === name);
+  const retryButton = (tree) => findElement(tree, ({ type, props }) => type === "button" && props.children === "다시 출력하기");
+  const card = () => named(render(), "PrintStatusSection");
+  const cardRetry = () => { const element = card(); return retryButton(element.type(element.props)); };
+  const modal = () => {
+    const element = named(render(), "PrintRetryApiModal");
+    if (element) return run("modal", element);
+    unmount("modal");
+    return undefined;
+  };
+  const buttons = (tree) => {
+    const row = findElement(tree, ({ props }) => Array.isArray(props.children) && props.children.length === 2 &&
+      props.children.every((child) => child?.type === "button"));
+    return row.props.children;
+  };
+  const alert = (tree) => findElement(tree, ({ props }) => props.role === "alert")?.props.children;
+  const reject = (status, message) => posts.at(-1).resolve(Response.json({ message }, { status }));
+
+  render();
+  await settle();
+  assert.equal(card().props.printTask.status, "FAILED");
+  cardRetry().props.onClick();
+  assert(modal(), "The API confirmation must open");
+  assert(!named(render(), "PrintRetryConfirmModal"), "API mode must not use the Mock printer confirmation");
+  assert.equal(posts.length, 0, "Opening the confirmation must not print");
+
+  // 화면이 다시 그려지기 전의 연속 클릭과, 요청 중 다시 그려진 버튼 클릭을 모두 막는다.
+  const [, confirm] = buttons(modal());
+  confirm.props.onClick();
+  confirm.props.onClick();
+  await settle();
+  assert.equal(posts.length, 1, "Consecutive confirmations must send one request");
+  assert(buttons(modal()).every(({ props }) => props.disabled === true), "Buttons must lock while pending");
+  buttons(modal())[1].props.onClick();
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].pathname, "/api/prints/7110/retry");
+  assert.equal(posts[0].body, undefined);
+  assert.equal(posts[0].authorization, "Bearer token-session-a");
+
+  for (const [status, message] of [[409, "이미 출력 중입니다."], [404, "작업을 찾을 수 없습니다."], [503, "프린터에 연결할 수 없습니다."]]) {
+    const count = posts.length;
+    const readsBefore = reads;
+    reject(status, message);
+    await settle();
+    assert.equal(alert(modal()), message, "The server message must be shown as is");
+    assert.equal(card().props.printTask.status, "FAILED", "An error must not become a success");
+    assert.equal(posts.length, count, "An error must not be retried automatically");
+    assert.equal(reads, readsBefore + 1, "The current print must be read again");
+    buttons(modal())[1].props.onClick();
+    await settle();
+    assert.equal(posts.length, count + 1, "A clear rejection can be confirmed again by the user");
+  }
+
+  posts.at(-1).reject(new Error("Fixture network failure"));
+  await settle();
+  assert.match(alert(modal()), /확인하지 못했어요/);
+  assert.equal(buttons(modal())[1].props.disabled, true, "An uncertain result must not be resent from this dialog");
+  const uncertainCount = posts.length;
+  buttons(modal())[1].props.onClick();
+  await settle();
+  assert.equal(posts.length, uncertainCount);
+  buttons(modal())[0].props.onClick();
+  assert.equal(modal(), undefined);
+
+  cardRetry().props.onClick();
+  buttons(modal())[1].props.onClick();
+  await settle();
+  const readsBeforeSuccess = reads;
+  current = { id: 7111, artworkName: "Retry fixture", status: "PRINTING" };
+  posts.at(-1).resolve(Response.json(current, { status: 201 }));
+  await settle();
+  assert.equal(modal(), undefined, "Success must close the confirmation");
+  assert.equal(card().props.printTask.id, 7111);
+  assert.equal(card().props.printTask.status, "PRINTING");
+  assert.equal(cardRetry(), undefined);
+  assert.equal(reads, readsBeforeSuccess + 1, "Success must refresh the current print");
+
+  // 현재 출력이 사라진 뒤에는 결과 알림에서 다시 출력할 수 있다.
+  const poll = async () => { for (const callback of [...intervals.values()]) callback(); await settle(); };
+  render();
+  current = null;
+  await poll();
+  const notice = named(render(), "PrintFinishNoticeBanner");
+  assert.equal(notice.props.notice.status, "FAILED");
+  notice.props.onRetry();
+  buttons(modal())[1].props.onClick();
+  await settle();
+  assert.equal(posts.at(-1).pathname, "/api/prints/7111/retry");
+
+  // 요청 중 세션이 바뀌면 이전 세션의 응답을 버린다.
+  storedSession = credentials("session-b");
+  posts.at(-1).resolve(Response.json({ id: 7112, artworkName: "Late task", status: "PRINTING" }, { status: 201 }));
+  await settle();
+  assert.equal(card(), undefined, "A late response must not appear in another session");
+  storedSession = credentials("session-a");
+
+  for (const [status, visible] of [["COMPLETED", false], ["CANCELLED", true], ["CANCELED", true], ["PRINTING", false]]) {
+    unmount("modal");
+    unmount("page");
+    current = { id: 7113, artworkName: "Visibility fixture", status };
+    render();
+    await settle();
+    assert.equal(Boolean(cardRetry()), visible, status + " retry visibility");
+  }
+  // 서버 값이 비었거나 0일 때 카드와 상세 모달이 같은 규칙으로 안내하는지 확인한다.
+  const end = "오늘 23:47 완료 예정";
+  for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText] of [
+    ["PRINTING", 0, "", "남은 시간 계산 중", "남은 시간 계산 중"],
+    ["PRINTING", null, null, "남은 시간 계산 중", "남은 시간 계산 중"],
+    ["PRINTING", 0, end, "곧 완료돼요", "곧 완료돼요"],
+    ["PRINTING", 32, "", "약 32분 남음 · 완료 시간 확인 중", "약 32분 남음 (완료 시간 확인 중)"],
+    ["PRINTING", 1, end, "약 1분 남음 · " + end, "약 1분 남음 (" + end + ")"],
+    ["COMPLETED", 0, end, "오늘 23:47 완료", "오늘 23:47 완료"],
+    ["COMPLETED", 0, "2020-01-02T03:04:00", "1/2 03:04 완료", "1/2 03:04 완료"],
+    ["COMPLETED", 0, "", "", "출력이 완료됐어요."],
+  ]) {
+    unmount("modal");
+    unmount("page");
+    current = { id: 7114, artworkName: "Time fixture", status, remainingMinutes, estimatedEndTime };
+    render();
+    await settle();
+    const element = card();
+    assert.equal(named(element.type(element.props), "PrintStatusCardContent").props.remainingText, cardText);
+    element.props.onSelect();
+    const detail = run("modal", named(render(), "PrintStatusDetailModal"));
+    assert(findElement(detail, ({ type, props }) => type === "p" && props.children === modalText), "Detail modal must show: " + modalText);
+    if (status === "PRINTING") {
+      unmount("modal");
+      const inProgress = run("modal", jsx(runtime.PrintInProgressModal, {
+        isOpen: true, onClose() {}, onOpenMyPage() {}, printTask: element.props.printTask,
+      }));
+      assert(findElement(inProgress, ({ type, props }) => type === "p" && props.children === cardText), "Create modal must show: " + cardText);
+    }
+  }
+  // Create 안내는 실제 프린터 이름을 쓰고, 이름이 없으면 일반 문구를 쓴다.
+  for (const [printerName, expected] of [["작업실 프린터", "작업실 프린터"], [undefined, "프린터"], ["", "프린터"], ["  ", "프린터"]]) {
+    unmount("modal");
+    const inProgress = run("modal", jsx(runtime.PrintInProgressModal, {
+      isOpen: true, onClose() {}, onOpenMyPage() {},
+      printTask: { id: 7115, artworkName: "Name fixture", status: "PRINTING", remainingMinutes: 5, estimatedEndTime: "", printerName },
+    }));
+    assert(findElement(inProgress, ({ type, props }) => type === "p" && Array.isArray(props.children) &&
+      props.children.join("") === expected + "에서 Name fixture 출력 중"), "Create modal must name the printer: " + expected);
+  }
+  unmount("modal");
+  console.log("PASS Create in-progress modal shows the task printer name or a generic label");
+  console.log("PASS MyPage card, detail modal and Create in-progress modal share remaining-time and completion wording");
+
+  unmount("page");
+  assert.equal(intervals.size, 0);
+  console.log("PASS MyPage API retry: visibility, single request lock, server messages, uncertain result, refresh, finish notice and session change; fake fetch, real HTTP=0");
 }
 
 async function verifyFrontendContracts() {
@@ -1479,7 +1824,7 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();
