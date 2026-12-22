@@ -68,6 +68,10 @@ export function LoginForm() {
           </button>
         </div>
 
+        <p className="text-xs leading-5 break-keep text-gray-500">
+          아이디: 영문·숫자 4~12자 / 비밀번호: 8~20자, 특수문자 포함
+        </p>
+
         {error && (
           <p role="alert" className="pt-1 text-xs font-medium text-red-500">
             {error}

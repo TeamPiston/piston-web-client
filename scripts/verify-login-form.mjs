@@ -747,4 +747,20 @@ if (!process.argv.includes("--child")) {
       assert.equal(h.requests.length, 2);
     });
   }
+  test("login shows the account rules without blocking input that does not match them", () => {
+    const h = harness();
+    const collect = (tree) => !tree || typeof tree !== "object" ? []
+      : Array.isArray(tree) ? tree.flatMap(collect) : [tree, ...collect(tree.props?.children)];
+    const fields = () => collect(h.tree());
+    assert(fields().some((node) => node.type === "p" &&
+      node.props.children === "아이디: 영문·숫자 4~12자 / 비밀번호: 8~20자, 특수문자 포함"));
+    for (const label of ["아이디", "비밀번호"]) {
+      const field = () => fields().find((node) => node.props?.["aria-label"] === label);
+      field().props.onChange({ target: { value: "a_" } });
+      assert.equal(field().props.value, "a_");
+      for (const name of ["minLength", "maxLength", "pattern"]) assert.equal(field().props[name], undefined);
+    }
+    assert.equal(fields().find((node) => node.props?.type === "submit").props.disabled, false);
+    assertNoTransport(h);
+  });
 }
