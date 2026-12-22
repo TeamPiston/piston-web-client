@@ -70,7 +70,9 @@ export default function CreateWorkspace() {
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
   const [editingHistoryTitle, setEditingHistoryTitle] = useState("");
   const [chatHistories, setChatHistories] = useState(INITIAL_CHAT_HISTORIES);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [historyChoice, setIsHistoryOpen] = useState<boolean | null>(null);
+  // 직접 여닫기 전에는 넓은 화면에서 항상 펼쳐 둔다.
+  const isHistoryOpen = historyChoice ?? isDesktop;
   const {
     messages,
     isLoading,
@@ -194,7 +196,7 @@ export default function CreateWorkspace() {
     resetPrintFlow();
     resetAttachments();
     setCameraDistance(42);
-    setIsHistoryOpen(false);
+    setIsHistoryOpen(null);
   };
 
   const handleStartHistoryEdit = (history: ChatHistory) => {
@@ -244,13 +246,13 @@ export default function CreateWorkspace() {
     <CreateWorkspaceLayout
       isBusy={isLoading}
       resultKey={isGenerated ? selectedVersionId : undefined}
+      onDismissHistory={() => setIsHistoryOpen(false)}
       history={isHistoryOpen && (
         <HistorySidebar
           chatHistories={chatHistories}
           editingHistoryId={editingHistoryId}
           editingHistoryTitle={editingHistoryTitle}
           historyTitleInputRef={historyTitleInputRef}
-          onClose={() => setIsHistoryOpen(false)}
           onEditTitle={handleStartHistoryEdit}
           onSaveTitle={handleSaveHistoryTitle}
           onTitleChange={setEditingHistoryTitle}
@@ -280,7 +282,7 @@ export default function CreateWorkspace() {
           onPaste={handlePaste}
           onRemoveAttachment={handleRemoveAttachment}
           onSubmit={handleSubmit}
-          onToggleHistory={() => setIsHistoryOpen((isOpen) => !isOpen)}
+          onToggleHistory={() => setIsHistoryOpen(!isHistoryOpen)}
         />
       )}
       preview={(

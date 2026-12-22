@@ -114,7 +114,7 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
   }, []);
 
   const clearLocalInputs = useCallback(() => {
-    setHistory((previous) => ({ ...previous, submittedInputs: [] }));
+    setHistory((previous) => ({ ...previous, submittedInputs: [], pendingReplies: [] }));
   }, []);
 
   const refreshLatest = useCallback(() => {

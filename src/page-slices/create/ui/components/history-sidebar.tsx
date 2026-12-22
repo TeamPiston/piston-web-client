@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, X } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ChatHistory } from "../../model/types";
 
@@ -9,7 +9,6 @@ interface HistorySidebarProps {
   editingHistoryId: string | null;
   editingHistoryTitle: string;
   historyTitleInputRef: React.RefObject<HTMLInputElement | null>;
-  onClose: () => void;
   onEditTitle: (history: ChatHistory) => void;
   onNewChat: () => void;
   onSaveTitle: () => void;
@@ -22,7 +21,6 @@ export function HistorySidebar({
   editingHistoryId,
   editingHistoryTitle,
   historyTitleInputRef,
-  onClose,
   onEditTitle,
   onNewChat,
   onSaveTitle,
@@ -30,7 +28,7 @@ export function HistorySidebar({
   onTitleKeyDown,
 }: HistorySidebarProps) {
   return (
-    <HistorySidebarFrame onClose={onClose}>
+    <HistorySidebarFrame>
       <button
         type="button"
         onClick={onNewChat}
@@ -83,21 +81,10 @@ export function HistorySidebar({
   );
 }
 
-export function HistorySidebarFrame({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function HistorySidebarFrame({ children }: { children: ReactNode }) {
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col rounded-r-2xl bg-white px-5 py-6 shadow-lg">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-bold text-gray-950">채팅</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="채팅 히스토리 닫기"
-          title="닫기"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-950"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+    <aside className="flex h-full min-h-0 w-full flex-col rounded-r-2xl bg-white px-5 py-6 shadow-lg xl:rounded-none xl:shadow-none">
+      <h2 className="text-base font-bold text-gray-950">채팅</h2>
       {children}
     </aside>
   );

@@ -5,6 +5,8 @@ import { Header } from "@/widgets/header";
 
 interface CreateWorkspaceLayoutProps {
   history?: ReactNode;
+  /** 좁은 화면에서 목록 바깥을 눌렀을 때 */
+  onDismissHistory?: () => void;
   chat: ReactNode;
   preview: ReactNode;
   versions: ReactNode;
@@ -13,7 +15,7 @@ interface CreateWorkspaceLayoutProps {
   resultKey?: string;
 }
 
-export function CreateWorkspaceLayout({ history, chat, preview, versions, children, isBusy = false, resultKey }: CreateWorkspaceLayoutProps) {
+export function CreateWorkspaceLayout({ history, onDismissHistory, chat, preview, versions, children, isBusy = false, resultKey }: CreateWorkspaceLayoutProps) {
   const contentRef = useRef<HTMLElement>(null);
   const isWaitingRef = useRef(false);
   const previousKeyRef = useRef(resultKey);
@@ -42,7 +44,10 @@ export function CreateWorkspaceLayout({ history, chat, preview, versions, childr
         <div className={`grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-rows-[minmax(0,1fr)] ${history
           ? "xl:grid-cols-[280px_minmax(0,1fr)_280px] 2xl:grid-cols-[320px_minmax(0,1fr)_320px]"
           : "xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_320px]"}`}>
-          <aside aria-hidden={!history} className={history
+          <aside aria-hidden={!history}
+            onClick={(event) => { if (event.target === event.currentTarget) onDismissHistory?.(); }}
+            onKeyDown={(event) => { if (event.key === "Escape") onDismissHistory?.(); }}
+            className={history
             ? "absolute inset-0 z-30 bg-black/10 xl:relative xl:inset-auto xl:z-auto xl:min-h-0 xl:border-r xl:border-gray-200 xl:bg-white"
             : "hidden"}
           >
