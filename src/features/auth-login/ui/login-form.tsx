@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
+import { limitAccountPasswordInput } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled, MOCK_LOGIN_CREDENTIALS } from "@/shared/mock/mock-data";
 import { Button, TextInput } from "@/shared/ui";
 import { DemoNotice } from "@/shared/ui/demo-notice";
@@ -54,7 +55,7 @@ export function LoginForm() {
             type={showPassword ? "text" : "password"}
             aria-label="비밀번호"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => setPassword(limitAccountPasswordInput(e.target.value))}
             placeholder="비밀번호를 입력해 주세요."
             className="pr-12"
           />

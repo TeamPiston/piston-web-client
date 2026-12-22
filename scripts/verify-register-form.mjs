@@ -727,3 +727,17 @@ test("ID and password guidance is always visible and each rule updates while typ
     assert.equal(h.requests.length, 0);
   }
 });
+
+test("password input keeps at most 32 characters and marks 21 to 32 as invalid", () => {
+  for (const mock of [true, false]) {
+    const h = harness({ mock, component: true });
+    const field = () => nodes(h.render()).find((node) => node.props?.id === "register-password");
+    for (const [length, kept, invalid] of [[20, 20, false], [21, 21, true], [32, 32, true], [33, 32, true], [20000, 32, true]]) {
+      field().props.onChange({ target: { value: "!" + "a".repeat(length - 1) } });
+      assert.equal(field().props.value.length, kept);
+      assert.equal(field().props["aria-invalid"], invalid);
+      assert(text(h.render()).includes(kept + " / 20"));
+    }
+    assert.equal(h.requests.length, 0);
+  }
+});

@@ -760,6 +760,11 @@ if (!process.argv.includes("--child")) {
       assert.equal(field().props.value, "a_");
       for (const name of ["minLength", "maxLength", "pattern"]) assert.equal(field().props[name], undefined);
     }
+    for (const [length, kept] of [[32, 32], [33, 32], [20000, 32]]) {
+      const field = () => fields().find((node) => node.props?.["aria-label"] === "비밀번호");
+      field().props.onChange({ target: { value: "a".repeat(length) } });
+      assert.equal(field().props.value.length, kept);
+    }
     assert.equal(fields().find((node) => node.props?.type === "submit").props.disabled, false);
     assertNoTransport(h);
   });
