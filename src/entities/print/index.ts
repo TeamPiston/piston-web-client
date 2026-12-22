@@ -12,5 +12,6 @@ export type {
   PrintFinishStatus,
   PrintModelVersion,
   PrintStatus,
+  PrintTarget,
   PrintTask,
 } from "./model/print";
