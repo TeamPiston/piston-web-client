@@ -201,7 +201,7 @@ export function RegisterForm() {
                 type="button"
                 onClick={togglePasswordVisibility}
                 aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
-                className="text-gray-500 hover:text-gray-700 cursor-pointer"
+                className="-m-2 p-2 text-gray-500 hover:text-gray-700 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

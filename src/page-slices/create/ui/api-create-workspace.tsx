@@ -122,11 +122,12 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
 
 /** 완성된 모델의 출력하기와 Feed 공개 버튼. */
 function CreateModelActions(props: ComponentProps<typeof PrintModelButton>) {
+  // 출력 칸은 [출력 | 다운로드] 2열 격자라 두 버튼을 한 칸으로 묶는다.
   return (
-    <>
+    <div className="min-w-0">
       <PrintModelButton {...props} />
       <PublishArtworkButton meshyTaskId={props.model.id} title={props.model.name} />
-    </>
+    </div>
   );
 }
 
@@ -660,6 +661,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
   return (
     <CreateWorkspaceLayout
+      isBusy={busy}
+      resultKey={model?.id}
       history={showHistory && (
         <HistorySidebarFrame onClose={() => setShowHistory(false)}>
           <button type="button" aria-label="새 작업" onClick={handleNewChat} className="mt-6 flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5]">

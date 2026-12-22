@@ -242,6 +242,8 @@ export default function CreateWorkspace() {
 
   return (
     <CreateWorkspaceLayout
+      isBusy={isLoading}
+      resultKey={isGenerated ? selectedVersionId : undefined}
       history={isHistoryOpen && (
         <HistorySidebar
           chatHistories={chatHistories}

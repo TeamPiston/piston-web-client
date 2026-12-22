@@ -15,8 +15,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Piston",
-  description: "Idea fesival 2026",
+  title: { default: "Piston", template: "%s | Piston" },
+  description: "말 한마디로 3D 모델을 만들고 출력까지. Idea festival 2026",
+  openGraph: {
+    title: "PISTON",
+    description: "말 한마디로 3D 모델을 만들고 출력까지",
+    siteName: "Piston",
+    locale: "ko_KR",
+    type: "website",
+  },
 };
 
 export default function RootLayout({

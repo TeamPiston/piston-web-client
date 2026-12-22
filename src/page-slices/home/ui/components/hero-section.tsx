@@ -6,6 +6,8 @@ import { useStartHref } from "./use-start-href";
 
 export function HeroSection() {
   const startHref = useStartHref();
+  // Feed는 로그인한 사용자만 볼 수 있어, 로그인 전에는 버튼 문구로 알려 준다.
+  const isLoggedIn = startHref === "/create";
 
   return (
     <section className="px-6 py-14 sm:px-8 md:py-16 [@media(max-height:500px)]:py-8 lg:flex lg:min-h-[min(680px,calc(100dvh-var(--header-height)))] lg:items-center">
@@ -27,10 +29,10 @@ export function HeroSection() {
               시작하기
             </Link>
             <Link
-              href="/feed"
+              href={isLoggedIn ? "/feed" : "/login"}
               className="inline-flex h-12 items-center justify-center rounded-xl border border-zinc-200 px-5 sm:px-7 text-[15px] font-semibold text-zinc-800 transition hover:bg-zinc-50"
             >
-              Feed 둘러보기
+              {isLoggedIn ? "Feed 둘러보기" : "로그인하고 Feed 보기"}
             </Link>
           </div>
         </div>
