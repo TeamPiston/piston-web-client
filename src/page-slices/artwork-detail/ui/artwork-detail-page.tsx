@@ -3,7 +3,7 @@
 import { ArrowLeft, Download } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSyncExternalStore, useState } from "react";
+import { useEffect, useSyncExternalStore, useState } from "react";
 import type { ArtworkDetail, FilamentColor } from "@/entities/artwork";
 import { usePrinterQuery } from "@/entities/printer";
 import { usePrinterActions } from "@/features/printer-management";
@@ -11,7 +11,7 @@ import { LikeButton } from "@/features/like-artwork";
 import { PrintSettingsModal } from "@/features/print-artwork";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
-import { getMockPublishedDesignArtwork, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
+import { fetchMockFeedPosts, getMockPublishedDesignArtwork, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
 
 interface ArtworkDetailPageProps {
   artwork: ArtworkDetail;
@@ -54,6 +54,16 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   const { startPrint } = usePrinterActions();
   const [printFailed, setPrintFailed] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [savedLike, setSavedLike] = useState<{ artworkId: string; liked: boolean }>();
+
+  useEffect(() => {
+    let active = true;
+    void fetchMockFeedPosts().then((posts) => {
+      const liked = posts.find((post) => post.id === artwork.id)?.likedByCurrentUser ?? false;
+      if (active) setSavedLike({ artworkId: artwork.id, liked });
+    });
+    return () => { active = false; };
+  }, [artwork.id]);
 
   const stlUrl = artwork.stlUrl ?? FALLBACK_STL_URL;
   const description =
@@ -149,7 +159,16 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
                 </p>
               </div>
 
-              <LikeButton className="h-10 w-10 bg-white" />
+              {savedLike?.artworkId === artwork.id ? (
+                <LikeButton
+                  key={artwork.id}
+                  className="h-10 w-10 bg-white"
+                  artworkId={artwork.id}
+                  initialLiked={savedLike.liked}
+                />
+              ) : (
+                <span aria-hidden="true" className="h-10 w-10 shrink-0" />
+              )}
             </div>
 
             <button
