@@ -160,152 +160,157 @@ export function PrintModelButton({
           ref={dialogRef}
           onCancel={onCancel}
           aria-labelledby={title}
-          className="m-auto max-h-[90dvh] w-[min(92vw,32rem)] overflow-auto rounded-2xl bg-white p-6 backdrop:bg-black/40"
+          className="m-auto max-h-[90dvh] w-[min(92vw,32rem)] flex-col overflow-hidden rounded-2xl bg-white p-6 backdrop:bg-black/40 open:flex"
         >
-          <h2 id={title} className="text-lg font-bold">
+          <h2 id={title} className="shrink-0 text-lg font-bold">
             이 모델을 출력할까요?
           </h2>
-          <p className="mt-2 text-sm text-gray-600">
-            학교 3D 프린터에서 바로 출력이 시작돼요. 베드가 비어 있는지 확인해
-            주세요.
-          </p>
-          <p className="mt-4 font-semibold">{model.name}</p>
-          <div className="my-3 h-52">
-            {mode === "multi" && colorPreview.status === "ready" && renderColorPreview
-              ? renderColorPreview(colorPreview.paint)
-              : preview}
-          </div>
-          {mode === "multi" && (
-            <div className="text-xs text-gray-600" aria-live="polite">
-              {colorPreview.status === "loading" && <p role="status">출력될 색으로 칠하는 중이에요. 잠시만 기다려 주세요.</p>}
-              {colorPreview.status === "error" && <p role="alert" className="text-red-700">{colorPreview.message}</p>}
-              {colorPreview.status === "ready" && (
-                <>
-                  <p>위 미리보기는 실제로 출력될 색이에요. Box에 없는 색은 가장 가까운 색으로 바뀌어요.</p>
-                  <ul className="mt-1 flex flex-wrap gap-3" aria-label="색별 비율">
-                    {colorPreview.preview.palette.map(({ slot, color }, index) => (
-                      <li key={slot} className="inline-flex items-center gap-1">
-                        <span className="h-3 w-3 rounded-full border border-gray-300" style={{ backgroundColor: color }} aria-hidden="true" />
-                        {slot + 1}번 {colorPreview.shares[index]}%
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
+          {/* 낮은 화면에서는 본문만 스크롤하고 아래 버튼은 항상 보이게 한다. */}
+          <div className="-mx-6 mt-2 min-h-0 overflow-y-auto px-6">
+            <p className="text-sm text-gray-600">
+              학교 3D 프린터에서 바로 출력이 시작돼요. 베드가 비어 있는지 확인해
+              주세요.
+            </p>
+            <p className="mt-4 font-semibold">{model.name}</p>
+            <div className="my-3 h-52">
+              {mode === "multi" && colorPreview.status === "ready" && renderColorPreview
+                ? renderColorPreview(colorPreview.paint)
+                : preview}
             </div>
-          )}
-          <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
-            <legend className="text-sm font-semibold">출력 색</legend>
-            <label className={`mt-2 flex items-center gap-2 text-sm ${noSingleSlot ? "text-gray-400" : ""}`}>
-              <input type="radio" name="color-mode" checked={mode === "single"} disabled={noSingleSlot}
-                onChange={() => setColorMode("single")} />
-              {singleSlot ? `단색 (Box ${singleSlot.slot + 1}번 칸)` : "단색"}
-              {singleSlot && <SlotChip slot={singleSlot} />}
-            </label>
-            {mode === "single" && colorSlots.length > 0 && (
-              <ul className="mt-2 ml-6 flex flex-wrap gap-3" aria-label="단색으로 출력할 Box 칸">
-                {colorSlots.map((slot) => (
-                  <li key={slot.slot}>
-                    <label className="inline-flex items-center gap-1 text-sm">
-                      <input type="radio" name="single-slot" checked={singleSlot?.slot === slot.slot}
-                        onChange={() => setChosenSlot(slot.slot)} />
+            {mode === "multi" && (
+              <div className="text-xs text-gray-600" aria-live="polite">
+                {colorPreview.status === "loading" && <p role="status">출력될 색으로 칠하는 중이에요. 잠시만 기다려 주세요.</p>}
+                {colorPreview.status === "error" && <p role="alert" className="text-red-700">{colorPreview.message}</p>}
+                {colorPreview.status === "ready" && (
+                  <>
+                    <p>위 미리보기는 실제로 출력될 색이에요. Box에 없는 색은 가장 가까운 색으로 바뀌어요.</p>
+                    <ul className="mt-1 flex flex-wrap gap-3" aria-label="색별 비율">
+                      {colorPreview.preview.palette.map(({ slot, color }, index) => (
+                        <li key={slot} className="inline-flex items-center gap-1">
+                          <span className="h-3 w-3 rounded-full border border-gray-300" style={{ backgroundColor: color }} aria-hidden="true" />
+                          {slot + 1}번 {colorPreview.shares[index]}%
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+            <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
+              <legend className="text-sm font-semibold">출력 색</legend>
+              <label className={`mt-2 flex items-center gap-2 text-sm ${noSingleSlot ? "text-gray-400" : ""}`}>
+                <input type="radio" name="color-mode" checked={mode === "single"} disabled={noSingleSlot}
+                  onChange={() => setColorMode("single")} />
+                {singleSlot ? `단색 (Box ${singleSlot.slot + 1}번 칸)` : "단색"}
+                {singleSlot && <SlotChip slot={singleSlot} />}
+              </label>
+              {mode === "single" && colorSlots.length > 0 && (
+                <ul className="mt-2 ml-6 flex flex-wrap gap-3" aria-label="단색으로 출력할 Box 칸">
+                  {colorSlots.map((slot) => (
+                    <li key={slot.slot}>
+                      <label className="inline-flex items-center gap-1 text-sm">
+                        <input type="radio" name="single-slot" checked={singleSlot?.slot === slot.slot}
+                          onChange={() => setChosenSlot(slot.slot)} />
+                        <SlotChip slot={slot} showLabel />
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <label className={`mt-2 flex items-center gap-2 text-sm ${canPrintInColor ? "" : "text-gray-400"}`}>
+                <input type="radio" name="color-mode" checked={mode === "multi"} disabled={!canPrintInColor}
+                  onChange={() => {
+                    setColorMode("multi");
+                    if (colorPreview.status !== "ready") setColorPreview({ status: "loading" });
+                  }} />
+                컬러 (모델 색을 Box 색에 맞춰 출력)
+              </label>
+              {box.status === "ready" && box.slots.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-2" aria-label="프린터 Box 필라멘트">
+                  {box.slots.map((slot) => (
+                    <li key={slot.slot} className={usableForColor(slot) ? "" : "opacity-40"}>
                       <SlotChip slot={slot} showLabel />
-                    </label>
-                  </li>
-                ))}
-              </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-xs text-gray-500">
+                {box.status === "loading" && "프린터 Box 상태를 확인하고 있어요."}
+                {box.status === "error" && "프린터 Box 상태를 확인하지 못해 단색으로만 출력할 수 있어요."}
+                {noSingleSlot && "꽂힌 PLA 칸이 없습니다. 프린터 Box에 PLA 필라멘트를 꽂은 뒤 다시 열어 주세요."}
+                {box.status === "ready" && !model.colored && "이 모델은 색 정보가 없어 단색으로만 출력할 수 있어요."}
+                {box.status === "ready" && model.colored && colorSlots.length < 2 &&
+                  "컬러로 출력하려면 Box에 PLA 필라멘트가 2개 이상 꽂혀 있어야 해요."}
+                {mode === "multi" &&
+                  "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 색이 바뀔 때마다 필라멘트를 교체해서 단색보다 몇 배 오래 걸려요."}
+              </p>
+            </fieldset>
+            <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
+              <legend className="text-sm font-semibold">크기와 서포트</legend>
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                가장 긴 변
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_SIZE_MM}
+                  max={MAX_SIZE_MM}
+                  step={1}
+                  value={sizeText}
+                  onChange={(event) => setSizeText(event.target.value)}
+                  aria-invalid={sizeMm === null}
+                  aria-describedby={`${title}-size`}
+                  className="h-9 w-24 rounded-lg border border-gray-300 px-2 text-right"
+                />
+                mm
+              </label>
+              <p id={`${title}-size`} className={`mt-1 text-xs ${sizeMm === null ? "text-red-700" : "text-gray-500"}`}
+                role={sizeMm === null ? "alert" : undefined}>
+                {MIN_SIZE_MM}~{MAX_SIZE_MM}mm 사이의 정수로 입력해 주세요. 기본값은 {DEFAULT_SIZE_MM}mm예요.
+              </p>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={support} onChange={(event) => setSupport(event.target.checked)} />
+                서포트 사용
+              </label>
+              <p className="mt-1 text-xs text-gray-500">
+                체크하면 자동 서포트(트리)를 넣습니다. 날개·팔처럼 공중에 뜬 부분이 있는 모델에 권장합니다.
+              </p>
+            </fieldset>
+          </div>
+          <div className="mt-4 shrink-0">
+            {state === "pending" && (
+              <p role="status" className="mb-3 text-sm">
+                출력 요청을 보내는 중이에요.
+              </p>
             )}
-            <label className={`mt-2 flex items-center gap-2 text-sm ${canPrintInColor ? "" : "text-gray-400"}`}>
-              <input type="radio" name="color-mode" checked={mode === "multi"} disabled={!canPrintInColor}
-                onChange={() => {
-                  setColorMode("multi");
-                  if (colorPreview.status !== "ready") setColorPreview({ status: "loading" });
-                }} />
-              컬러 (모델 색을 Box 색에 맞춰 출력)
-            </label>
-            {box.status === "ready" && box.slots.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-2" aria-label="프린터 Box 필라멘트">
-                {box.slots.map((slot) => (
-                  <li key={slot.slot} className={usableForColor(slot) ? "" : "opacity-40"}>
-                    <SlotChip slot={slot} showLabel />
-                  </li>
-                ))}
-              </ul>
+            {state === "accepted" && (
+              <p role="status" className="mb-3 text-sm text-green-700">
+                출력 요청이 접수됐어요. 마이페이지에서 진행 상황을 볼 수 있어요.
+              </p>
             )}
-            <p className="mt-2 text-xs text-gray-500">
-              {box.status === "loading" && "프린터 Box 상태를 확인하고 있어요."}
-              {box.status === "error" && "프린터 Box 상태를 확인하지 못해 단색으로만 출력할 수 있어요."}
-              {noSingleSlot && "꽂힌 PLA 칸이 없습니다. 프린터 Box에 PLA 필라멘트를 꽂은 뒤 다시 열어 주세요."}
-              {box.status === "ready" && !model.colored && "이 모델은 색 정보가 없어 단색으로만 출력할 수 있어요."}
-              {box.status === "ready" && model.colored && colorSlots.length < 2 &&
-                "컬러로 출력하려면 Box에 PLA 필라멘트가 2개 이상 꽂혀 있어야 해요."}
-              {mode === "multi" &&
-                "Box에 꽂힌 PLA 색 중 가장 가까운 색으로 칠해요. 색이 바뀔 때마다 필라멘트를 교체해서 단색보다 몇 배 오래 걸려요."}
-            </p>
-          </fieldset>
-          <fieldset className="mt-4" disabled={state === "pending" || state === "accepted"}>
-            <legend className="text-sm font-semibold">크기와 서포트</legend>
-            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-              가장 긴 변
-              <input
-                type="number"
-                inputMode="numeric"
-                min={MIN_SIZE_MM}
-                max={MAX_SIZE_MM}
-                step={1}
-                value={sizeText}
-                onChange={(event) => setSizeText(event.target.value)}
-                aria-invalid={sizeMm === null}
-                aria-describedby={`${title}-size`}
-                className="h-9 w-24 rounded-lg border border-gray-300 px-2 text-right"
-              />
-              mm
-            </label>
-            <p id={`${title}-size`} className={`mt-1 text-xs ${sizeMm === null ? "text-red-700" : "text-gray-500"}`}
-              role={sizeMm === null ? "alert" : undefined}>
-              {MIN_SIZE_MM}~{MAX_SIZE_MM}mm 사이의 정수로 입력해 주세요. 기본값은 {DEFAULT_SIZE_MM}mm예요.
-            </p>
-            <label className="mt-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={support} onChange={(event) => setSupport(event.target.checked)} />
-              서포트 사용
-            </label>
-            <p className="mt-1 text-xs text-gray-500">
-              체크하면 자동 서포트(트리)를 넣습니다. 날개·팔처럼 공중에 뜬 부분이 있는 모델에 권장합니다.
-            </p>
-          </fieldset>
-          {state === "pending" && (
-            <p role="status" className="text-sm">
-              출력 요청을 보내는 중이에요.
-            </p>
-          )}
-          {state === "accepted" && (
-            <p role="status" className="text-sm text-green-700">
-              출력 요청이 접수됐어요. 마이페이지에서 진행 상황을 볼 수 있어요.
-            </p>
-          )}
-          {state === "failed" && (
-            <p role="alert" className="text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-3">
-            <button
-              ref={closeButton}
-              type="button"
-              onClick={close}
-              disabled={state === "pending"}
-              className="rounded-lg border px-3 py-2"
-            >
-              닫기
-            </button>
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={state === "pending" || state === "accepted" || !canSubmit}
-              className="rounded-lg bg-[#5a7bff] px-3 py-2 font-semibold text-white disabled:opacity-50"
-            >
-              출력하기
-            </button>
+            {state === "failed" && (
+              <p role="alert" className="mb-3 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                ref={closeButton}
+                type="button"
+                onClick={close}
+                disabled={state === "pending"}
+                className="rounded-lg border px-3 py-2"
+              >
+                닫기
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={state === "pending" || state === "accepted" || !canSubmit}
+                className="rounded-lg bg-[#5a7bff] px-3 py-2 font-semibold text-white disabled:opacity-50"
+              >
+                출력하기
+              </button>
+            </div>
           </div>
         </dialog>
       )}
