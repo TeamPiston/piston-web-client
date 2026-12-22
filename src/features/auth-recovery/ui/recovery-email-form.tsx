@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { Button, TextInput } from "@/shared/ui";
@@ -16,6 +16,17 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
   const [email, setEmail] = useState("");
   const [isSubmitted, setIsSubmitted] = useState(false);
   const { error, setError, isSubmitting, submit } = useRecoveryRequest();
+
+  const links = password
+    ? [
+        { href: "/find-id", label: "아이디 찾기" },
+        { href: "/register", label: "회원가입" },
+        { href: "/reset-password", label: "재설정 코드 입력" },
+      ]
+    : [
+        { href: "/find-pwd", label: "비밀번호 찾기" },
+        { href: "/register", label: "회원가입" },
+      ];
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -78,17 +89,12 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
       </form>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] font-medium text-gray-500">
-        <Link href="/find-id" className="hover:text-gray-800 transition-colors">아이디 찾기</Link>
-        <span aria-hidden="true" className="w-[1px] h-3 bg-gray-200" />
-        <Link href="/find-pwd" className="hover:text-gray-800 transition-colors">비밀번호 찾기</Link>
-        <span aria-hidden="true" className="w-[1px] h-3 bg-gray-200" />
-        <Link href="/register" className="hover:text-gray-800 transition-colors">회원가입</Link>
-        {password && (
-          <>
-            <span aria-hidden="true" className="w-[1px] h-3 bg-gray-200" />
-            <Link href="/reset-password" className="hover:text-gray-800 transition-colors">재설정 코드 입력</Link>
-          </>
-        )}
+        {links.map((link, index) => (
+          <Fragment key={link.href}>
+            {index > 0 && <span aria-hidden="true" className="w-[1px] h-3 bg-gray-200" />}
+            <Link href={link.href} className="hover:text-gray-800 transition-colors">{link.label}</Link>
+          </Fragment>
+        ))}
       </div>
     </div>
   );

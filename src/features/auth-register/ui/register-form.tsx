@@ -135,7 +135,7 @@ export function RegisterForm() {
               />
             </div>
           </div>
-          {!isMockMode && <p className="text-xs text-gray-500">인증코드는 회원가입 제출 시 서버에서 확인합니다.</p>}
+          {!isMockMode && <p className="text-xs text-gray-500">인증번호는 회원가입 제출 시 서버에서 확인합니다.</p>}
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -173,7 +173,7 @@ export function RegisterForm() {
             <label htmlFor="register-password" className="font-medium text-[#171717]">비밀번호</label>
           </div>
           <p id="register-password-policy" className={passwordTouched && !passwordValid && password.length > 0
-            ? "text-[11px] font-medium text-red-500" : "text-xs text-gray-600"}>
+            ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
             {ACCOUNT_PASSWORD_GUIDANCE}
           </p>
           <div className="relative">
@@ -208,9 +208,6 @@ export function RegisterForm() {
               </span>
             </div>
           </div>
-          <p className="text-[11px] text-blue-600 font-medium mt-0.5 ml-auto select-none">
-            ★ 특수문자를 1개 이상 포함해 주세요.
-          </p>
         </div>
 
         <button
