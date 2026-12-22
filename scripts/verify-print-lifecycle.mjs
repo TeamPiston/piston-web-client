@@ -211,6 +211,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./api-design-section": { ApiDesignSection: "ApiDesignSection" },
         "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
@@ -366,11 +367,10 @@ async function verifyMyPageSafety(mock = false, designRestore) {
     console.log("PASS MyPage Mock card and detail pass the selected v1/v3 STL, scale and color to the viewer");
     return;
   }
-  const designNotice = "디자인 관리 기능 준비 중";
   // Evaluate the page before its first effect, including the initial render on refresh.
   assert(!named(beforeLoad, "CreatedDesignSection"), "API entry exposed Mock design cards");
   assert(!named(beforeLoad, "DesignDetailModal"), "API entry exposed Mock design actions");
-  assert(findElement(beforeLoad, ({ props }) => props.children === designNotice));
+  assert(named(beforeLoad, "ApiDesignSection"), "API entry hid the account design list");
   await load();
   const printing = statusCard();
   assert.equal(printing.props.printTask.artworkName, "Task for Bearer token-session-a");
@@ -430,7 +430,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert.equal(statusCard().props.printTask.artworkName, "Task for Bearer token-session-b");
   clearPage();
   holdNextRead = true;
-  assert(findElement(render(), ({ props }) => props.children === designNotice));
+  assert(findElement(render(), ({ type }) => type?.name === "ApiDesignSection" || type === "ApiDesignSection"));
   await load();
   assert.equal(typeof finishRead, "function");
   storedSession = credentials("session-b-new-login");
@@ -1117,6 +1117,7 @@ async function verifyApiRetryFlow() {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./api-design-section": { ApiDesignSection: "ApiDesignSection" },
         "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },

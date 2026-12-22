@@ -28,6 +28,7 @@ import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { usePrintFinishNotice } from "../model/use-print-finish-notice";
+import { ApiDesignSection } from "./api-design-section";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
 import { PrintFinishNoticeBanner } from "./print-finish-notice";
@@ -224,6 +225,8 @@ function MyProfilePage() {
     if (needsNewRead && !hidden) void loadCurrentPrint(true);
   }, [apiSessionId, isLoggedIn, isMock, isRestoring, observePrintFinish, userId]);
 
+  const refreshPrint = useCallback(() => void loadCurrentPrint(), [loadCurrentPrint]);
+
   useEffect(() => {
     const reads: PrintReads = { pending: null, resume: "none", isPrinting: null };
     printReads.current = reads;
@@ -323,7 +326,7 @@ function MyProfilePage() {
 
   return (
     <>
-      <main className="mx-auto flex min-h-[calc(100dvh-var(--header-height))] w-full max-w-[1264px] flex-1 flex-col px-4 py-10 sm:px-8 xl:h-[calc(100dvh-var(--header-height))] xl:min-h-0 xl:flex-none xl:overflow-y-auto">
+      <main className="no-scrollbar mx-auto flex min-h-[calc(100dvh-var(--header-height))] w-full max-w-[1264px] flex-1 flex-col px-4 py-10 sm:px-8 xl:max-w-none xl:px-[max(2rem,calc((100%-75rem)/2))] xl:h-[calc(100dvh-var(--header-height))] xl:min-h-0 xl:flex-none xl:overflow-y-auto">
         <section className="flex flex-col gap-6 rounded-2xl border border-gray-300 bg-white px-6 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-10">
           <div className="flex min-w-0 items-center gap-6">
             <CircleUserRound
@@ -412,14 +415,7 @@ function MyProfilePage() {
               setSelectedDesign(design);
             }}
           />
-        ) : (
-          <section className="mt-14 pb-12">
-            <h2 className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
-            <p className="mt-6 rounded-2xl border border-gray-300 bg-white px-5 py-4 text-sm text-gray-500">
-              디자인 관리 기능 준비 중
-            </p>
-          </section>
-        )}
+        ) : <ApiDesignSection onPrintClose={refreshPrint} />}
       </main>
       {isMock && (
         <DesignDetailModal
