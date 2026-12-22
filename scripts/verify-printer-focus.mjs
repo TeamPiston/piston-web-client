@@ -69,6 +69,7 @@ function modalHarness({ print = false, myPage = null } = {}) {
       if (specifier === "@/features/printer-webcam") return { PrinterWebcam: "PrinterWebcam" };
       if (specifier === "@/entities/session") return { AccountDeletionSessionChangedError: class extends Error {} };
       if (specifier === "@/shared/ui" || specifier === "@/shared/ui/use-native-dialog") return load(fileURLToPath(new URL("../src/shared/ui/use-native-dialog.ts", import.meta.url)));
+      if (specifier === "../model/print-time-text") return load(fileURLToPath(new URL("../src/page-slices/mypage/model/print-time-text.ts", import.meta.url)));
       if (specifier === "./delete-design-confirm-modal") return load(fileURLToPath(new URL("../src/page-slices/mypage/ui/delete-design-confirm-modal.tsx", import.meta.url)));
       if (specifier === "lucide-react") return { X: "X", Move: "Move", Download: "Download" };
       assert.equal(specifier, "react");

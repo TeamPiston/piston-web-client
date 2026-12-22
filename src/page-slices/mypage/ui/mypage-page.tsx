@@ -27,6 +27,7 @@ import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { usePrintFinishNotice } from "../model/use-print-finish-notice";
+import { getPrintTimeText } from "../model/print-time-text";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
 import { PrintFinishNoticeBanner } from "./print-finish-notice";
@@ -516,9 +517,8 @@ function PrintStatusSection({
   // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
   const showLiveCamera = !isMockModeEnabled() && printTask.status === "PRINTING";
   const progress = Math.min(100, Math.max(0, printTask.progress));
-  const remainingText = isCompleted
-    ? printTask.estimatedEndTime
-    : `약 ${printTask.remainingMinutes}분 남음 · ${printTask.estimatedEndTime}`;
+  const timeText = getPrintTimeText(printTask);
+  const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
   const content = (
     <PrintStatusCardContent
       isCompleted={isCompleted}
