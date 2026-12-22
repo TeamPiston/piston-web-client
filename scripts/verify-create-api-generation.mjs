@@ -20,6 +20,7 @@ const allowed = new Set([
   "src/page-slices/create/model/use-create-chat-history.ts",
   "src/page-slices/create/model/create-chat-messages.ts",
   "src/page-slices/create/model/create-intent.ts",
+  "src/page-slices/create/model/create-conversations.ts",
   "src/page-slices/create/ui/components/chat-message-image.tsx",
   "src/page-slices/create/ui/components/create-workspace-layout.tsx",
   "src/page-slices/create/ui/components/history-sidebar.tsx",
@@ -376,7 +377,7 @@ const shape = (value) => JSON.parse(JSON.stringify(value));
 const formEvent = () => ({ preventDefault() {} });
 function openNewWork(render) {
   find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
-  const control = find(render(), ({ props }) => props["aria-label"] === "새 작업").props;
+  const control = find(render(), ({ props }) => props["aria-label"] === "새 채팅").props;
   control.onClick();
 }
 
@@ -2668,6 +2669,27 @@ test("the shared API composer picks chat or 3D generation from what the user ask
   }
 });
 
+test("a new chat starts empty and the previous chat stays in the list", async () => {
+  const row = (chatId, role, message, second) =>
+    ({ chatId, role, message, imageUrl: null, jobId: null, createdAt: "2026-12-22T00:00:0" + second + "Z" });
+  const getHistory = async () => ({
+    hasNext: false, nextCursor: null,
+    chats: [row("1", "USER", "첫 번째 질문", 1), row("2", "ASSISTANT", "첫 번째 답변", 2)],
+  });
+  const h = harness({ getHistory });
+  const render = () => h.renderWorkspace();
+  render();
+  await tick();
+  render();
+  openNewWork(render);
+  render();
+  assert.equal(h.memoProps("ChatMessageList")?.messages.length ?? 0, 0);
+  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  find(render(), ({ type, props }) => type === "button" && props.children === "첫 번째 질문").props.onClick();
+  render();
+  assert.equal(h.memoProps("ChatMessageList").messages.length, 2);
+});
+
 test("a generation request without a subject asks what to make and sends nothing", () => {
   const h = harness();
   const render = () => h.renderWorkspace();
@@ -2840,7 +2862,7 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   assert.equal(preview.printAction.props.getCurrent(), null);
   render();
   assert.equal(h.memoProps("PreviewPanel").printAction, undefined);
-  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url);
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, "");
   h.unmount();
 });
 

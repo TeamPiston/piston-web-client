@@ -387,7 +387,7 @@ for (const desktop of [false, true]) {
     chat = findProps(harness.render(), "ChatPanel");
     chat.onRemoveAttachment(chat.attachedImages[0].id);
     chat.onFileChange(selectFiles([imageFile(), imageFile(), imageFile()]));
-    chat.onToggleHistory();
+    if (!desktop) chat.onToggleHistory(); // 넓은 화면은 처음부터 펼쳐져 있다.
     const tree = harness.render();
     chat = findProps(tree, "ChatPanel");
     assert.equal(chat.attachmentError, "사진은 최대 2장까지 첨부할 수 있어요.");
