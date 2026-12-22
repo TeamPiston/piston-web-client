@@ -29,7 +29,7 @@ export function CTASection() {
           href={startHref}
           className="mt-10 inline-flex h-14 items-center justify-center rounded-xl bg-[#5B7FFF] px-9 text-sm font-extrabold text-white shadow-sm shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-[#4a6ee5] hover:shadow-md"
         >
-          프로세스 시작하기
+          시작하기
         </Link>
       </div>
     </section>
