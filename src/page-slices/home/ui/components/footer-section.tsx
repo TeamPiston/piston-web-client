@@ -18,8 +18,8 @@ export function FooterSection() {
             아이디어가 출력이 되는 가장 빠른 방법
           </p>
           <p className="mt-3 max-w-md text-xs font-medium leading-6 text-zinc-500">
-            말로 설명하면 AI가 3D 모델을 만들고, 출력 가능한지 검증한 뒤
-            연결된 프린터로 바로 출력하는 서비스입니다.
+            말로 설명하면 AI가 3D 모델을 만들고, 연결된 프린터로 바로
+            출력하는 서비스입니다.
           </p>
         </div>
         <nav className="flex flex-col gap-3 text-xs font-semibold text-zinc-500">

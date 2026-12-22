@@ -1,51 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useAuth } from "@/entities/session";
-import { PistonLogo } from "@/shared/ui";
+import { PrintIllustration } from "./print-illustration";
+import { useStartHref } from "./use-start-href";
 
 export function HeroSection() {
-  const { isLoggedIn } = useAuth();
-  const [isMounted, setIsMounted] = useState(false);
-
-  useEffect(() => {
-    const frameId = window.requestAnimationFrame(() => setIsMounted(true));
-
-    return () => window.cancelAnimationFrame(frameId);
-  }, []);
-
-  const startHref = isMounted && isLoggedIn ? "/create" : "/login";
+  const startHref = useStartHref();
 
   return (
-    <section className="relative flex min-h-[min(620px,calc(100dvh-var(--header-height)))] items-center justify-center overflow-hidden bg-gradient-to-br from-sky-100 via-white to-teal-50 px-6 py-16 text-center sm:min-h-[clamp(480px,calc(100dvh-var(--header-height)),720px)]">
-      <div
-        aria-hidden
-        className="absolute -left-24 -top-24 h-[30rem] w-[30rem] rounded-full border border-white/60 bg-sky-200/20 blur-[1px]"
-      />
-      <div
-        aria-hidden
-        className="absolute bottom-[-10rem] right-[12%] h-[34rem] w-[34rem] rounded-full border border-white/70 bg-teal-100/50 blur-[1px]"
-      />
-      <div
-        aria-hidden
-        className="absolute left-1/2 top-1/2 h-[28rem] w-[28rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/30 blur-3xl"
-      />
-
-      <div className="relative z-10 flex w-full max-w-4xl flex-col items-center">
-        <PistonLogo height={40} />
-        <p className="mt-10 text-base font-semibold leading-8 text-zinc-700 sm:text-lg">
-          PISTON은 AI 챗봇을 활용하여 자연어로 3D 프린팅을 쉽게 도와주는
-          서비스입니다.{" "}
-          <br className="hidden sm:block" />
-          복잡한 3D 프린터 지식 없이 한 문장으로 아이디어를 출력해 보세요.
-        </p>
-        <Link
-          href={startHref}
-          className="mt-14 inline-flex h-12 items-center justify-center rounded-xl border border-zinc-200 bg-white px-8 text-sm font-semibold text-zinc-800 shadow-sm transition hover:-translate-y-0.5 hover:border-[#5B7FFF] hover:text-[#4b6fff] hover:shadow-md"
-        >
-          시작하기
-        </Link>
+    <section className="px-6 py-14 sm:px-8 md:py-16 [@media(max-height:500px)]:py-8 lg:flex lg:min-h-[min(680px,calc(100dvh-var(--header-height)))] lg:items-center">
+      <div className="mx-auto grid w-full max-w-[1040px] grid-cols-1 items-center gap-12 md:grid-cols-2 md:gap-8 lg:gap-16">
+        <div className="text-center md:text-left">
+          <h1 className="text-[40px] font-bold leading-[1.2] tracking-tight text-zinc-950 lg:text-[60px]">
+            말 한마디로
+            <br />
+            3D 출력까지
+          </h1>
+          <p className="mx-auto mt-6 max-w-[400px] text-base leading-8 text-zinc-600 md:mx-0 lg:text-lg lg:leading-9">
+            만들고 싶은 걸 적으면 AI가 3D 모델을 만들고, 연결해 둔 프린터에서 바로 출력해요.
+          </p>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3 md:justify-start">
+            <Link
+              href={startHref}
+              className="inline-flex h-13 items-center justify-center rounded-xl bg-[#5a7bff] px-7 sm:px-9 text-base font-semibold text-white transition hover:bg-[#4a6ee5]"
+            >
+              시작하기
+            </Link>
+            <Link
+              href="/feed"
+              className="inline-flex h-13 items-center justify-center rounded-xl border border-zinc-200 px-5 sm:px-7 text-base font-semibold text-zinc-800 transition hover:bg-zinc-50"
+            >
+              Feed 둘러보기
+            </Link>
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-[480px]">
+          <PrintIllustration />
+        </div>
       </div>
     </section>
   );

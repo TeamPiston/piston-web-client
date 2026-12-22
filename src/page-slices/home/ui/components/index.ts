@@ -1,5 +1,4 @@
-export { CTASection } from "./cta-section";
-export { FeatureSection } from "./feature-section";
+export { FaqSection } from "./faq-section";
 export { FooterSection } from "./footer-section";
 export { HeroSection } from "./hero-section";
-export { ProcessSection } from "./process-section";
+export { StepsSection } from "./steps-section";

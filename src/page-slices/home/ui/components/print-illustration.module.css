@@ -1,0 +1,31 @@
+/* 기본 상태는 출력이 끝난 모습. 움직임을 줄이도록 설정한 사용자에게는 이대로 보인다. */
+@media (prefers-reduced-motion: no-preference) {
+  .layers {
+    animation: grow 7s linear infinite;
+    transform-box: fill-box;
+    transform-origin: bottom;
+  }
+
+  .gantry {
+    animation: rise 7s linear infinite;
+  }
+
+  .head {
+    animation: sweep 0.9s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes grow {
+  0% { transform: scaleY(0); }
+  80%, 100% { transform: scaleY(1); }
+}
+
+@keyframes rise {
+  0% { transform: translateY(216px); }
+  80%, 100% { transform: translateY(0); }
+}
+
+@keyframes sweep {
+  from { transform: translateX(-96px); }
+  to { transform: translateX(96px); }
+}
