@@ -26,8 +26,10 @@ import { DemoNotice } from "@/shared/ui/demo-notice";
 import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
+import { usePrintFinishNotice } from "../model/use-print-finish-notice";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
+import { PrintFinishNoticeBanner } from "./print-finish-notice";
 import { PrintRetryConfirmModal } from "./print-retry-confirm-modal";
 import { ApiPrinterManagementPage, PrinterManagementPage } from "./printer-management-page";
 import { PrintStatusDetailModal } from "./print-status-detail-modal";
@@ -97,6 +99,8 @@ function MyProfilePage() {
     (deletionConfirmation.userId !== user?.userId || deletionConfirmation.sessionId !== apiSessionId);
 
   const closeDesignModal = useCallback(() => setSelectedDesign(null), []);
+  const { notice: printFinishNotice, observe: observePrintFinish, dismiss: dismissPrintFinish } =
+    usePrintFinishNotice(apiSessionId);
 
   useEffect(() => {
     if (!isMock) return;
@@ -206,13 +210,15 @@ function MyProfilePage() {
         selectedTask && selectedTask.id === task?.id ? task : null,
       );
       setPrintLoadError(null);
+      // 진행 중이던 출력이 사라진 순간에만 결과를 한 번 조회해 알린다(API 모드).
+      if (!isMock) observePrintFinish(task, snapshot);
     }
     setIsPrintLoading(false);
 
     // Only a newer return queued behind this read may request another GET now.
     // A transient failure alone waits for the next hide/return or existing active poll.
     if (needsNewRead && !hidden) void loadCurrentPrint(true);
-  }, [apiSessionId, isLoggedIn, isMock, isRestoring, userId]);
+  }, [apiSessionId, isLoggedIn, isMock, isRestoring, observePrintFinish, userId]);
 
   useEffect(() => {
     const reads: PrintReads = { pending: null, resume: "none", isPrinting: null };
@@ -328,6 +334,7 @@ function MyProfilePage() {
           </div>
         </section>
 
+        {printFinishNotice && <PrintFinishNoticeBanner notice={printFinishNotice} onDismiss={dismissPrintFinish} />}
         {printTask === undefined && (
           <PrintLoadState
             error={printLoadError}

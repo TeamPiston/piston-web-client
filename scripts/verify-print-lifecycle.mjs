@@ -25,6 +25,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     ...(ui ? [
       "src/page-slices/mypage/ui/mypage-page.tsx",
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
+      "src/page-slices/mypage/model/use-print-finish-notice.ts",
       "src/shared/ui/use-native-dialog.ts",
     ] : []),
   ];
@@ -204,6 +205,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
       },
