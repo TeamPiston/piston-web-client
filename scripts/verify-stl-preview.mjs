@@ -488,7 +488,7 @@ test("starting a new Create conversation discards the rejected lazy viewer", asy
   assert.equal(f.imports.length, 2);
 });
 
-function createFeedCard({ supportsIntersectionObserver = true } = {}) {
+function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = {}) {
   const observers = [];
   const frames = new Map();
   const states = [];
@@ -496,6 +496,7 @@ function createFeedCard({ supportsIntersectionObserver = true } = {}) {
   let stateIndex = 0;
   let refIndex = 0;
   let effect;
+  let effectDeps;
   let updates = 0;
   let frameId = 0;
 
@@ -517,7 +518,7 @@ function createFeedCard({ supportsIntersectionObserver = true } = {}) {
         const index = refIndex++;
         return refs[index] ??= { current: {} };
       },
-      useEffect: setup => { effect = setup; },
+      useEffect: (setup, deps) => { effect = setup; effectDeps = deps; },
       useState: initial => {
         const index = stateIndex++;
         states[index] ??= initial;
@@ -527,6 +528,7 @@ function createFeedCard({ supportsIntersectionObserver = true } = {}) {
         }];
       },
     },
+    "next/image": { default: "Image" },
     "next/link": { default: "Link" },
     "@/shared/ui/stl-preview": { StlViewer: "StlViewer" },
   }, undefined, {
@@ -540,7 +542,7 @@ function createFeedCard({ supportsIntersectionObserver = true } = {}) {
     cancelAnimationFrame: id => { frames.delete(id); },
   });
 
-  const artwork = { id: "1", title: "Fixture", stlUrl: "/feed.stl?signature=fixture" };
+  let artwork = { id: "1", title: "Fixture", stlUrl: "/feed.stl?signature=fixture", thumbnailUrl };
   const render = () => {
     stateIndex = 0;
     refIndex = 0;
@@ -548,8 +550,11 @@ function createFeedCard({ supportsIntersectionObserver = true } = {}) {
   };
   const view = render();
   return {
-    artwork, observers, frames, view, mount: () => effect(),
+    artwork, observers, frames, view, render, mount: () => effect(),
     viewer: () => find(render(), "StlViewer")?.props,
+    image: () => find(render(), "Image")?.props,
+    show: next => { artwork = { ...artwork, ...next }; },
+    get effectDeps() { return effectDeps; },
     get updates() { return updates; },
   };
 }
@@ -640,6 +645,54 @@ test("Feed retains the existing drawing behavior without IntersectionObserver", 
   assert.equal(card.viewer().paused, false);
   assert.equal(card.observers.length, 0);
   cleanupReplay();
+});
+
+const cardLayout = tree => {
+  const link = find(tree, "Link");
+  return { size: tree.props.className, href: link.props.href, label: link.props["aria-label"], link: link.props.className };
+};
+
+test("Feed shows a lazy uncropped thumbnail without preparing or mounting the 3D viewer", () => {
+  const card = createFeedCard({ thumbnailUrl: "https://files.invalid/first.png" });
+  const { onError, ...image } = card.image();
+  assert.equal(typeof onError, "function");
+  assert.deepEqual({ ...image }, {
+    src: "https://files.invalid/first.png", alt: "", fill: true, unoptimized: true, loading: "lazy", className: "object-contain",
+  });
+  assert.equal(card.mount(), undefined);
+  assert.equal(card.observers.length, 0, "A thumbnail card must never schedule an STL download");
+  assert.equal(card.frames.size, 0);
+  assert.equal(card.viewer(), undefined);
+  assert.deepEqual(cardLayout(card.view), cardLayout(createFeedCard().view));
+  assert.equal(cardLayout(card.view).label, "Fixture 작품 상세 보기");
+});
+
+test("Feed keeps the 3D preview for an artwork without a thumbnail", () => {
+  const card = createFeedCard();
+  assert.equal(card.image(), undefined);
+  const cleanup = card.mount();
+  card.observers[0].deliver(visibleEntry);
+  assert.equal(card.viewer().url, card.artwork.stlUrl);
+  cleanup();
+});
+
+test("Feed falls back to 3D when a thumbnail fails and retries the next artwork's thumbnail", () => {
+  const card = createFeedCard({ thumbnailUrl: "https://files.invalid/broken.png" });
+  const imageDeps = [...card.effectDeps];
+  card.mount();
+  card.image().onError();
+  assert.equal(card.image(), undefined);
+  assert.notDeepEqual([...card.effectDeps], imageDeps, "The fallback must start the viewport observers");
+  assert.equal(card.viewer(), undefined, "The fallback stays lazy until the card is near the viewport");
+  const cleanup = card.mount();
+  card.observers[0].deliver(visibleEntry);
+  assert.equal(card.viewer().url, card.artwork.stlUrl);
+  cleanup();
+
+  card.show({ id: "2", stlUrl: "/second.stl", thumbnailUrl: "https://files.invalid/second.png" });
+  assert.equal(card.image().src, "https://files.invalid/second.png");
+  assert.equal(card.viewer(), undefined);
+  assert.deepEqual([...card.effectDeps], imageDeps);
 });
 
 test("STL viewer switches frame policy without changing the Canvas or retry boundary identity", () => {
