@@ -33,7 +33,7 @@ export function StepsSection() {
   return (
     <section className="px-6 py-20 sm:px-8 lg:py-28">
       <div className="mx-auto max-w-[1040px]">
-        <h2 className="text-center text-2xl font-bold tracking-tight text-zinc-950 sm:text-4xl">
+        <h2 className="text-center text-[22px] font-bold tracking-tight text-zinc-950 sm:text-[28px]">
           연결부터 출력까지, 네 단계
         </h2>
         <ol className="mx-auto mt-12 grid max-w-[440px] grid-cols-1 gap-6 md:max-w-none md:grid-cols-2">
@@ -43,7 +43,7 @@ export function StepsSection() {
                 {step.preview}
               </div>
               <div className="px-2 pb-3 pt-6 lg:px-4">
-                <h3 className="text-xl font-bold text-zinc-950">
+                <h3 className="text-lg font-bold text-zinc-950">
                   <span className="mr-2 text-[#5a7bff]">{index + 1}</span>
                   {step.title}
                 </h3>
