@@ -131,7 +131,7 @@ function harness({ mode = "false", endpoint = "email", url = "https://frontend.i
         useRouter: () => ({ replace: (href) => location.assign(href) }),
         useSearchParams: () => new URL(location.href).searchParams,
       };
-      if (specifier === "lucide-react") return { Check: "icon", Circle: "empty-icon" };
+      if (specifier === "lucide-react") return { Check: "icon", Circle: "empty-icon", Eye: "eye", EyeOff: "eye-off" };
       if (specifier === "@/shared/ui") return { Button: "button", TextInput: "input" };
       const base = specifier.startsWith("@/")
         ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(target), specifier);
@@ -924,4 +924,85 @@ test("reset shows the password guidance and each rule's status while typing", ()
     assert.deepEqual(rules(), ["8~20자 " + length, "특수문자 1개 이상 " + special]);
   }
   assert.equal(h.requests.length, 0);
+});
+
+// 실패 메시지에 비밀번호가 남지 않도록 값 대신 이름과 참/거짓만 비교한다.
+const resetField = (h, id) => {
+  const tree = h.render();
+  const wrapper = find(tree, (node) => node.type === "div" && Array.isArray(node.props.children) &&
+    node.props.children.some((child) => child?.type === "input" && child.props.id === id));
+  const field = wrapper.props.children.find((child) => child.type === "input");
+  const addon = wrapper.props.children.find((child) => typeof child.type === "function");
+  const controls = addon.type(addon.props);
+  return {
+    type: field.props.type, invalid: field.props["aria-invalid"], red: /border-red-400/.test(field.props.className),
+    describedBy: field.props["aria-describedby"], button: find(controls, (node) => node.type === "button"),
+    count: textOfWithNumbers(find(controls, (node) => node.type === "span")),
+  };
+};
+const textOfWithNumbers = (node) => Array.isArray(node) ? node.map(textOfWithNumbers).join("")
+  : node && typeof node === "object" ? textOfWithNumbers(node.props?.children)
+    : ["string", "number"].includes(typeof node) ? String(node) : "";
+const guidanceIsRed = (h) => {
+  const policy = find(h.render(), (node) => node.props?.id === "reset-password-policy");
+  return /text-red-500/.test(find(policy, (node) => node.type === "p").props.className);
+};
+const mismatchText = (h) => textOf(find(h.render(), (node) => node.props?.id === "confirm-password-error"));
+
+test("reset marks an invalid password and a mismatch only after input and counts characters", () => {
+  const h = harness({ endpoint: "reset" });
+  const valid = "a".repeat(8) + "!";
+  for (const [name, password, confirmation, passwordInvalid, confirmationInvalid, passwordCount, confirmationCount] of [
+    ["empty", "", "", false, false, 0, 0],
+    ["short", "a!", "", true, false, 2, 0],
+    ["no special character", "a".repeat(8), "", true, false, 8, 0],
+    ["valid without confirmation", valid, "", false, false, 9, 0],
+    ["valid with mismatch", valid, "a", false, true, 9, 1],
+    ["valid and matching", valid, valid, false, false, 9, 9],
+    ["too long but matching", "a".repeat(20) + "!", "a".repeat(20) + "!", true, false, 21, 21],
+    ["emoji counts like the validator", "a".repeat(6) + "\u{1F600}!", "", false, false, 8, 0],
+    ["confirmation only", "", "a", false, true, 0, 1],
+    ["cleared again", "", "", false, false, 0, 0],
+  ]) {
+    input(h, "new-password", password);
+    input(h, "confirm-password", confirmation);
+    const first = resetField(h, "new-password"), second = resetField(h, "confirm-password");
+    assert.deepEqual([first.invalid, first.red, guidanceIsRed(h)], Array(3).fill(passwordInvalid), name);
+    assert.deepEqual([second.invalid, second.red], Array(2).fill(confirmationInvalid), name);
+    assert.equal(mismatchText(h), confirmationInvalid ? "비밀번호가 일치하지 않습니다." : "", name);
+    assert.equal(second.describedBy, confirmationInvalid ? "confirm-password-error" : undefined, name);
+    assert.equal(first.count, passwordCount + " / 20", name);
+    assert.equal(second.count, confirmationCount + " / 20", name);
+  }
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.logs.length, 0);
+});
+
+test("reset visibility buttons toggle each field independently without submitting", () => {
+  const h = harness({ endpoint: "reset" });
+  fillReset(h);
+  const state = () => ["new-password", "confirm-password"].map((id) => {
+    const field = resetField(h, id);
+    assert.equal(field.button.props.type, "button");
+    return [field.type, field.button.props["aria-label"]];
+  });
+  const hidden = [["password", "새 비밀번호 표시"], ["password", "새 비밀번호 확인 표시"]];
+  const shown = [["text", "새 비밀번호 숨기기"], ["text", "새 비밀번호 확인 숨기기"]];
+  assert.deepEqual(state(), hidden);
+  resetField(h, "new-password").button.props.onClick();
+  assert.deepEqual(state(), [shown[0], hidden[1]]);
+  resetField(h, "confirm-password").button.props.onClick();
+  assert.deepEqual(state(), shown);
+  resetField(h, "new-password").button.props.onClick();
+  assert.deepEqual(state(), [hidden[0], shown[1]]);
+  const code = find(h.render(), (node) => node.props?.id === "reset-code");
+  assert.equal(code.props.type, "password", "The reset code field stays unchanged");
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.logs.length, 0);
+
+  const mock = harness({ endpoint: "reset", mode: "true" });
+  for (const id of ["new-password", "confirm-password"]) {
+    const field = resetField(mock, id);
+    assert.deepEqual([field.button.props.disabled, field.invalid, field.red], [true, false, false]);
+  }
 });

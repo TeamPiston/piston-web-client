@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/entities/session";
 import {
   ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, getAccountPasswordRules, isValidAccountPassword,
+  MAX_ACCOUNT_PASSWORD_LENGTH,
 } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
 import { Button, TextInput } from "@/shared/ui";
@@ -14,6 +16,35 @@ import { resetPassword } from "../api/recovery";
 import { useRecoveryRequest } from "../model/use-recovery-request";
 
 const MAX_RESET_TOKEN_LENGTH = 128;
+// TextInput의 기본 테두리 색보다 우선해야 한다.
+const INVALID_INPUT_CLASSES = "border-red-400! bg-red-50/10! focus:border-red-500! focus:ring-red-500!";
+
+interface PasswordInputControlsProps {
+  label: string;
+  value: string;
+  isVisible: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}
+
+function PasswordInputControls({ label, value, isVisible, disabled, onToggle }: PasswordInputControlsProps) {
+  return (
+    <div className="absolute right-4 top-1/2 flex -translate-y-1/2 items-center gap-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={disabled}
+        aria-label={`${label} ${isVisible ? "숨기기" : "표시"}`}
+        className="-m-2 p-2 text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:text-gray-400"
+      >
+        {isVisible ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+      </button>
+      <span className="select-none text-xs font-medium text-gray-500">
+        {countValidatorCharacters(value)} / {MAX_ACCOUNT_PASSWORD_LENGTH}
+      </span>
+    </div>
+  );
+}
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -26,6 +57,8 @@ export function ResetPasswordForm() {
   });
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
   const { error, setError, isSubmitting, submit } = useRecoveryRequest({ reset: true });
 
@@ -70,6 +103,10 @@ export function ResetPasswordForm() {
     });
   };
 
+  const isDisabled = mock || isSubmitting || isComplete;
+  const isPasswordInvalid = password.length > 0 && !isValidAccountPassword(password);
+  const isConfirmationInvalid = confirmation.length > 0 && password !== confirmation;
+
   return (
     <div className="box-border w-full bg-white p-5 sm:p-8">
       <h1 className="mb-3 text-base font-semibold text-gray-900">비밀번호 재설정</h1>
@@ -86,21 +123,39 @@ export function ResetPasswordForm() {
         <div className="space-y-1">
           <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
           <div id="reset-password-policy" className="space-y-1.5 pb-0.5">
-            <p className="text-xs text-gray-600">{ACCOUNT_PASSWORD_GUIDANCE}</p>
+            <p className={isPasswordInvalid ? "text-xs font-medium text-red-500" : "text-xs text-gray-600"}>
+              {ACCOUNT_PASSWORD_GUIDANCE}
+            </p>
             <InputRules rules={getAccountPasswordRules(password)} />
           </div>
-          <TextInput id="new-password" type="password" autoComplete="new-password"
-            value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="reset-password-policy"
-            disabled={mock || isSubmitting || isComplete} required />
+          <div className="relative">
+            <TextInput id="new-password" type={showPassword ? "text" : "password"} autoComplete="new-password" spellCheck={false}
+              value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="reset-password-policy"
+              aria-invalid={isPasswordInvalid} className={`pr-24 ${isPasswordInvalid ? INVALID_INPUT_CLASSES : ""}`}
+              disabled={isDisabled} required />
+            <PasswordInputControls label="새 비밀번호" value={password} isVisible={showPassword} disabled={isDisabled}
+              onToggle={() => setShowPassword((previous) => !previous)} />
+          </div>
         </div>
         <div className="space-y-1">
-          <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>
-          <TextInput id="confirm-password" type="password" autoComplete="new-password"
-            value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
-            disabled={mock || isSubmitting || isComplete} required />
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>
+            <span id="confirm-password-error" aria-live="polite" className="text-[11px] font-medium text-red-500">
+              {isConfirmationInvalid && "비밀번호가 일치하지 않습니다."}
+            </span>
+          </div>
+          <div className="relative">
+            <TextInput id="confirm-password" type={showConfirmation ? "text" : "password"} autoComplete="new-password" spellCheck={false}
+              value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
+              aria-describedby={isConfirmationInvalid ? "confirm-password-error" : undefined}
+              aria-invalid={isConfirmationInvalid} className={`pr-24 ${isConfirmationInvalid ? INVALID_INPUT_CLASSES : ""}`}
+              disabled={isDisabled} required />
+            <PasswordInputControls label="새 비밀번호 확인" value={confirmation} isVisible={showConfirmation} disabled={isDisabled}
+              onToggle={() => setShowConfirmation((previous) => !previous)} />
+          </div>
         </div>
         {error && <p role="alert" className="text-xs font-medium text-red-600">{error}</p>}
-        <Button type="submit" disabled={mock || isSubmitting || isComplete}>
+        <Button type="submit" disabled={isDisabled}>
           {isSubmitting ? "변경 중..." : "비밀번호 변경"}
         </Button>
       </form>
