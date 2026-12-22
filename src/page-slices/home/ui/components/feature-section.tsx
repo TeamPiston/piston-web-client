@@ -66,12 +66,12 @@ function FeatureRow({ feature }: { feature: FeatureItem }) {
     <section className="border-t border-zinc-100 bg-white/70">
       <div
         className={
-          "mx-auto grid min-h-[520px] w-full max-w-[1440px] items-center gap-12 px-6 py-20 sm:px-10 lg:grid-cols-2 lg:gap-20 lg:py-28 2xl:max-w-[1600px] " +
+          "mx-auto grid w-full max-w-[1104px] items-center gap-10 px-6 py-16 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-20 " +
           (feature.reversed ? "lg:[&>div:first-child]:order-2" : "")
         }
       >
         <FeatureCopy feature={feature} />
-        <div className="flex justify-center">{feature.graphic}</div>
+        <div className="flex min-w-0 justify-center">{feature.graphic}</div>
       </div>
     </section>
   );
@@ -79,7 +79,7 @@ function FeatureRow({ feature }: { feature: FeatureItem }) {
 
 function FeatureCopy({ feature }: { feature: FeatureItem }) {
   return (
-    <div className="max-w-md">
+    <div className="mx-auto w-full max-w-[480px]">
       <p
         className={
           "mb-5 text-sm font-bold " +
@@ -102,7 +102,7 @@ function SurfaceCard({ children, className = "" }: { children: ReactNode; classN
   return (
     <div
       className={
-        "w-full max-w-[420px] rounded-lg border border-zinc-200 bg-white p-5 shadow-sm " +
+        "w-full max-w-[480px] rounded-lg border border-zinc-200 bg-white p-5 shadow-sm " +
         className
       }
     >
@@ -113,10 +113,10 @@ function SurfaceCard({ children, className = "" }: { children: ReactNode; classN
 
 function PrinterSetupCard() {
   return (
-    <SurfaceCard className="max-w-[360px]">
+    <SurfaceCard>
       <div className="mb-5">
-        <h3 className="text-sm font-bold text-zinc-900">프린터 추가</h3>
-        <p className="mt-1 text-xs font-medium text-zinc-400">
+        <h3 className="text-base font-bold text-zinc-900">프린터 추가</h3>
+        <p className="mt-1 text-sm font-medium text-zinc-400">
           출력에 사용할 프린터 정보를 입력해 주세요.
         </p>
       </div>
@@ -124,27 +124,27 @@ function PrinterSetupCard() {
         <Field label="프린터 이름" value="개인 프린터" />
         <Field label="프린터 모델" value="QIDI MAX4" />
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-zinc-600">IP 주소</p>
+          <p className="mb-1.5 text-sm font-semibold text-zinc-600">IP 주소</p>
           <div className="grid grid-cols-[1fr_auto] gap-2">
-            <div className="rounded-lg border border-zinc-200 px-3 py-2.5 text-xs font-semibold text-zinc-700">
+            <div className="rounded-lg border border-zinc-200 px-3 py-2.5 text-sm font-semibold text-zinc-700">
               192.0.2.31
             </div>
-            <span className="flex items-center justify-center rounded-lg border border-zinc-200 px-3 text-xs font-bold text-zinc-700">
+            <span className="flex items-center justify-center rounded-lg border border-zinc-200 px-3 text-sm font-bold text-zinc-700">
               연결 테스트
             </span>
           </div>
         </div>
         <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3">
-          <p className="text-xs font-bold text-emerald-600">연결에 성공했어요</p>
-          <p className="mt-1 text-xs font-medium text-emerald-500">
+          <p className="text-sm font-bold text-emerald-600">연결에 성공했어요</p>
+          <p className="mt-1 text-sm font-medium text-emerald-500">
             0.4mm 노즐 · PLA · 32C / 185C
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 pt-1">
-          <span className="flex items-center justify-center h-10 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
+          <span className="flex items-center justify-center h-10 rounded-lg border border-zinc-200 text-sm font-bold text-zinc-500">
             취소
           </span>
-          <span className="flex items-center justify-center h-10 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
+          <span className="flex items-center justify-center h-10 rounded-lg bg-[#5B7FFF] text-sm font-bold text-white">
             등록하기
           </span>
         </div>
@@ -156,8 +156,8 @@ function PrinterSetupCard() {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="mb-1.5 text-xs font-semibold text-zinc-600">{label}</p>
-      <div className="rounded-lg border border-zinc-200 px-3 py-2.5 text-xs font-semibold text-zinc-700">
+      <p className="mb-1.5 text-sm font-semibold text-zinc-600">{label}</p>
+      <div className="rounded-lg border border-zinc-200 px-3 py-2.5 text-sm font-semibold text-zinc-700">
         {value}
       </div>
     </div>
@@ -166,23 +166,23 @@ function Field({ label, value }: { label: string; value: string }) {
 
 function PromptCard() {
   return (
-    <SurfaceCard className="max-w-[460px] p-6">
+    <SurfaceCard className="p-6">
       <div className="mb-6 flex justify-end">
-        <div className="max-w-[260px] rounded-lg rounded-br-md bg-[#5B7FFF] px-4 py-3 text-xs font-bold leading-5 text-white">
+        <div className="max-w-[260px] rounded-lg rounded-br-md bg-[#5B7FFF] px-4 py-3 text-sm font-bold leading-5 text-white">
           높이 100mm 정도 되는 화분 받침을 만들어줘
         </div>
       </div>
-      <div className="mb-4 max-w-[300px] rounded-lg rounded-bl-md bg-zinc-50 px-4 py-3 text-xs font-semibold leading-5 text-zinc-600">
+      <div className="mb-4 max-w-[300px] rounded-lg rounded-bl-md bg-zinc-50 px-4 py-3 text-sm font-semibold leading-5 text-zinc-600">
         원형 받침대를 생성했어요. 벽 두께 2mm로 안정적입니다.
       </div>
       <div className="mb-10 flex justify-end">
-        <div className="rounded-lg rounded-br-md bg-[#5B7FFF] px-4 py-3 text-xs font-bold text-white">
+        <div className="rounded-lg rounded-br-md bg-[#5B7FFF] px-4 py-3 text-sm font-bold text-white">
           손잡이 홈도 추가해줘
         </div>
       </div>
       <div className="flex h-11 items-center gap-3 rounded-lg border border-[#9ab0ff] px-4">
         <Plus className="h-4 w-4 text-zinc-700" />
-        <span className="flex-1 text-xs font-semibold text-zinc-400">
+        <span className="flex-1 text-sm font-semibold text-zinc-400">
           메시지를 입력해 주세요.
         </span>
         <CornerDownLeft className="h-4 w-4 text-zinc-700" />
@@ -193,7 +193,7 @@ function PromptCard() {
 
 function DesignGridCard() {
   return (
-    <SurfaceCard className="max-w-[430px]">
+    <SurfaceCard>
       <div className="grid grid-cols-2 gap-4">
         {["12각지지대", "큐브형화분", "케이블홀더", "책상정리함"].map((name, index) => (
           <div key={name} className="rounded-lg bg-zinc-50 p-4">
@@ -202,8 +202,8 @@ function DesignGridCard() {
             </div>
             <div className="mt-3 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-zinc-700">{name}</p>
-                <p className="mt-1 truncate text-[10px] font-medium text-zinc-400">
+                <p className="truncate text-sm font-bold text-zinc-700">{name}</p>
+                <p className="mt-1 truncate text-xs font-medium text-zinc-400">
                   creator{index + 1}@piston
                 </p>
               </div>
@@ -223,19 +223,19 @@ function DesignGridCard() {
 
 function InspectionCard() {
   return (
-    <SurfaceCard className="max-w-[430px] border-red-300">
+    <SurfaceCard className="border-red-300">
       <div className="mb-4 flex items-center gap-2 text-red-500">
         <X className="h-4 w-4" />
-        <h3 className="text-sm font-extrabold">이대로는 출력할 수 없어요</h3>
+        <h3 className="text-base font-extrabold">이대로는 출력할 수 없어요</h3>
       </div>
-      <p className="text-xs font-medium leading-5 text-zinc-500">
+      <p className="text-sm font-medium leading-5 text-zinc-500">
         모델은 만들어졌지만 아래 항목이 프린터 규격을 벗어났어요.
       </p>
       <div className="mt-4 space-y-3 rounded-lg bg-zinc-50 p-4">
         <Issue title="벽 두께" value="0.8 mm → 최소 1.2 mm 필요" />
         <Issue title="손잡이 두께" value="1.4 mm → 최소 2 mm 필요" />
       </div>
-      <span className="flex items-center justify-center mt-4 h-11 w-full rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700">
+      <span className="flex items-center justify-center mt-4 h-11 w-full rounded-lg border border-zinc-200 text-sm font-bold text-zinc-700">
         규격에 맞게 자동 수정
       </span>
     </SurfaceCard>
@@ -245,21 +245,21 @@ function InspectionCard() {
 function Issue({ title, value }: { title: string; value: string }) {
   return (
     <div>
-      <p className="text-[10px] font-bold text-zinc-400">{title}</p>
-      <p className="mt-1 text-sm font-extrabold text-zinc-900">{value}</p>
+      <p className="text-xs font-bold text-zinc-400">{title}</p>
+      <p className="mt-1 text-base font-extrabold text-zinc-900">{value}</p>
     </div>
   );
 }
 
 function PrintControlCard() {
   return (
-    <SurfaceCard className="max-w-[390px]">
+    <SurfaceCard>
       <div className="mb-5 flex items-start justify-between gap-4">
         <div>
-          <h3 className="text-sm font-extrabold text-zinc-900">
+          <h3 className="text-base font-extrabold text-zinc-900">
             출력 전 꼭 확인해 주세요
           </h3>
-          <p className="mt-1 text-xs font-medium text-zinc-400">
+          <p className="mt-1 text-sm font-medium text-zinc-400">
             아래 항목을 확인한 뒤 출력을 시작해 주세요.
           </p>
         </div>
@@ -267,11 +267,11 @@ function PrintControlCard() {
       </div>
       <div className="grid grid-cols-2 rounded-lg bg-zinc-50 p-4 text-center">
         <div>
-          <p className="text-[10px] font-bold text-zinc-400">예상 출력 시간</p>
+          <p className="text-xs font-bold text-zinc-400">예상 출력 시간</p>
           <p className="mt-1 text-lg font-extrabold text-zinc-900">1시간</p>
         </div>
         <div>
-          <p className="text-[10px] font-bold text-zinc-400">필라멘트 사용량</p>
+          <p className="text-xs font-bold text-zinc-400">필라멘트 사용량</p>
           <p className="mt-1 text-lg font-extrabold text-zinc-900">12m / 36g</p>
         </div>
       </div>
@@ -282,17 +282,17 @@ function PrintControlCard() {
           "작업대 표면에 출력 흔적이 없는지",
           "프린터 주변 환풍이 안전한지",
         ].map((text) => (
-          <li key={text} className="flex gap-2 text-xs font-semibold text-zinc-600">
+          <li key={text} className="flex gap-2 text-sm font-semibold text-zinc-600">
             <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5B7FFF]" />
             <span>{text}</span>
           </li>
         ))}
       </ol>
       <div className="mt-5 grid grid-cols-2 gap-3">
-        <span className="flex items-center justify-center h-11 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-500">
+        <span className="flex items-center justify-center h-11 rounded-lg border border-zinc-200 text-sm font-bold text-zinc-500">
           취소
         </span>
-        <span className="flex items-center justify-center h-11 rounded-lg bg-[#5B7FFF] text-xs font-bold text-white">
+        <span className="flex items-center justify-center h-11 rounded-lg bg-[#5B7FFF] text-sm font-bold text-white">
           출력 시작하기
         </span>
       </div>
