@@ -3,6 +3,7 @@
 import { Eye, EyeOff } from "lucide-react";
 import {
   ACCOUNT_PASSWORD_GUIDANCE, countValidatorCharacters, getAccountPasswordRules, MAX_ACCOUNT_PASSWORD_LENGTH,
+  limitAccountPasswordInput,
 } from "@/shared/lib/account-password-policy";
 import { DemoNotice } from "@/shared/ui/demo-notice";
 import { InputRules } from "@/shared/ui/input-rules";
@@ -207,7 +208,7 @@ export function RegisterForm() {
               value={password}
               onBlur={() => setPasswordTouched(true)}
               onChange={(e) => {
-                setPassword(e.target.value);
+                setPassword(limitAccountPasswordInput(e.target.value));
                 setPasswordTouched(true);
               }}
               className={`w-full h-12 pl-4 pr-24 border rounded-md transition-colors focus:outline-none ${
