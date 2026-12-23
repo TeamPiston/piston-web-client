@@ -307,6 +307,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
         .filter((message) => message?.role === "assistant" && typeof message.id === "string")
         .map(({ id }) => id);
     },
+    createIntent: () => load("src/page-slices/create/model/create-intent.ts"),
     conversations: () => load("src/entities/chat/model/conversations.ts"),
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
     renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a", ModelAction) {
@@ -2682,6 +2683,44 @@ test("the shared API composer picks chat or 3D generation from what the user ask
     assert.deepEqual(h.calls.map((call) => call.method), [method]);
     assert.equal(element(render(), "textarea").value, "", "the composer clears as soon as the message is sent");
   }
+});
+
+test("implement and convert requests generate only when a 3D model is clearly meant", () => {
+  const { readCreateIntent } = harness().createIntent();
+  const check = (expected, hasImage, texts) => {
+    for (const text of texts) assert.equal(readCreateIntent(text, hasImage), expected, (hasImage ? "사진 + " : "") + text);
+  };
+  check("image", true, [
+    "이 이미지 3d 모델로 구현해줘 그리고 나무에 전등 달아줘",
+    "이 사진을 3D로 구현해 주세요", "이 사진 3D 모델로 바꿔줘", "이 사진을 3D 모델로 변환해 주세요",
+    "모델링으로 바꿔 줘", "3D 모델로 구현 부탁해", "이 사진 3D로 변환해 줄 수 있어?", "이 사진 구현해줘",
+    "이 사진 3D 모델로 바꿔줘 색은 빨간색으로", "색 바꿔서 3D 모델로 구현해줘", "이 사진으로 만들어줘", "",
+  ]);
+  check("chat", true, [
+    "이 사진 어떻게 구현해?", "구현 방법 알려줘", "이 사진 설명 글 만들어줘", "색 바꿔줘",
+    "이 사진 바꿔줘", "이 사진 흑백으로 변환해줘", "이 사진처럼 로그인 화면 구현해줘", "3D 모델 색 바꿔줘",
+    "3D 모델을 빨간색으로 바꿔줘", "3D 모델 설명을 글로 바꿔줘", "3D로 바꿔줘도 돼?", "3D 모델로 구현해줘야 하나?",
+    "이 3D 모델 뭐야?", "3D로 구현해주지 마",
+  ]);
+  check("chat", false, [
+    "로그인 기능 구현해줘", "이 사진 어떻게 구현해?", "구현 방법 알려줘", "색 바꿔줘", "이 사진 설명 글 만들어줘",
+    "구현해줘", "3D 게임 구현해줘", "3D 프린터 제어 알고리즘 구현해줘", "3D 모델 뷰어 구현해줘", "3D 파일로 변환해줘",
+  ]);
+  check("text", false, ["손잡이가 있는 컵을 3D 모델로 구현해줘", "손잡이가 있는 컵 만들어줘"]);
+  check("missing-subject", false, ["이거 3D 모델로 구현해줘"]);
+});
+
+test("an image with an implement request is sent to image-to-3D with the written text", () => {
+  const h = harness();
+  const render = () => h.renderWorkspace();
+  const text = "이 이미지 3d 모델로 구현해줘 그리고 나무에 전등 달아줘";
+  render();
+  element(render(), "textarea").onChange({ currentTarget: { value: text } });
+  element(render(), "input").onChange({ target: { files: [image], value: "" } });
+  element(render(), "form").onSubmit(formEvent());
+  assert.deepEqual(h.calls.map(({ method }) => method), ["generateImageTo3D"]);
+  assert.equal(h.calls[0].input.image, image);
+  assert.equal(h.calls[0].input.prompt, text);
 });
 
 test("a new chat starts empty and the previous chat stays in the list", async () => {
