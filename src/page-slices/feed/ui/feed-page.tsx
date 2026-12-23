@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArtworkCard, ArtworkCardSkeleton, listArtworks, type Artwork } from "@/entities/artwork";
+import { ArtworkCard, ArtworkCardSkeleton, listArtworks, type Artwork, type ArtworkLike } from "@/entities/artwork";
 import { EmptyResult, FeedSearchInput, useFeedSearch } from "@/features/feed-search";
-import { LikeButton } from "@/features/like-artwork";
+import { ApiLikeButton, LikeButton } from "@/features/like-artwork";
 import { fetchMockFeedPosts, isMockModeEnabled, subscribeMockDesigns } from "@/shared/mock/mock-data";
 import { Header } from "@/widgets/header";
 
-// 좋아요는 아직 서버가 없어 Mock 모드에서만 보여준다.
-type FeedItem = Artwork & { likedByCurrentUser?: boolean };
+// likedByCurrentUser는 Mock, like는 API 모드의 좋아요다. like가 없으면 버튼을 숨긴다.
+type FeedItem = Artwork & { likedByCurrentUser?: boolean; like?: ArtworkLike };
 
 export default function FeedPage() {
   const isMock = isMockModeEnabled();
@@ -41,6 +41,9 @@ export default function FeedPage() {
       unsubscribe?.();
     };
   }, [reloadCount, isMock]);
+
+  const updateLike = (id: string, like: ArtworkLike) =>
+    setArtworks((items) => items.map((item) => (item.id === id ? { ...item, like } : item)));
 
   const searchQuery = query.trim();
   const hasEmptyResults = !isLoading && searchQuery.length > 0 && filteredItems.length === 0;
@@ -112,6 +115,12 @@ export default function FeedPage() {
                         <LikeButton
                           artworkId={artwork.id}
                           initialLiked={artwork.likedByCurrentUser}
+                        />
+                      ) : artwork.like ? (
+                        <ApiLikeButton
+                          artworkId={artwork.id}
+                          like={artwork.like}
+                          onChange={(like) => updateLike(artwork.id, like)}
                         />
                       ) : undefined
                     }

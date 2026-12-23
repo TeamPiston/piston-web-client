@@ -1,6 +1,12 @@
 import { apiClient } from "@/shared/api";
 import type { Artwork } from "../model/artwork";
 
+export interface ArtworkLike {
+  likeCount: number;
+  /** 내가 좋아요를 눌렀는지 */
+  liked: boolean;
+}
+
 /** 서버(GET /api/artworks)의 Feed 공개 작품. stlUrl은 서버의 modelUrl이다. */
 export interface PublishedArtwork extends Artwork {
   description: string;
@@ -11,9 +17,20 @@ export interface PublishedArtwork extends Artwork {
   /** 컬러로 출력할 수 있는지 */
   colored: boolean;
   createdAt: string;
+  /** 좋아요를 지원하지 않는 서버의 응답에는 없다. */
+  like?: ArtworkLike;
 }
 
 const optionalString = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
+/** 응답의 좋아요 값. 하나라도 없거나 형식이 다르면 undefined. */
+export function parseArtworkLike(value: unknown): ArtworkLike | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { likeCount, liked } = value as Record<string, unknown>;
+  return typeof likeCount === "number" && Number.isInteger(likeCount) && likeCount >= 0 && typeof liked === "boolean"
+    ? { likeCount, liked }
+    : undefined;
+}
 
 function decodeArtwork(value: unknown): PublishedArtwork {
   if (typeof value !== "object" || value === null) throw new Error("작품 응답 형식이 올바르지 않습니다.");
@@ -34,6 +51,7 @@ function decodeArtwork(value: unknown): PublishedArtwork {
     glbUrl: optionalString(data.glbUrl),
     colored: data.colored === true,
     createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
+    like: parseArtworkLike(data),
   };
 }
 
