@@ -33,6 +33,12 @@ export class ApiAuthPreflightError extends ApiError {
   }
 }
 
+/** 로그인 자체의 거절이 아니라 잠시 뒤 풀릴 수 있는 실패. 이 경우 저장된 로그인을 지우지 않는다. */
+export function isTemporaryFailure(error: unknown): error is ApiError {
+  return error instanceof ApiError &&
+    (error.kind === "network" || (error.kind === "http" && (error.status === 429 || error.status >= 500)));
+}
+
 function resolveUrl(path: string) {
   if (/^https?:\/\//.test(path)) {
     return path;
@@ -44,7 +50,11 @@ function resolveUrl(path: string) {
 }
 
 const refreshes = new Map<string, Promise<boolean>>();
+// 1초마다 도는 조회가 막힌 /reissue를 계속 다시 보내지 않게 한다.
+const REFRESH_COOLDOWN_MS = 10_000;
+let failedRefresh: { sessionId: string; at: number; error: ApiError } | null = null;
 
+/** 일시적인 실패면 세션을 그대로 두고 그 오류로 거부한다. */
 function refreshAccess(snapshot: AuthSnapshot): Promise<boolean> {
   const session = snapshot.session;
   if (!session) return Promise.resolve(false);
@@ -57,6 +67,11 @@ function refreshAccess(snapshot: AuthSnapshot): Promise<boolean> {
   if (current.accessToken !== snapshot.accessToken) return Promise.resolve(true);
   const existing = refreshes.get(session.id);
   if (existing) return existing;
+  if (failedRefresh?.sessionId === session.id) {
+    const elapsed = Date.now() - failedRefresh.at;
+    if (elapsed >= 0 && elapsed < REFRESH_COOLDOWN_MS) return Promise.reject(failedRefresh.error);
+    failedRefresh = null;
+  }
   const pending = request("/reissue", {
     method: "POST", skipAuth: true, redirect: "error",
     headers: { Authorization: `Bearer ${session.refreshToken}` },
@@ -66,7 +81,14 @@ function refreshAccess(snapshot: AuthSnapshot): Promise<boolean> {
       return data.accessToken;
     },
   }).then((accessToken) => updateApiAccessToken(snapshot, accessToken))
-    .catch(async () => {
+    .catch(async (error: unknown) => {
+      if (isTemporaryFailure(error)) {
+        const latest = captureAuth();
+        if (!isCurrentAuth(snapshot, latest)) return false;
+        if (latest.accessToken !== snapshot.accessToken) return true;
+        failedRefresh = { sessionId: session.id, at: Date.now(), error };
+        throw error;
+      }
       await clearStoredAuth(snapshot, { redirect: true, requireSameAccessToken: true });
       return isCurrentAuth(snapshot) && captureAuth().accessToken !== snapshot.accessToken;
     })
@@ -175,10 +197,18 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
     if (isResetAuthBlocked(snapshot)) throw new ApiError("인증이 만료되었습니다.", response.status, data);
     if (!retried && snapshot.session &&
       !/^\/(?:login|reissue|logout)\/?$/.test(new URL(url, "http://localhost").pathname)) {
-      const renewed = await waitForAuth(refreshAccess(snapshot), requestOptions.signal);
       const method = (options.method ?? "GET").toUpperCase();
+      const isRead = method === "GET" || method === "HEAD";
+      let renewed: boolean;
+      try {
+        renewed = await waitForAuth(refreshAccess(snapshot), requestOptions.signal);
+      } catch (error) {
+        // 쓰기 요청은 서버가 401로 거절한 것이 확실하므로, 결과를 모르는 실패로 바꾸지 않는다.
+        if (isRead || !isTemporaryFailure(error)) throw error;
+        throw new ApiError("로그인을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", response.status, data);
+      }
       // Only reads are automatically replayed. Paid or destructive requests are never repeated.
-      if (renewed && (method === "GET" || method === "HEAD")) {
+      if (renewed && isRead) {
         const renewedAuth = captureAuth();
         if (renewedAuth.revision === snapshot.revision && renewedAuth.session?.id === snapshot.session.id) {
           return request(path, { ...options, authSnapshot: renewedAuth }, true);

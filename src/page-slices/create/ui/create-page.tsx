@@ -17,7 +17,7 @@ const getServerHydrationSnapshot = () => false;
 export default function CreatePage() {
   const router = useRouter();
   const isMock = isMockModeEnabled();
-  const { isLoggedIn, isRestoring, user, apiSessionId } = useAuth();
+  const { isLoggedIn, isRestoring, restoreFailure, user, apiSessionId } = useAuth();
   const isMounted = useSyncExternalStore(
     subscribeToHydration,
     getClientHydrationSnapshot,
@@ -36,6 +36,8 @@ export default function CreatePage() {
     if (isLoggedIn && user?.userId && apiSessionId) {
       return <AuthenticatedApiCreateWorkspace key={JSON.stringify([apiSessionId, user.userId])} userId={user.userId} sessionId={apiSessionId} startWithNewChat />;
     }
+    // 안내와 다시 시도 버튼은 Header가 보여 준다.
+    if (restoreFailure) return <Header />;
   }
 
   if (!isMounted || !isLoggedIn || !isMock) {

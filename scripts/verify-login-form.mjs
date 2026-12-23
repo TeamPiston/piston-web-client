@@ -28,6 +28,7 @@ if (!process.argv.includes("--child")) {
   function harness(existingUser = null, {
     storedSession, apiSession, respond, tabStorage = new Map(), sharedStorage, locks = createAuthLocks(),
   } = {}) {
+    let mounted = true;
     const modules = new Map();
     const slots = new Map();
     const storage = sharedStorage ?? new Map(existingUser ? [["piston-auth", JSON.stringify(existingUser)], ["piston-access-token", "synthetic-existing-token"]] : []);
@@ -63,7 +64,7 @@ if (!process.argv.includes("--child")) {
         if (!cleanups.has(owner)) cleanups.set(owner, new Map());
         cleanups.get(owner).set(index, cleanup);
       },
-      useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
+      useSyncExternalStore(_subscribe, getSnapshot, getServerSnapshot) { return (mounted ? getSnapshot : getServerSnapshot)(); },
       createContext: (value) => ({ value, Provider: "SessionProvider" }),
       useContext: (context) => context.value,
     };
@@ -98,14 +99,19 @@ if (!process.argv.includes("--child")) {
       const require = (name) => {
         if (name === "react") return react;
         if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-        if (name === "next/navigation") return { useRouter: () => ({ push: (url) => routes.push(url), replace: (url) => routes.push(url) }) };
+        if (name === "next/navigation") return { usePathname: () => "/", useRouter: () => ({ push: (url) => routes.push(url), replace: (url) => routes.push(url) }) };
         if (name === "next/link") return { default: "Link" };
-        if (name === "lucide-react") return { Eye: "Eye", EyeOff: "EyeOff" };
+        if (name === "lucide-react") return { Eye: "Eye", EyeOff: "EyeOff", CircleUserRound: "CircleUserRound" };
+        if (name === "./login-required-modal") return { LoginRequiredModal: "LoginRequiredModal" };
         if (name === "@/shared/ui") return {
+          PistonLogo: "PistonLogo",
           Button: load(resolve(root, "src/shared/ui/button.tsx")).Button,
           TextInput: load(resolve(root, "src/shared/ui/text-input.tsx")).TextInput,
         };
-        if (name === "@/entities/session") return { useAuth: load(resolve(root, "src/entities/session/model/use-auth.ts")).useAuth };
+        if (name === "@/entities/session") return {
+          useAuth: load(resolve(root, "src/entities/session/model/use-auth.ts")).useAuth,
+          SessionRestoreNotice: load(resolve(root, "src/entities/session/ui/session-restore-notice.tsx")).SessionRestoreNotice,
+        };
         const target = name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(path), name);
         const found = [target + ".ts", target + ".tsx", resolve(target, "index.ts")].find(existsSync);
         assert(found, "Unexpected import " + name);
@@ -143,6 +149,17 @@ if (!process.argv.includes("--child")) {
         const { ProtectedRoute } = load(resolve(root, "src/features/auth-guard/ui/protected-route.tsx"));
         return render("protected", () => ProtectedRoute({ children: "protected-content" }));
       },
+      notice() {
+        provider();
+        const { SessionRestoreNotice } = load(resolve(root, "src/entities/session/ui/session-restore-notice.tsx"));
+        return render("notice", SessionRestoreNotice);
+      },
+      header(isMounted = true) {
+        provider();
+        const { Header } = load(resolve(root, "src/widgets/header/ui/header.tsx"));
+        mounted = isMounted;
+        try { return render("header", Header); } finally { mounted = true; }
+      },
       form() { provider(); return render("form", useLoginForm); },
       tree() { provider(); return render("form", LoginForm); },
     };
@@ -155,6 +172,27 @@ if (!process.argv.includes("--child")) {
     const result = form.handleSubmit({ preventDefault() { prevented = true; } });
     assert(prevented); return result;
   }
+  const nodesOf = (tree) => !tree || typeof tree !== "object" ? []
+    : Array.isArray(tree) ? tree.flatMap(nodesOf) : [tree, ...nodesOf(tree.props?.children)];
+  function headerState(h, mounted) {
+    const nodes = nodesOf(h.header(mounted));
+    const nav = nodes.find((node) => node.props?.href === "/create");
+    let prevented = false;
+    nav.props.onClick({ preventDefault() { prevented = true; } });
+    const modal = nodesOf(h.header(mounted)).find((node) => node.type === "LoginRequiredModal");
+    const state = {
+      login: nodes.some((node) => node.props?.href === "/login"),
+      placeholder: nodes.some((node) => node.type === "span" && node.props["aria-hidden"] === "true"),
+      mypage: nodes.some((node) => node.props?.href === "/mypage"),
+      notice: nodes.some((node) => node.type?.name === "SessionRestoreNotice"),
+      blocked: prevented, modal: modal.props.isOpen,
+    };
+    modal.props.onClose();
+    return state;
+  }
+  const UNCONFIRMED = { login: false, placeholder: true, mypage: false, notice: false, blocked: false, modal: false };
+  const SIGNED_OUT = { login: true, placeholder: false, mypage: false, notice: false, blocked: true, modal: true };
+  const SIGNED_IN = { login: false, placeholder: false, mypage: true, notice: false, blocked: false, modal: false };
   function assertNoTransport(h) { assert.equal(h.httpCount(), 0); assert.deepEqual(h.logs, []); }
   test("stored Mock profile restores only in explicit Mock mode without rewriting data", () => {
     const h = harness();
@@ -321,11 +359,119 @@ if (!process.argv.includes("--child")) {
       assert.equal(h.provider().isRestoring, false);
       assert.equal(h.provider().isLoggedIn, false);
       assert.deepEqual(JSON.parse(h.storage.get("piston-api-session")), { ...tokens, id: "existing" });
-      assert.equal(h.protectedRoute(), null);
+      assert.equal(h.provider().restoreFailure, "network");
+      assert.notEqual(h.protectedRoute(), null);
+      assert.deepEqual(h.routes, [], "a temporary failure must not redirect to login");
       h.remountProvider();
       await tick();
       assert.equal(h.provider().user.id, profile.loginId);
       assert.equal(h.requests.length, 2);
+    });
+
+    test("temporary restore failures keep the session and show a manual retry instead of a signed-out UI", async () => {
+      const offline = () => Promise.reject(new TypeError("offline"));
+      const status = (code) => () => new Response(null, { status: code });
+      for (const [failure, viaRefresh, message] of [
+        [status(429), false, /요청이 많아요/], [status(429), true, /요청이 많아요/],
+        [status(503), false, /서버에 문제가/], [status(503), true, /서버에 문제가/],
+        [offline, false, /네트워크를 확인/], [offline, true, /네트워크를 확인/],
+      ]) {
+        let failing = true;
+        const h = harness(null, { apiSession: { ...tokens, id: "existing" }, respond: (request) => {
+          if (request.url.endsWith("/reissue")) return failure();
+          if (!failing) return Response.json(profile);
+          return viaRefresh ? new Response(null, { status: 401 }) : failure();
+        } });
+        h.provider();
+        await tick();
+        const sent = h.requests.length;
+        assert.equal(sent, viaRefresh ? 2 : 1);
+        assert.deepEqual(JSON.parse(h.storage.get("piston-api-session")), { ...tokens, id: "existing" });
+        assert(nodesOf(h.protectedRoute()).some((node) => node.type?.name === "SessionRestoreNotice"));
+        assert.deepEqual(h.routes, []);
+        assert.deepEqual(headerState(h), { ...UNCONFIRMED, notice: true });
+        await tick();
+        assert.equal(h.requests.length, sent, "restoration must not retry by itself");
+
+        const button = () => nodesOf(h.notice()).find((node) => node.type === "button");
+        assert.match(nodesOf(h.notice()).find((node) => node.type === "p").props.children, message);
+        failing = false;
+        const first = button();
+        first.props.onClick();
+        h.provider();
+        assert.equal(button().props["aria-disabled"], true);
+        button().props.onClick();
+        await tick();
+        assert.equal(h.requests.length, sent + 1, "repeated clicks must share one request");
+        assert.equal(h.provider().isLoggedIn, true);
+        assert.equal(h.notice(), null);
+        assert.equal(h.protectedRoute(), "protected-content");
+        assert.deepEqual(headerState(h), SIGNED_IN);
+        assert.deepEqual(h.logs, []);
+      }
+    });
+
+    test("a rejected refresh still signs out", async () => {
+      for (const code of [401, 403]) {
+        const h = harness(null, { apiSession: { ...tokens, id: "existing" },
+          respond: (request) => new Response(null, { status: request.url.endsWith("/reissue") ? code : 401 }) });
+        h.provider();
+        await tick();
+        assert.equal(h.storage.has("piston-api-session"), false);
+        assert.equal(h.provider().restoreFailure, null);
+        assert.equal(h.notice(), null);
+        assert.deepEqual(headerState(h), SIGNED_OUT);
+      }
+    });
+
+    test("header keeps a placeholder and allows navigation until the session is confirmed", async () => {
+      let finish;
+      const h = harness(null, { apiSession: { ...tokens, id: "existing" },
+        respond: () => new Promise((done) => { finish = done; }) });
+      assert.deepEqual(headerState(h, false), UNCONFIRMED);
+      assert.deepEqual(headerState(h), UNCONFIRMED);
+      await tick();
+      finish(Response.json(profile));
+      await tick();
+      assert.deepEqual(headerState(h), SIGNED_IN);
+
+      const signedOut = harness();
+      signedOut.provider();
+      await tick();
+      assert.deepEqual(headerState(signedOut), SIGNED_OUT);
+      assertNoTransport(signedOut);
+    });
+
+    test("login explains rate limits from login and profile verification, then recovers", async () => {
+      for (const limited of ["/login", "/api/users/me"]) {
+        let failing = true;
+        const h = harness(null, { respond: (request) => {
+          if (failing && request.url.endsWith(limited)) return new Response(null, { status: 429 });
+          return Response.json(request.url.endsWith("/login") ? tokens : profile);
+        } });
+        await submit(fill(h, "Fixture", "SyntheticSecret"));
+        assert.equal(h.form().error, "요청이 많아요. 잠시 후 다시 시도해 주세요.");
+        assert.deepEqual(h.routes, []);
+        failing = false;
+        await submit(h.form());
+        assert.equal(h.form().error, "");
+        assert.deepEqual(h.routes, ["/feed"]);
+      }
+    });
+
+    test("login clears an earlier restore failure", async () => {
+      let limited = true;
+      const h = harness(null, { apiSession: { ...tokens, id: "existing" }, respond: (request) => {
+        if (request.url.endsWith("/login")) return Response.json(tokens);
+        return limited ? new Response(null, { status: 429 }) : Response.json(profile);
+      } });
+      h.provider();
+      await tick();
+      assert.equal(h.provider().restoreFailure, "rate-limited");
+      limited = false;
+      await submit(fill(h, "Fixture", "SyntheticSecret"));
+      assert.equal(h.provider().restoreFailure, null);
+      assert.deepEqual(headerState(h), SIGNED_IN);
     });
 
     test("old restore results cannot invalidate a newer login before or after it finishes", async () => {
@@ -747,6 +893,9 @@ if (!process.argv.includes("--child")) {
       assert.equal(h.requests.length, 2);
     });
   }
+  test("header never offers login before mount", () => {
+    assert.deepEqual(headerState(harness(), false), UNCONFIRMED);
+  });
   test("login omits the account rules and does not block input that does not match them", () => {
     const h = harness();
     const collect = (tree) => !tree || typeof tree !== "object" ? []
