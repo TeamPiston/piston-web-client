@@ -30,6 +30,14 @@ export function conversationOf(markers: ConversationMarker[], createdAt: string)
   return id;
 }
 
+/** 3D 생성 답변은 늦게 저장돼도 그 생성을 요청한 메시지와 같은 대화에 둔다. */
+export function groupChatsByConversation(markers: ConversationMarker[], chats: ChatHistoryMessage[]) {
+  const requests = new Map(chats.flatMap((chat) =>
+    chat.role === "USER" && chat.jobId ? [[chat.jobId, chat.createdAt] as const] : []));
+  return new Map(chats.map((chat) => [chat.chatId,
+    conversationOf(markers, (chat.jobId && requests.get(chat.jobId)) || chat.createdAt)]));
+}
+
 export function currentConversation(markers: ConversationMarker[]) {
   return markers.at(-1)?.id ?? FIRST_CONVERSATION;
 }
@@ -99,8 +107,9 @@ export function listConversations(
   chats: ChatHistoryMessage[], markers: ConversationMarker[], draftTitle?: string, meta?: ConversationMeta,
 ) {
   const conversations = new Map<string, { id: string; title: string; latest: number }>();
+  const owners = groupChatsByConversation(markers, chats);
   for (const chat of chats) {
-    const id = conversationOf(markers, chat.createdAt);
+    const id = owners.get(chat.chatId) ?? FIRST_CONVERSATION;
     const item = conversations.get(id) ?? { id, title: "", latest: 0 };
     if (!item.title && chat.role === "USER") item.title = chat.message.trim();
     item.latest = Math.max(item.latest, Date.parse(chat.createdAt));

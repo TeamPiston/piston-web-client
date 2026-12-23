@@ -3,6 +3,18 @@ import type { AuthSnapshot } from "@/shared/api/auth";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_PROMPT_LENGTH = 600;
+export const MAX_IMAGE_PROMPT_LENGTH = 800;
+
+/** 서버가 세는 글자 수. 이모지처럼 두 칸을 쓰는 문자도 한 글자다. */
+export function getTextPromptLength(prompt: string) {
+  return Array.from(prompt).length;
+}
+
+/** 서버가 세는 글자 수. multipart로 보내면 줄바꿈이 두 글자(CRLF)가 된다. */
+export function getImagePromptLength(prompt: string) {
+  return getTextPromptLength(prompt.trim().replace(/\r\n|\r|\n/g, "\r\n"));
+}
 
 export interface TextTo3DInput {
   prompt: string;
@@ -10,6 +22,8 @@ export interface TextTo3DInput {
 
 export interface ImageTo3DInput {
   image: File;
+  /** 색·질감 요청. 모양은 사진을 따른다. */
+  prompt?: string;
 }
 
 export interface MeshyTaskAccepted {
@@ -21,6 +35,37 @@ export type MeshyTaskStatus = MeshyTaskAccepted & (
   | { status: "SUCCEEDED"; modelUrl: string }
   | { status: "FAILED"; failureReason?: string }
 );
+
+/** 서버가 유료 작업을 만들기 전에 입력값 오류(400)나 요청 제한(429)으로 거절한 요청. */
+export class ModelGenerationRejectedError extends ApiError {
+  constructor(cause: ApiError, message: string) {
+    super(message, cause.status, cause.data, cause.kind);
+    this.name = "ModelGenerationRejectedError";
+  }
+}
+
+function describeRateLimit(message: unknown) {
+  if (message === "ThrottlerException: Too Many Requests") {
+    return "1분 동안 보낼 수 있는 3D 생성 요청 수를 넘었어요. 1분 뒤에 다시 시도해 주세요.";
+  }
+  const daily = typeof message === "string" ? /^3D 생성은 하루 (\d+)회까지 가능합니다\.$/.exec(message) : null;
+  // 서버는 자정이 아니라 첫 생성부터 24시간을 센다.
+  if (daily) return `3D 생성은 하루 ${daily[1]}회까지 할 수 있어요. 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.`;
+  return "3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.";
+}
+
+/**
+ * 거절이 확정된 요청이면 안내 문구를, 아니면 null을 돌려준다.
+ * 프록시 등이 만든 400·429는 접수 여부를 알려 주지 않으므로 서버의 오류 형식일 때만 거절로 본다.
+ */
+function readRejection({ kind, status, data }: ApiError) {
+  if (kind !== "http" || !isRecord(data) || data.statusCode !== status) return null;
+  const { message } = data;
+  if (!isNonBlankString(message) &&
+    !(Array.isArray(message) && message.length > 0 && message.every(isNonBlankString))) return null;
+  if (status === 400) return "입력 내용을 확인한 뒤 다시 보내 주세요.";
+  return status === 429 ? describeRateLimit(message) : null;
+}
 
 export class ModelGenerationInputError extends Error {
   constructor(
@@ -122,6 +167,8 @@ async function requestModel(
         throw new MeshyTaskConflictError(error, taskId);
       }
     }
+    const rejection = error instanceof ApiError ? readRejection(error) : null;
+    if (error instanceof ApiError && rejection) throw new ModelGenerationRejectedError(error, rejection);
     throw error;
   }
 }
@@ -135,13 +182,16 @@ export async function generateTextTo3D(
   if (typeof prompt !== "string" || prompt.trim() === "") {
     throw new ModelGenerationInputError("prompt", "3D 모델 생성 프롬프트를 입력해 주세요.");
   }
+  if (getTextPromptLength(prompt) > MAX_TEXT_PROMPT_LENGTH) {
+    throw new ModelGenerationInputError("prompt", `3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
+  }
 
   return requestModel("/meshy/text-to-3d", { prompt }, options);
 }
 
 /** Aborting the local request does not guarantee cancellation of server work. */
 export async function generateImageTo3D(
-  { image }: ImageTo3DInput,
+  { image, prompt = "" }: ImageTo3DInput,
   options: GenerationOptions = {},
 ): Promise<MeshyTaskAccepted> {
   options.signal?.throwIfAborted();
@@ -152,8 +202,13 @@ export async function generateImageTo3D(
     throw new ModelGenerationInputError("image", "이미지는 최대 10 MiB까지 보낼 수 있습니다.");
   }
 
+  if (getImagePromptLength(prompt) > MAX_IMAGE_PROMPT_LENGTH) {
+    throw new ModelGenerationInputError("prompt", `사진과 함께 쓰는 글은 ${MAX_IMAGE_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
+  }
+
   const body = new FormData();
   body.set("image", image);
+  if (prompt.trim()) body.set("prompt", prompt.trim());
   return requestModel("/meshy/image-to-3d", body, options);
 }
 

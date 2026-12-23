@@ -5,6 +5,9 @@ import {
   type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  getImagePromptLength, getTextPromptLength, MAX_IMAGE_PROMPT_LENGTH, MAX_TEXT_PROMPT_LENGTH,
+} from "@/features/generate-3d-model";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { Header } from "@/widgets/header";
@@ -20,7 +23,7 @@ import {
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
 import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import {
-  conversationOf, conversationOfModel, currentConversation, listConversations, moveBoundary, openConversation,
+  conversationOfModel, currentConversation, groupChatsByConversation, listConversations, moveBoundary, openConversation,
   readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
   DRAFT_AFTER, draftConversation,
 } from "@/entities/chat";
@@ -78,6 +81,12 @@ function describeState(state: CreateApiState) {
       return { role: "alert", text: state.message };
   }
 }
+
+// 서버는 작업을 끝낸 직후에 답변을 저장하므로, 아직 없으면 정해진 횟수만 더 조회한다.
+const REPLY_RECHECK_MS = 2000;
+const REPLY_RECHECK_LIMIT = 2;
+/** 생성 하나에 남는 답변 수: 시작, 완료 또는 실패. */
+const GENERATION_REPLY_COUNT = 2;
 
 interface CompletedModelContext {
   sessionId: string;
@@ -294,11 +303,18 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const conversationId = currentConversation(markers);
   // 새 채팅의 시작점은 지난 기록을 받아야 정해진다. 그 전에는 전송을 잠깐 막는다.
   const isDraftBoundary = markers.at(-1)?.after === DRAFT_AFTER;
+  const [generationReply, setGenerationReply] = useState<{ taskId: string; checksLeft: number } | null>(null);
   if (isDraftBoundary && !historyLoading && !history.error) {
-    setMarkers(openConversation(markers, history.chats, conversationId));
+    // 첫 조회가 실패한 채 생성했다면, 그 생성의 기록은 새 채팅에 남겨 둔다.
+    setMarkers(openConversation(markers,
+      history.chats.filter(({ jobId }) => !jobId || jobId !== generationReply?.taskId), conversationId));
   }
-  const visibleChats = useMemo(() => history.chats.filter((chat) =>
-    conversationOf(markers, chat.createdAt) === conversationId), [history.chats, markers, conversationId]);
+  const visibleChats = useMemo(() => {
+    const owners = groupChatsByConversation(markers, history.chats);
+    return history.chats.filter(({ chatId }) => owners.get(chatId) === conversationId);
+  }, [history.chats, markers, conversationId]);
+  const needsReplyRecheck = !!getHistory && !!generationReply && generationReply.checksLeft > 0 && !historyLoading &&
+    history.chats.filter(({ role, jobId }) => role === "ASSISTANT" && jobId === generationReply.taskId).length < GENERATION_REPLY_COUNT;
   // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
   const oldestIsVisible = history.chats.length === 0 || visibleChats[0] === history.chats[0];
   const hasHistoryAction = Boolean(history.error) || (history.hasMore && oldestIsVisible);
@@ -377,6 +393,15 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   useEffect(() => {
     if (startWithNewChat && !isDraftBoundary) saveConversationMarkers(requestScope, markers);
   }, [startWithNewChat, isDraftBoundary, requestScope, markers]);
+
+  useEffect(() => {
+    if (!needsReplyRecheck) return;
+    const timer = setTimeout(() => {
+      setGenerationReply((current) => current && { ...current, checksLeft: current.checksLeft - 1 });
+      refreshLatest();
+    }, REPLY_RECHECK_MS);
+    return () => clearTimeout(timer);
+  }, [generationReply, needsReplyRecheck, refreshLatest]);
 
   useLayoutEffect(() => {
     if (!scrollToSubmission.current) return;
@@ -510,9 +535,23 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       appendReply(chatId, reply, inputId);
       refreshLatest();
     });
+    let startedTask = "";
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
       const next = meshyFlow.getSnapshot();
       const inputId = updateInput("meshy", next);
+      // 상태 조회마다 pending이 다시 오므로 시작 답변은 작업마다 한 번만 조회한다.
+      if (next.phase === "pending" && next.origin === "created" && inputId && startedTask !== next.taskId) {
+        startedTask = next.taskId;
+        acknowledgeModel(inputId, next.taskId);
+        setGenerationReply({ taskId: next.taskId, checksLeft: 0 });
+        refreshLatest();
+      }
+      const finishedTask = next.phase === "failed" ? next.taskId
+        : next.phase === "succeeded" && "modelUrl" in next.result ? next.result.taskId : null;
+      if (finishedTask) {
+        setGenerationReply({ taskId: finishedTask, checksLeft: REPLY_RECHECK_LIMIT });
+        refreshLatest();
+      }
       if (next.phase !== "succeeded" || !("modelUrl" in next.result)) return;
       const { taskId, modelUrl } = next.result;
       if (inputId && "origin" in next && next.origin === "created") acknowledgeModel(inputId, taskId);
@@ -593,8 +632,22 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       return;
     }
     let action: CreateApiAction;
-    if (kind === "image") action = { kind, image: image! };
-    else if (kind === "text") action = { kind, prompt: text };
+    if (kind === "image") {
+      const length = getImagePromptLength(text);
+      if (length > MAX_IMAGE_PROMPT_LENGTH) {
+        setInputError(`사진과 함께 쓰는 글은 ${MAX_IMAGE_PROMPT_LENGTH}자까지 보낼 수 있어요. 지금은 ${length}자예요.`);
+        return;
+      }
+      action = { kind, image: image!, ...(text ? { prompt: text } : {}) };
+    }
+    else if (kind === "text") {
+      const length = getTextPromptLength(text);
+      if (length > MAX_TEXT_PROMPT_LENGTH) {
+        setInputError(`3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있어요. 지금은 ${length}자예요.`);
+        return;
+      }
+      action = { kind, prompt: text };
+    }
     else if (text) action = { kind, message: text, image };
     else return;
 
@@ -707,6 +760,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     setActionModelIds([]);
     pendingInputs.current = {};
     clearLocalInputs();
+    setGenerationReply(null);
     chatFlow.reset();
     meshyFlow.reset();
     resetComposer();
@@ -890,7 +944,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             historyControls={historyControls}
             messageListRef={messageList}
             historyMenuExpanded={showHistory}
-            hint="‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요"
+            hint={attachments.attachedImages.length > 0
+              ? "사진으로 3D 모델을 만들면 모양은 사진을 따르고, 글은 색과 질감에만 반영돼요"
+              : "‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요"}
             feedback={status}
             submissionDisabled={!submissionEnabled}
             submitDisabled={!validInput}

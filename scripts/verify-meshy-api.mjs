@@ -90,7 +90,7 @@ test("loading the public Meshy API makes no request", () => {
 
 test("text generation accepts 202 and POSTs only the original prompt as authenticated JSON", async () => {
   const h = harness(() => Response.json({ ...accepted, ...model, extra: "ignore fixture metadata" }, { status: 202 }));
-  const originalPrompt = "  " + prompt.repeat(200) + " \n";
+  const originalPrompt = "  " + prompt + " \n";
   const result = await h.generateTextTo3D({ prompt: originalPrompt, extra: "ignore input field" });
   assert.deepEqual(structuredClone(result), accepted);
   assert.equal(h.requests.length, 1);
@@ -124,6 +124,64 @@ test("image generation POSTs only the image with a fetch-generated multipart bou
   });
   assert.deepEqual(structuredClone(await h.generateImageTo3D({ image })), accepted);
   assert.equal(h.requests.length, 1);
+});
+
+test("image generation sends a trimmed prompt with the image and omits a blank one", async () => {
+  for (const [input, sent] of [["  빨간색으로 만들어줘 \n", "빨간색으로 만들어줘"], ["가".repeat(800), "가".repeat(800)],
+    ["🎨".repeat(800), "🎨".repeat(800)], ["", null], [" \n\t", null], [undefined, null]]) {
+    const h = harness(({ body }) => {
+      assert.deepEqual(Array.from(body.keys()), sent === null ? ["image"] : ["image", "prompt"]);
+      assert.equal(body.get("prompt"), sent);
+      return acceptTask();
+    });
+    await h.generateImageTo3D({ image, prompt: input });
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("an image prompt over the server's 800 characters is rejected before fetch", async () => {
+  const h = harness();
+  // multipart는 줄바꿈을 CRLF 두 글자로 보낸다.
+  for (const input of ["가".repeat(801), "가".repeat(798) + "\n나"]) {
+    await assert.rejects(h.generateImageTo3D({ image, prompt: input }), invalidInput(h, "prompt"));
+  }
+  assert.equal(h.requests.length, 0);
+});
+
+test("a text prompt over the server's 600 characters is rejected before fetch", async () => {
+  for (const input of ["가".repeat(600), "🎨".repeat(600), "가".repeat(598) + "\n나"]) {
+    const h = harness(() => acceptTask());
+    await h.generateTextTo3D({ prompt: input });
+    assert.deepEqual(JSON.parse(h.requests[0].body), { prompt: input });
+  }
+  const h = harness();
+  await assert.rejects(h.generateTextTo3D({ prompt: "가".repeat(601) }), invalidInput(h, "prompt"));
+  assert.equal(h.requests.length, 0);
+});
+
+test("only the server's own 400 and 429 responses confirm a rejected generation", async () => {
+  for (const operation of generate) {
+    for (const [status, body, rejected] of [
+      [400, { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"], error: "Bad Request" }, /^입력 내용을 확인/],
+      [400, { statusCode: 400, message: "이미지 파일이 필요합니다." }, /^입력 내용을 확인/],
+      [429, { statusCode: 429, message: "ThrottlerException: Too Many Requests" }, /1분 뒤에 다시 시도해 주세요/],
+      [429, { statusCode: 429, message: "3D 생성은 하루 7회까지 가능합니다." }, /하루 7회까지.*24시간이 지나면/],
+      [429, { statusCode: 429, message: "새로운 제한 secret-fixture" }, /^3D 생성 요청이 많아요\. 잠시 후 다시 시도해 주세요\.$/],
+      [429, { message: "proxy" }, false], [429, { statusCode: 429, message: "" }, false], [429, "Too Many Requests", false],
+      [429, { statusCode: 400, message: "mismatch" }, false],
+      [400, { message: "proxy" }, false], [400, { statusCode: 400, message: [] }, false], [400, "Bad Request", false],
+      [500, { statusCode: 500, message: "Internal server error" }, false],
+      [500, { statusCode: 400, message: "mismatch" }, false],
+    ]) {
+      const h = harness(() => Response.json(body, { status }));
+      await assert.rejects(operation(h), (error) => {
+        assert.equal(error instanceof h.ModelGenerationRejectedError, !!rejected);
+        if (rejected) assert.match(error.message, rejected);
+        return apiError(h, "http", status)(error);
+      });
+      assert.equal(h.requests.length, 1);
+    }
+  }
 });
 
 test("status GET encodes the task ID, uses Bearer auth, and drops pending result fields", async () => {
