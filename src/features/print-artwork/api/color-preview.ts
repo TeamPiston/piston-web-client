@@ -17,9 +17,18 @@ function decode(data: unknown): ColorPreview {
   return { palette: slots, labels: Uint8Array.from(atob(labels), (char) => char.charCodeAt(0)) };
 }
 
-/** 서버가 실제 컬러 출력과 같은 방식으로 칠한 결과. 내 모델은 meshyTaskId, Feed 작품은 artworkId. */
-export function getColorPreview(target: { meshyTaskId: string } | { artworkId: string }, signal?: AbortSignal) {
-  return apiClient.get(`/api/prints/color-preview?${new URLSearchParams(target)}`, {
+/**
+ * 서버가 실제 컬러 출력과 같은 방식으로 칠한 결과. 내 모델은 meshyTaskId, Feed 작품은 artworkId.
+ * vividColors는 출력 settings.vividColors와 같게 넘긴다.
+ */
+export function getColorPreview(
+  target: { meshyTaskId: string } | { artworkId: string },
+  signal?: AbortSignal,
+  vividColors = false,
+) {
+  const query = new URLSearchParams(target);
+  if (vividColors) query.set("vividColors", "true");
+  return apiClient.get(`/api/prints/color-preview?${query}`, {
     signal,
     cache: "no-store",
     decode,

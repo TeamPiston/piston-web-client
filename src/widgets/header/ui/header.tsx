@@ -4,7 +4,7 @@ import { CircleUserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore, type MouseEvent } from "react";
-import { useAuth } from "@/entities/session";
+import { SessionRestoreNotice, useAuth } from "@/entities/session";
 import { PistonLogo } from "@/shared/ui";
 import { LoginRequiredModal } from "./login-required-modal";
 
@@ -20,7 +20,7 @@ const getServerMountState = () => false;
 
 export function Header() {
   const pathname = usePathname();
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, isRestoring, restoreFailure } = useAuth();
   const isMounted = useSyncExternalStore(
     subscribeToMount,
     getClientMountState,
@@ -28,8 +28,11 @@ export function Header() {
   );
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
+  // 확인하지 못한 동안에는 로그아웃으로 단정하지 않는다.
+  const isUnconfirmed = !isMounted || isRestoring || !!restoreFailure;
+
   const handleNavigation = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!isMounted || !isLoggedIn) {
+    if (!isUnconfirmed && !isLoggedIn) {
       event.preventDefault();
       setIsLoginModalOpen(true);
     }
@@ -81,6 +84,13 @@ export function Header() {
           >
             <CircleUserRound className="h-8 w-8" strokeWidth={1.6} aria-hidden="true" />
           </Link>
+        ) : isUnconfirmed ? (
+          <span
+            aria-hidden="true"
+            className="col-start-2 row-start-1 select-none justify-self-end rounded-lg bg-gray-100 px-4 py-1.5 text-sm font-medium text-transparent sm:col-start-3"
+          >
+            로그인
+          </span>
         ) : (
           <Link
             href="/login"
@@ -90,6 +100,11 @@ export function Header() {
           </Link>
         )}
       </header>
+      {isMounted && !isLoggedIn && restoreFailure && (
+        <div className="border-b border-gray-200 bg-white px-4 py-3">
+          <SessionRestoreNotice />
+        </div>
+      )}
       <LoginRequiredModal
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}

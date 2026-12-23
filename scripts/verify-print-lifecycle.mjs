@@ -22,6 +22,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     "src/shared/api/index.ts",
     "src/shared/api/client.ts",
     "src/shared/api/auth.ts",
+    "src/features/print-artwork/api/color-preview.ts",
     ...(ui ? [
       "src/page-slices/mypage/ui/mypage-page.tsx",
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
@@ -48,7 +49,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     dispatchEvent() {},
   };
   const context = createContext({
-    AbortSignal, Event, setTimeout, clearTimeout,
+    AbortSignal, Event, setTimeout, clearTimeout, atob,
     process: { env: {
       NODE_ENV: nodeEnv,
       NEXT_PUBLIC_USE_MOCK: String(mock),
@@ -79,6 +80,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     print: load(resolve(ROOT_DIR, paths[0])),
     mock: load(resolve(ROOT_DIR, paths[1])),
     api: load(resolve(ROOT_DIR, "src/shared/api/index.ts")),
+    colorPreview: load(resolve(ROOT_DIR, "src/features/print-artwork/api/color-preview.ts")),
     MyPage: ui ? load(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx")).default : undefined,
     PrintInProgressModal: ui
       ? load(resolve(ROOT_DIR, "src/page-slices/create/ui/components/print-in-progress-modal.tsx")).PrintInProgressModal
@@ -995,6 +997,31 @@ async function verifyApiPrintEstimate() {
   console.log("PASS print estimate starts once, polls until done and formats the duration; fake fetch, real HTTP=0");
 }
 
+// 색 또렷하게: 미리보기 쿼리와 출력·예상 시간 settings에 같은 값이 실린다.
+async function verifyVividColors() {
+  const requests = [];
+  const { print, colorPreview, mock, window } = await loadPrintRuntime({
+    baseUrl: "https://print-vivid.invalid",
+    fetchImpl: async (url, options) => {
+      const { pathname, search } = new URL(url);
+      requests.push({ method: options.method, pathname, search, body: options.body && JSON.parse(options.body) });
+      if (pathname === "/api/prints/color-preview") return Response.json({ palette: [{ slot: 2, color: "#1714B0" }], labels: "AA==" });
+      return Response.json({ id: "e-1", status: "done", estimatedSeconds: 60, filamentGrams: 1 }, { status: 201 });
+    },
+  });
+  window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
+  mock.resetMockData("EMPTY");
+
+  await colorPreview.getColorPreview({ meshyTaskId: "task-1" });
+  const preview = await colorPreview.getColorPreview({ artworkId: "2" }, undefined, true);
+  assert.deepEqual(Array.from(preview.labels), [0]);
+  assert.deepEqual(requests.map(({ search }) => search), ["?meshyTaskId=task-1", "?artworkId=2&vividColors=true"]);
+
+  await print.estimatePrint({ artworkId: "2", colorMode: "multi", sizeMm: 80, settings: { vividColors: true } }, { intervalMs: 1 });
+  assert.deepEqual(requests[2].body, { artworkId: "2", colorMode: "multi", sizeMm: 80, settings: { vividColors: true } });
+  console.log("PASS vivid colors reach the color preview query and print settings; fake fetch, real HTTP=0");
+}
+
 // 서버가 프린터에 닿지 못하면(printerReachable=false) 마이페이지가 멈춘 값이라고 안내하는 규칙.
 async function verifyPrinterDisconnectedText() {
   const { print } = await loadPrintRuntime({ baseUrl: "https://print-offline.invalid", fetchImpl: () => assert.fail("no fetch") });
@@ -1904,7 +1931,8 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiPrintEstimate(), verifyPrinterDisconnectedText(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiPrintEstimate(), verifyPrinterDisconnectedText(),
+      verifyVividColors(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();

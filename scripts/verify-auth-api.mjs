@@ -19,7 +19,7 @@ let cells = [];
 let cursor = 0;
 let loggedIn = null;
 const context = createContext({
-  AbortSignal, Event,
+  AbortSignal, Event, Date,
   process: { env: { NODE_ENV: "development", NEXT_PUBLIC_USE_MOCK: "false", NEXT_PUBLIC_API_BASE_URL: "https://auth-test.invalid" } },
   Headers, FormData, Blob, URL, URLSearchParams, ArrayBuffer, TextEncoder, crypto: { randomUUID },
   console: Object.fromEntries(["log", "warn", "error", "debug", "info"].map((key) => [key, (...args) => logs.push(args)])),
@@ -216,6 +216,37 @@ for (const [reply, verify] of [
   await assert.rejects(apiClient.get(protectedPath), verify);
   assert.deepEqual(requests.map(pathOf), [protectedPath]);
   assert.equal(readApiSession().accessToken, fixtureTokens.accessToken);
+}
+
+// 일시적인 /reissue 실패: 세션을 남기고, 짧은 시간 안에는 다시 보내지 않는다.
+const offline = () => { throw new TypeError("Synthetic network failure"); };
+for (const [failRefresh, status] of [
+  [() => new Response(null, { status: 429 }), 429], [() => new Response(null, { status: 503 }), 503], [offline, 0],
+]) {
+  const eventCount = events.length, redirectCount = redirects.length;
+  let failing = true;
+  await startSession((request) => {
+    if (pathOf(request) === "/reissue") return failing ? failRefresh() : refreshed();
+    return request.headers.get("Authorization") === "Bearer renewed-access" ? Response.json({ ok: true }) : respond401();
+  });
+  await assert.rejects(apiClient.get(protectedPath), (error) => error.status === status);
+  await assert.rejects(apiClient.get(protectedPath), (error) => error.status === status);
+  await assert.rejects(apiClient.post(protectedPath, {}), (error) => error.status === 401 && error.kind === "http");
+  assert.equal(requests.filter((request) => pathOf(request) === "/reissue").length, 1);
+  assert.equal(readApiSession().accessToken, fixtureTokens.accessToken);
+  assert.equal(events.length, eventCount);
+  assert.equal(redirects.length, redirectCount);
+
+  failing = false;
+  const realNow = Date.now;
+  Date.now = () => realNow() + 10_001;
+  try {
+    assert.deepEqual(await apiClient.get(protectedPath), { ok: true });
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(requests.filter((request) => pathOf(request) === "/reissue").length, 2);
+  assert.equal(readApiSession().accessToken, "renewed-access");
 }
 
 const noReplay = [

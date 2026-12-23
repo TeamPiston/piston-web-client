@@ -161,6 +161,8 @@ export interface PrintSettings {
   ironing?: boolean;
   nozzleTemp?: number;
   bedTemp?: number;
+  /** 컬러 출력: 탁한 색도 같은 계열의 Box 색으로 칠한다. */
+  vividColors?: boolean;
 }
 
 export interface PrintTarget {
