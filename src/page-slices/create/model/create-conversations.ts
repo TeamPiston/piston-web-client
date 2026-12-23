@@ -11,6 +11,9 @@ export interface ConversationMarker {
 }
 
 export const FIRST_CONVERSATION = "first";
+/** 아직 시작점이 정해지지 않은 새 대화. 어떤 메시지도 여기에 속하지 않는다. */
+export const DRAFT_AFTER = Number.MAX_SAFE_INTEGER;
+export const draftConversation = (): ConversationMarker => ({ after: DRAFT_AFTER, id: "chat-" + crypto.randomUUID() });
 const PREFIX = "piston:create:conversations:v1:";
 
 export function conversationOf(markers: ConversationMarker[], createdAt: string) {

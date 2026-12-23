@@ -32,7 +32,7 @@ export function HistorySidebar({
       <button
         type="button"
         onClick={onNewChat}
-        className="mt-6 flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
+        className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
         새 채팅
@@ -83,8 +83,9 @@ export function HistorySidebar({
 
 export function HistorySidebarFrame({ children }: { children: ReactNode }) {
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col rounded-r-2xl bg-white px-5 py-6 shadow-lg xl:rounded-none xl:shadow-none">
-      <h2 className="pl-10 text-base font-bold text-gray-950">채팅</h2>
+    <aside className="flex h-full min-h-0 w-full flex-col rounded-r-2xl bg-white px-4 pb-6 pt-16 shadow-lg xl:rounded-none xl:shadow-none">
+      {/* 여닫기 버튼 줄은 비워 두고, 내용은 그 아래에서 시작한다. */}
+      <h2 className="sr-only">채팅</h2>
       {children}
     </aside>
   );

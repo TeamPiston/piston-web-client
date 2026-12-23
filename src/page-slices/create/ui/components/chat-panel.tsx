@@ -159,7 +159,7 @@ export function ChatPanel({
 
       <div
         className={[
-          "mx-auto flex min-h-0 w-full max-w-[584px] flex-1 flex-col px-3",
+          "mx-auto flex min-h-0 w-full max-w-[704px] flex-1 flex-col px-3",
           isGenerated || isLoading || messages.length > 0
             ? "overflow-hidden"
             : "justify-end pb-8",
@@ -185,7 +185,7 @@ export function ChatPanel({
         {feedback}
         <form onSubmit={onSubmit} onDragOver={onDragOver} onDrop={onDrop} className="w-full">
           <div className={[
-            "flex min-h-[60px] flex-col rounded-xl bg-white px-4 py-2 shadow-sm",
+            "flex min-h-16 flex-col justify-center rounded-[28px] bg-white px-3 py-2.5 shadow-sm",
             attachmentError ? "border-2 border-red-400" : "border border-[#5a7bff]",
           ].join(" ")}>
             <input
@@ -226,7 +226,7 @@ export function ChatPanel({
                 ))}
               </div>
             )}
-            <div className="flex min-h-10 items-end gap-3">
+            <div className="flex min-h-10 items-end gap-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -248,14 +248,14 @@ export function ChatPanel({
                 rows={1}
                 placeholder="메시지를 입력해 주세요."
                 aria-label="디자인 생성 메시지"
-                className="max-h-[200px] min-h-10 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2 text-sm text-gray-950 outline-none placeholder:text-gray-400"
+                className="max-h-[200px] min-h-10 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2 text-base leading-6 text-gray-950 outline-none placeholder:text-gray-400"
               />
               <button
                 type="submit"
                 disabled={composerDisabled || submitDisabled}
                 aria-label="메시지 전송"
                 title="메시지 전송"
-                className="py-2 shrink-0 text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
               >
                 <CornerDownLeft className="h-6 w-6" strokeWidth={1.8} aria-hidden="true" />
               </button>
