@@ -5,6 +5,8 @@ import { Header } from "@/widgets/header";
 
 interface CreateWorkspaceLayoutProps {
   history?: ReactNode;
+  /** 닫히는 동안에도 목록이 보이도록, 내용과 열림 여부를 따로 받는다. */
+  historyOpen?: boolean;
   /** 좁은 화면에서 목록 바깥을 눌렀을 때 */
   onDismissHistory?: () => void;
   chat: ReactNode;
@@ -15,7 +17,7 @@ interface CreateWorkspaceLayoutProps {
   resultKey?: string;
 }
 
-export function CreateWorkspaceLayout({ history, onDismissHistory, chat, preview, versions, children, isBusy = false, resultKey }: CreateWorkspaceLayoutProps) {
+export function CreateWorkspaceLayout({ history, historyOpen = Boolean(history), onDismissHistory, chat, preview, versions, children, isBusy = false, resultKey }: CreateWorkspaceLayoutProps) {
   const contentRef = useRef<HTMLElement>(null);
   const isWaitingRef = useRef(false);
   const previousKeyRef = useRef(resultKey);
@@ -41,17 +43,18 @@ export function CreateWorkspaceLayout({ history, onDismissHistory, chat, preview
       <Header />
       <main className="relative min-h-[calc(100dvh-var(--header-height))] w-full flex-1 bg-white xl:h-[calc(100dvh-var(--header-height))] xl:min-h-[520px] xl:flex-none xl:overflow-hidden">
         {/* 대화 기록을 닫으면 그 칸을 비워 두지 않고 채팅과 미리보기에 나눠 준다. */}
-        <div className={`grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-rows-[minmax(0,1fr)] ${history
+        {/* 칸 수를 그대로 두고 너비만 바꿔야 여닫는 움직임이 이어진다. */}
+        <div className={`grid min-h-[calc(100dvh-var(--header-height))] xl:h-full xl:min-h-0 xl:grid-rows-[minmax(0,1fr)] motion-safe:xl:transition-[grid-template-columns] motion-safe:xl:duration-300 motion-safe:xl:ease-out ${historyOpen
           ? "xl:grid-cols-[280px_minmax(0,1fr)_280px] 2xl:grid-cols-[320px_minmax(0,1fr)_320px]"
-          : "xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_320px]"}`}>
-          <aside aria-hidden={!history}
+          : "xl:grid-cols-[0px_minmax(0,1fr)_280px] 2xl:grid-cols-[0px_minmax(0,1fr)_320px]"}`}>
+          <aside aria-hidden={!historyOpen}
             onClick={(event) => { if (event.target === event.currentTarget) onDismissHistory?.(); }}
             onKeyDown={(event) => { if (event.key === "Escape") onDismissHistory?.(); }}
-            className={history
-            ? "absolute inset-0 z-30 bg-black/10 xl:relative xl:inset-auto xl:z-auto xl:min-h-0 xl:border-r xl:border-gray-200 xl:bg-white"
-            : "hidden"}
+            className={"absolute inset-0 z-30 overflow-hidden bg-black/10 motion-safe:transition-[opacity,visibility] motion-safe:duration-300 xl:relative xl:inset-auto xl:z-auto xl:min-h-0 xl:min-w-0 xl:bg-white xl:opacity-100 " +
+              (historyOpen ? "visible opacity-100 xl:border-r xl:border-gray-200" : "invisible opacity-0")}
           >
-            <div id="create-chat-history-menu" hidden={!history} className="h-full w-[min(360px,calc(100vw-28px))] xl:w-full">{history}</div>
+            <div id="create-chat-history-menu" inert={!historyOpen} className={"h-full w-[min(360px,calc(100vw-28px))] motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out xl:w-[280px] 2xl:w-[320px] " +
+              (historyOpen ? "translate-x-0" : "-translate-x-full")}>{history}</div>
           </aside>
           <section ref={contentRef} className="grid min-h-[calc(100dvh-var(--header-height))] min-w-0 lg:grid-cols-2 xl:min-h-0 xl:grid-rows-[minmax(0,1fr)]">
             {chat}

@@ -753,10 +753,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       isBusy={busy}
       resultKey={model?.id}
       onDismissHistory={() => setShowHistory(false)}
-      history={showHistory && (
+      historyOpen={showHistory}
+      // 한 번 여닫은 뒤에는 닫히는 움직임이 보이도록 목록을 남겨 둔다.
+      history={(showHistory || historyChoice !== null) && (
         <HistorySidebarFrame>
-          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="mt-6 flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5a7bff] px-3 text-sm font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
-            <Plus aria-hidden="true" className="h-4 w-4" />새 채팅
+          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="mt-6 flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#5a7bff] px-3 text-base font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
+            <Plus aria-hidden="true" className="h-5 w-5" />새 채팅
           </button>
           <ul className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
             {conversations.map((conversation) => {
@@ -835,7 +837,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                         disabled={!canSwitchConversation}
                         className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"
                       >
-                        <Trash2 aria-hidden="true" className="h-4 w-4" />목록에서 삭제
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />채팅 삭제
                       </button>
                     </div>
                   )}

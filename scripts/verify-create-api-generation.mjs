@@ -611,7 +611,7 @@ test("older history is reachable with the menu closed and preserves the current 
   const more = button(initial, moreHistoryLabel);
   assert(more);
   menu.onClick();
-  assert.equal(find(render(), ({ props }) => props.id === menu["aria-controls"]).props.hidden, false);
+  assert.equal(find(render(), ({ props }) => props.id === menu["aria-controls"]).props.inert, false);
   find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
   more.onClick();
   more.onClick();
