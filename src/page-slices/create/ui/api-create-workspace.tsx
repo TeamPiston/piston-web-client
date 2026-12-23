@@ -23,7 +23,7 @@ import {
   conversationOf, conversationOfModel, currentConversation, listConversations, moveBoundary, openConversation,
   readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
   DRAFT_AFTER, draftConversation,
-} from "../model/create-conversations";
+} from "@/entities/chat";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
 import { useCreateAttachments } from "../model/use-create-attachments";

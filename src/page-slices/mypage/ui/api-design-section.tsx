@@ -1,15 +1,20 @@
 "use client";
 
-import { Box, X } from "lucide-react";
+import { Box, ChevronLeft, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { listArtworks, type PublishedArtwork } from "@/entities/artwork";
+import {
+  getChatHistory, getCreateAccountScope, readConversationMarkers, readConversationMeta, type ChatHistoryMessage,
+} from "@/entities/chat";
+import { useAuth } from "@/entities/session";
 import { listMeshyModels, type MeshyModel } from "@/features/generate-3d-model";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { ArtworkModelPreview, type ModelPaint } from "@/features/stl-viewer";
 import { useNativeDialog } from "@/shared/ui";
+import { groupDesigns, type DesignGroup } from "../model/group-designs";
 
 export interface ApiDesign extends MeshyModel {
   title: string;
@@ -25,15 +30,47 @@ export function toApiDesigns(models: MeshyModel[], artworks: PublishedArtwork[] 
   }).reverse();
 }
 
+/** 채팅 안에서는 그 채팅의 순서로 버전 번호를 다시 매긴다. Feed에 붙인 제목은 그대로 둔다. */
+function groupByChat(
+  models: MeshyModel[], artworks: PublishedArtwork[] | null, chats: ChatHistoryMessage[], scope: string,
+): DesignGroup<ApiDesign>[] {
+  const designs = toApiDesigns(models, artworks).reverse();
+  return groupDesigns(designs, chats, readConversationMarkers(scope), readConversationMeta(scope))
+    .map((group) => ({
+      ...group,
+      designs: group.designs.map((design, index) => ({
+        ...design,
+        title: artworks?.find(({ meshyTaskId }) => meshyTaskId === design.taskId)?.title || `버전 ${index + 1}`,
+      })),
+    }));
+}
+
+/** 채팅 제목을 붙이려면 기록 전체가 필요하다. 지나치게 길면 최근 것까지만 읽는다. */
+async function loadAllChats(signal: AbortSignal) {
+  const chats: ChatHistoryMessage[] = [];
+  let cursor: string | undefined;
+  for (let count = 0; count < 20; count += 1) {
+    const page = await getChatHistory({ cursor, size: 100, signal });
+    chats.push(...page.chats);
+    if (!page.hasNext || !page.nextCursor || page.nextCursor === cursor) break;
+    cursor = page.nextCursor;
+  }
+  return chats;
+}
+
 /** 3D 캔버스는 브라우저가 한 번에 만들 수 있는 수가 적어, 썸네일이 없는 앞의 몇 개만 그린다. */
 const MAX_LIVE_PREVIEWS = 6;
 
-type LoadState = { status: "loading" | "error" } | { status: "ready"; designs: ApiDesign[] };
+type LoadState =
+  | { status: "loading" | "error" }
+  | { status: "ready"; designs: ApiDesign[]; groups: DesignGroup<ApiDesign>[] | null };
 
-/** API 모드 '내가 만든 디자인': 생성한 모델 목록, Feed 공개 관리, 출력. */
+/** API 모드 '내가 만든 디자인': 채팅별로 묶어 보여 주고, 고른 채팅의 버전을 열어 공개·출력한다. */
 export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void }) {
+  const userId = useAuth().user?.userId;
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  const [groupId, setGroupId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,16 +80,25 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
       listMeshyModels({ signal }),
       // 공개 여부를 못 읽어도 내 디자인은 보여준다.
       listArtworks({ mine: true, signal }).catch(() => null),
+      // 채팅 기록을 못 읽으면 묶지 않고 모두 보여준다.
+      userId
+        ? Promise.all([loadAllChats(signal), getCreateAccountScope(userId)]).catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([models, artworks]) => {
-        if (!signal.aborted) setState({ status: "ready", designs: toApiDesigns(models, artworks) });
+      .then(([models, artworks, history]) => {
+        if (signal.aborted) return;
+        setState({
+          status: "ready",
+          designs: toApiDesigns(models, artworks),
+          groups: history ? groupByChat(models, artworks, history[0], history[1]) : null,
+        });
       })
       .catch(() => {
         // 이미 보여주는 목록이 있으면 다시 읽기에 실패해도 남겨 둔다.
         if (!signal.aborted) setState((previous) => previous.status === "ready" ? previous : { status: "error" });
       });
     return () => controller.abort();
-  }, [reloadCount]);
+  }, [reloadCount, userId]);
 
   const close = useCallback(() => {
     setSelectedId(null);
@@ -60,9 +106,14 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
     onPrintClose();
   }, [onPrintClose]);
 
-  const designs = state.status === "ready" ? state.designs : [];
+  const groups = state.status === "ready" ? state.groups : null;
+  const openGroup = groups?.find(({ id }) => id === groupId);
+  const allDesigns = state.status === "ready" ? state.designs : [];
+  // 채팅을 열면 그 채팅의 버전, 묶지 못했으면 전체를 낱개로 보여준다.
+  const designs = groups ? openGroup?.designs ?? [] : allDesigns;
   const selected = designs.find(({ taskId }) => taskId === selectedId);
-  const withoutThumbnail = designs.filter(({ thumbnailUrl }) => !thumbnailUrl).slice(0, MAX_LIVE_PREVIEWS);
+  const covers = groups && !openGroup ? groups.map((group) => group.designs[group.designs.length - 1]) : designs;
+  const withoutThumbnail = covers.filter(({ thumbnailUrl }) => !thumbnailUrl).slice(0, MAX_LIVE_PREVIEWS);
 
   return (
     <section className="mt-14 pb-12">
@@ -83,41 +134,91 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
           </button>
         </div>
       )}
-      {state.status === "ready" && designs.length === 0 && (
+      {state.status === "ready" && allDesigns.length === 0 && (
         <p className="mt-6 rounded-2xl border border-gray-300 bg-white px-5 py-4 text-sm text-gray-500">
           아직 만든 디자인이 없어요.{" "}
           <Link href="/create" className="font-semibold text-[#5a7bff]">새 디자인 만들기</Link>
         </p>
       )}
+      {openGroup && (
+        <div className="mt-4 flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setGroupId(null)}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white py-2 pl-2 pr-4 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />전체 채팅
+          </button>
+          <p className="min-w-0 truncate text-sm font-semibold text-gray-950">{openGroup.title}</p>
+        </div>
+      )}
+      {groups && !openGroup && groups.length > 0 && (
+        <ul className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {groups.map((group) => {
+            const cover = group.designs[group.designs.length - 1];
+            const publishedCount = group.designs.filter(({ published }) => published).length;
+            return (
+              <li key={group.id}>
+                <DesignCard
+                  design={cover}
+                  live={withoutThumbnail.includes(cover)}
+                  title={group.title}
+                  label={`${group.title} 버전 보기`}
+                  badge={`버전 ${group.designs.length}개`}
+                  highlighted={publishedCount > 0}
+                  onClick={() => setGroupId(group.id)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {designs.length > 0 && (
         <ul className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {designs.map((design) => (
             <li key={design.taskId}>
-              <button
-                type="button"
+              <DesignCard
+                design={design}
+                live={withoutThumbnail.includes(design)}
+                title={design.title}
+                label={`${design.title} 상세 보기`}
+                badge={design.published === null ? null : design.published ? "Feed 공개" : "비공개"}
+                highlighted={design.published === true}
                 onClick={() => setSelectedId(design.taskId)}
-                aria-label={`${design.title} 상세 보기`}
-                className="block w-full overflow-hidden rounded-2xl border border-gray-300 bg-white text-left transition-shadow hover:shadow-md"
-              >
-                <span className="relative block h-40 overflow-hidden bg-[#f6f6f6]">
-                  <DesignThumbnail design={design} live={withoutThumbnail.includes(design)} />
-                </span>
-                <span className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-4">
-                  <span className="truncate text-base font-bold text-gray-950">{design.title}</span>
-                  {design.published !== null && (
-                    <span className={"shrink-0 rounded-full border px-3 py-1 text-xs font-medium " +
-                      (design.published ? "border-blue-100 text-[#5a7bff]" : "border-gray-200 text-gray-500")}>
-                      {design.published ? "Feed 공개" : "비공개"}
-                    </span>
-                  )}
-                </span>
-              </button>
+              />
             </li>
           ))}
         </ul>
       )}
       {selected && <ApiDesignDialog design={selected} onClose={close} />}
     </section>
+  );
+}
+
+function DesignCard({ design, live, title, label, badge, highlighted, onClick }: {
+  design: ApiDesign; live: boolean; title: string; label: string; badge: string | null;
+  highlighted: boolean; onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="block w-full overflow-hidden rounded-2xl border border-gray-300 bg-white text-left transition-shadow hover:shadow-md"
+    >
+      <span className="relative block h-40 overflow-hidden bg-[#f6f6f6]">
+        <DesignThumbnail key={design.taskId} design={design} live={live} />
+      </span>
+      <span className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-4">
+        <span className="truncate text-base font-bold text-gray-950">{title}</span>
+        {badge && (
+          <span className={"shrink-0 rounded-full border px-3 py-1 text-xs font-medium " +
+            (highlighted ? "border-blue-100 text-[#5a7bff]" : "border-gray-200 text-gray-500")}>
+            {badge}
+          </span>
+        )}
+      </span>
+    </button>
   );
 }
 
