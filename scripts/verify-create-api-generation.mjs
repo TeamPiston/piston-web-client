@@ -20,7 +20,7 @@ const allowed = new Set([
   "src/page-slices/create/model/use-create-chat-history.ts",
   "src/page-slices/create/model/create-chat-messages.ts",
   "src/page-slices/create/model/create-intent.ts",
-  "src/page-slices/create/model/create-conversations.ts",
+  "src/entities/chat/model/conversations.ts",
   "src/page-slices/create/ui/components/chat-message-image.tsx",
   "src/page-slices/create/ui/components/create-workspace-layout.tsx",
   "src/page-slices/create/ui/components/history-sidebar.tsx",
@@ -280,6 +280,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     entry((specifier) => {
       if (specifier === "@/entities/chat") return {
         ...load(aliases["@/entities/chat"]), ...load("src/entities/chat/api/chat-history.ts"),
+        ...load("src/entities/chat/model/conversations.ts"),
       };
       if (Object.hasOwn(stubs, specifier)) return stubs[specifier];
       if (Object.hasOwn(aliases, specifier)) return load(aliases[specifier]);

@@ -1,4 +1,11 @@
-import type { ChatHistoryMessage } from "@/entities/chat";
+import type { ChatHistoryMessage } from "./types";
+
+/** 대화 기록을 계정별로 나눠 저장할 때 쓰는 키. 사용자 id가 그대로 남지 않게 해시한다. */
+export async function getCreateAccountScope(userId: string) {
+  const input = new TextEncoder().encode("piston:create:v1:" + userId);
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * 서버는 계정의 모든 메시지를 한 줄로 돌려주고 대화방 구분이 없다. 그래서 '새 채팅'을 누르거나
