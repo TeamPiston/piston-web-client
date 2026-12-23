@@ -39,8 +39,8 @@ export function StepsSection() {
         </h2>
         <ol className="mx-auto mt-12 grid max-w-[440px] grid-cols-1 gap-6 md:max-w-none md:grid-cols-2">
           {steps.map((step, index) => (
-            <RevealItem key={step.title} delay={(index % 2) * 160} className={`group flex flex-col rounded-[28px] bg-white p-4 sm:p-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] relative transition duration-300 hover:z-10 hover:shadow-[0_24px_56px_rgba(30,45,90,0.18)] motion-safe:hover:-translate-y-2 motion-safe:hover:scale-[1.05] ${styles.card}`}>
-              <div aria-hidden="true" className="flex h-60 flex-col justify-center gap-3 rounded-2xl bg-[#f5f6fa] px-5 transition duration-300 group-hover:bg-[#eef2ff] motion-safe:group-hover:scale-[1.03] sm:px-7">
+            <RevealItem key={step.title} delay={(index % 2) * 160} className={`group flex flex-col rounded-[28px] bg-white p-4 sm:p-6 shadow-[0_8px_24px_rgba(30,45,90,0.06)] relative transition duration-300 hover:z-10 hover:shadow-[0_24px_56px_rgba(30,45,90,0.18)] hover:-translate-y-2 hover:scale-[1.05] ${styles.card}`}>
+              <div aria-hidden="true" className="flex h-60 flex-col justify-center gap-3 rounded-2xl bg-[#f5f6fa] px-5 transition duration-300 group-hover:bg-[#eef2ff] group-hover:scale-[1.03] sm:px-7">
                 {step.preview}
               </div>
               <div className="px-1 pb-1 pt-6 sm:px-0 sm:pb-0">
