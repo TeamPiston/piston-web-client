@@ -66,6 +66,7 @@ export function PrintModelButton({
   const [sizeText, setSizeText] = useState(String(DEFAULT_SIZE_MM));
   const [support, setSupport] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState<PrintSettingsDraft>({});
+  const [vividColors, setVividColors] = useState(false);
   const [box, setBox] = useState<BoxState>({ status: "loading" });
   const [colorPreview, setColorPreview] = useState<PreviewState>({ status: "idle" });
   const [estimate, setEstimate] = useState<EstimateState>({ status: "idle" });
@@ -102,7 +103,10 @@ export function PrintModelButton({
   const singleSlot = colorSlots.find(({ slot }) => slot === chosenSlot) ?? colorSlots[0];
   const noSingleSlot = box.status === "ready" && colorSlots.length === 0;
   const sizeMm = parseSizeMm(sizeText);
-  const settings = toPrintSettings(settingsDraft);
+  const draftSettings = toPrintSettings(settingsDraft);
+  const settings = draftSettings && mode === "multi" && vividColors
+    ? { ...draftSettings, vividColors: true }
+    : draftSettings;
   const canSubmit = sizeMm !== null && settings !== null && box.status !== "loading" && !(mode === "single" && noSingleSlot);
 
   // 예상 시간은 실제 출력과 같은 설정으로 계산한다. 설정이 바뀌면 다시 계산해야 한다.
@@ -131,7 +135,11 @@ export function PrintModelButton({
   useEffect(() => {
     if (!open || mode !== "multi" || colorPreview.status !== "loading") return;
     const controller = new AbortController();
-    getColorPreview(source === "artwork" ? { artworkId: model.id } : { meshyTaskId: model.id }, controller.signal)
+    getColorPreview(
+      source === "artwork" ? { artworkId: model.id } : { meshyTaskId: model.id },
+      controller.signal,
+      vividColors,
+    )
       .then((result) => {
         const counts = result.palette.map(() => 0);
         result.labels.forEach((label) => { counts[label] = (counts[label] ?? 0) + 1; });
@@ -150,7 +158,7 @@ export function PrintModelButton({
         });
       });
     return () => controller.abort();
-  }, [open, mode, colorPreview.status, model.id, source]);
+  }, [open, mode, colorPreview.status, model.id, source, vividColors]);
 
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
@@ -264,6 +272,25 @@ export function PrintModelButton({
                   }} />
                 컬러 (모델 색을 Box 색에 맞춰 출력)
               </label>
+              {mode === "multi" && (
+                <div className="mt-2 ml-6">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={vividColors}
+                      aria-describedby={`${title}-vivid`}
+                      onChange={(event) => {
+                        setVividColors(event.target.checked);
+                        setColorPreview({ status: "loading" });
+                      }}
+                    />
+                    색 또렷하게
+                  </label>
+                  <p id={`${title}-vivid`} className="mt-1 text-[11px] leading-4 text-gray-500">
+                    탁한 색도 비슷한 계열의 Box 색으로 칠해요. 어두운 남색은 파랑이 되지만, 갈색이 빨강으로 바뀔 수 있어요. 위 미리보기로 확인하세요.
+                  </p>
+                </div>
+              )}
               {box.status === "ready" && box.slots.length > 0 && (
                 <ul className="mt-2 flex flex-wrap gap-2" aria-label="프린터 Box 필라멘트">
                   {box.slots.map((slot) => (
