@@ -43,6 +43,10 @@ export interface PrintTask {
   remainingMinutes: number;
   estimatedEndTime: string;
   createdAt: string;
+  /** 서버가 이번 조회에서 프린터에 닿았는지. 프린터로 보내기 전이거나 끝난 작업, Mock이면 null. */
+  printerReachable?: boolean | null;
+  /** 서버가 마지막으로 프린터 상태를 받은 시각(ISO) */
+  syncedAt?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -129,7 +133,18 @@ function normalizePrintTask(value: unknown): PrintTask | null {
     remainingMinutes: Number(candidate.remainingMinutes ?? 0),
     estimatedEndTime: formatEndTime(candidate.estimatedEndTime),
     createdAt: String(candidate.createdAt ?? ""),
+    printerReachable: typeof candidate.printerReachable === "boolean" ? candidate.printerReachable : null,
+    syncedAt: optionalString(candidate.syncedAt),
   };
+}
+
+/** 프린터 연결이 끊겨 진행률이 멈춰 있으면 안내 문구, 아니면 null. */
+export function getPrinterDisconnectedText(task: Pick<PrintTask, "status" | "printerReachable" | "syncedAt">, now = Date.now()) {
+  if (task.status !== "PRINTING" || task.printerReachable !== false) return null;
+  const syncedAt = task.syncedAt ? Date.parse(task.syncedAt) : NaN;
+  const minutes = Number.isFinite(syncedAt) ? Math.max(0, Math.round((now - syncedAt) / 60_000)) : null;
+  const when = minutes === null ? "마지막으로 받은" : minutes < 1 ? "방금 전" : `${minutes}분 전`;
+  return `프린터와 연결이 끊겼어요. 진행률과 남은 시간은 ${when} 상태예요. 출력은 프린터에서 계속되고 있을 수 있어요.`;
 }
 
 /** 세부 출력 설정. 생략한 값은 서버가 QIDI 기본값(0.20mm Standard·PLA)을 쓴다. */

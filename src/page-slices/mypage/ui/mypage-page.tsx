@@ -8,6 +8,7 @@ import {
   cancelPrintTask,
   createPrintTask,
   getCurrentPrintTask,
+  getPrinterDisconnectedText,
   getPrintTimeText,
   PRINT_ARTWORK_NAME,
   retryPrintTask,
@@ -515,6 +516,7 @@ function PrintStatusSection({
   const progress = Math.min(100, Math.max(0, printTask.progress));
   const timeText = getPrintTimeText(printTask);
   const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
+  const disconnectedText = getPrinterDisconnectedText(printTask);
   const content = (
     <PrintStatusCardContent
       isCompleted={isCompleted}
@@ -532,6 +534,11 @@ function PrintStatusSection({
         <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
       </DemoNotice>
       {!isMockModeEnabled() && <p className="mt-2 text-sm text-gray-500">프린터 상태를 실시간으로 보여줘요.</p>}
+      {disconnectedText && (
+        <p role="status" className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {disconnectedText}
+        </p>
+      )}
       <article className="mt-6 flex w-full flex-col gap-6 rounded-2xl border border-gray-300 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
         {showLiveCamera ? (
           <PrinterWebcam className="aspect-video w-full shrink-0 sm:w-[480px]" />
