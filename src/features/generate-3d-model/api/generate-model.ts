@@ -36,19 +36,35 @@ export type MeshyTaskStatus = MeshyTaskAccepted & (
   | { status: "FAILED"; failureReason?: string }
 );
 
-/** 서버가 유료 작업을 만들기 전에 입력값 오류(400)로 거절한 요청. */
+/** 서버가 유료 작업을 만들기 전에 입력값 오류(400)나 요청 제한(429)으로 거절한 요청. */
 export class ModelGenerationRejectedError extends ApiError {
-  constructor(cause: ApiError) {
-    super("입력 내용을 확인한 뒤 다시 보내 주세요.", cause.status, cause.data, cause.kind);
+  constructor(cause: ApiError, message: string) {
+    super(message, cause.status, cause.data, cause.kind);
     this.name = "ModelGenerationRejectedError";
   }
 }
 
-// 프록시 등이 만든 400은 접수 여부를 알려 주지 않으므로 서버의 오류 형식일 때만 거절로 본다.
-function isInputRejection({ kind, status, data }: ApiError) {
-  return kind === "http" && status === 400 && isRecord(data) && data.statusCode === 400 &&
-    (isNonBlankString(data.message) ||
-      (Array.isArray(data.message) && data.message.length > 0 && data.message.every(isNonBlankString)));
+function describeRateLimit(message: unknown) {
+  if (message === "ThrottlerException: Too Many Requests") {
+    return "1분 동안 보낼 수 있는 3D 생성 요청 수를 넘었어요. 1분 뒤에 다시 시도해 주세요.";
+  }
+  const daily = typeof message === "string" ? /^3D 생성은 하루 (\d+)회까지 가능합니다\.$/.exec(message) : null;
+  // 서버는 자정이 아니라 첫 생성부터 24시간을 센다.
+  if (daily) return `3D 생성은 하루 ${daily[1]}회까지 할 수 있어요. 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.`;
+  return "3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.";
+}
+
+/**
+ * 거절이 확정된 요청이면 안내 문구를, 아니면 null을 돌려준다.
+ * 프록시 등이 만든 400·429는 접수 여부를 알려 주지 않으므로 서버의 오류 형식일 때만 거절로 본다.
+ */
+function readRejection({ kind, status, data }: ApiError) {
+  if (kind !== "http" || !isRecord(data) || data.statusCode !== status) return null;
+  const { message } = data;
+  if (!isNonBlankString(message) &&
+    !(Array.isArray(message) && message.length > 0 && message.every(isNonBlankString))) return null;
+  if (status === 400) return "입력 내용을 확인한 뒤 다시 보내 주세요.";
+  return status === 429 ? describeRateLimit(message) : null;
 }
 
 export class ModelGenerationInputError extends Error {
@@ -151,7 +167,8 @@ async function requestModel(
         throw new MeshyTaskConflictError(error, taskId);
       }
     }
-    if (error instanceof ApiError && isInputRejection(error)) throw new ModelGenerationRejectedError(error);
+    const rejection = error instanceof ApiError ? readRejection(error) : null;
+    if (error instanceof ApiError && rejection) throw new ModelGenerationRejectedError(error, rejection);
     throw error;
   }
 }

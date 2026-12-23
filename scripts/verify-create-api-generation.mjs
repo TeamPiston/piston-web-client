@@ -3005,10 +3005,14 @@ test("a text-only request over 600 characters is explained before sending and ke
   assert.deepEqual(JSON.parse(server.posts[0]), { prompt: text });
 });
 
-test("a server 400 releases the generation lock while unknown results keep it", async () => {
+test("a server 400 or 429 releases the generation lock while unknown results keep it", async () => {
   const badRequest = { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"] };
   for (const file of [undefined, image]) {
-    for (const [status, body, rejected] of [[400, badRequest, true], [400, { message: "proxy" }, false],
+    for (const [status, body, rejected] of [[400, badRequest, /입력 내용을 확인/], [400, { message: "proxy" }, false],
+      [429, { statusCode: 429, message: "ThrottlerException: Too Many Requests" }, /1분 뒤에 다시 시도/],
+      [429, { statusCode: 429, message: "3D 생성은 하루 10회까지 가능합니다." }, /하루 10회까지/],
+      [429, { statusCode: 429, message: "다른 제한" }, /잠시 후 다시 시도해 주세요/],
+      [429, { message: "proxy" }, false],
       [500, { statusCode: 500, message: "Internal server error" }, false], [0, null, false]]) {
       let posts = 0;
       const { h, render } = apiHarness((_, options) => {
@@ -3027,14 +3031,18 @@ test("a server 400 releases the generation lock while unknown results keep it", 
       const alert = role(render(), "alert").children;
       if (rejected) {
         assert.equal(saved, null);
-        assert.match(alert, /입력 내용을 확인/);
+        assert.match(alert, rejected);
+        assert.doesNotMatch(alert, /접수됐는지 확인할 수 없습니다/);
         assert.equal(element(render(), "textarea").value, textAction.prompt, "the rejected text is restored");
+        assert.equal(!!find(render(), ({ props }) => props["aria-label"] === "fixture.png 첨부 이미지 삭제"), !!file,
+          "the rejected image is restored");
       } else {
         assert.equal(JSON.parse(saved).status, "uncertain");
         assert.match(alert, /접수됐는지 확인할 수 없습니다/);
         element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
       }
-      h.advance(30000);
+      h.advance(120000);
+      await tick();
       assert.equal(posts, 1, "a failed POST is never resent automatically");
       element(render(), "form").onSubmit(formEvent());
       await tick();
