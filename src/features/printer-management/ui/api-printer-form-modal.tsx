@@ -3,6 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { PRINTER_TYPES, type RegisteredPrinter } from "@/entities/printer";
 import { acceptsApiKey, createPrinterDraft, type RegisteredPrinterDraft } from "../model/registered-printer-draft";
+import { usePrinterConnectionCheck } from "../model/use-printer-connection-check";
+import { PrinterConnectionCheckField } from "./printer-connection-check";
 import { PrinterModalShell } from "./printer-modal-shell";
 
 const INPUT_CLASSES =
@@ -54,8 +56,11 @@ export function ApiPrinterFormModal({ printer, busy, error, onClose, onSave }: {
 }) {
   const titleId = useId();
   const [draft, setDraft] = useState(() => createPrinterDraft(printer));
-  const set = <K extends keyof RegisteredPrinterDraft>(key: K, value: RegisteredPrinterDraft[K]) =>
+  const connection = usePrinterConnectionCheck(printer);
+  const set = <K extends keyof RegisteredPrinterDraft>(key: K, value: RegisteredPrinterDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
+    if (key !== "name") connection.reset();
+  };
   const editApiKey = acceptsApiKey(draft.type);
   const editBambu = draft.type === "bambu";
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -84,6 +89,7 @@ export function ApiPrinterFormModal({ printer, busy, error, onClose, onSave }: {
               onChange={(event) => {
                 const type = event.target.value;
                 setDraft((current) => ({ ...current, type, apiKey: "", accessCode: "" }));
+                connection.reset();
               }}
               className={`${INPUT_CLASSES} font-normal`}
             >
@@ -120,6 +126,7 @@ export function ApiPrinterFormModal({ printer, busy, error, onClose, onSave }: {
               onRemove={(value) => set("removeAccessCode", value)}
             />
           )}
+          <PrinterConnectionCheckField result={connection.result} onCheck={() => void connection.check(draft)} />
         </fieldset>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="grid grid-cols-2 gap-2">
