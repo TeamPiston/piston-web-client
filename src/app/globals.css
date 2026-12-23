@@ -73,6 +73,8 @@ body {
   /* 페이지 이동: 헤더는 그대로 두고 본문만 올라온다. */
   main {
     animation: page-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    /* 올라오는 동안 브라우저가 본문을 기준으로 스크롤을 맞추면 새로고침할 때마다 화면이 내려간다. */
+    overflow-anchor: none;
   }
 
   /* 팝업: 배경은 서서히, 창은 살짝 올라오며 커진다. */
