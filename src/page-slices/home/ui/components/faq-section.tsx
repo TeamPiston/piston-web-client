@@ -10,10 +10,6 @@ const questions = [
     answer: "네. 갖고 있는 이미지를 첨부해서 만들 수 있어요. 이미지는 10MB까지 올릴 수 있어요.",
   },
   {
-    question: "어떤 프린터를 연결할 수 있나요?",
-    answer: "프린터를 등록할 때 Moonraker, OctoPrint, Bambu, PrusaLink 중에서 연결 방식을 골라요.",
-  },
-  {
     question: "프린터가 없어도 쓸 수 있나요?",
     answer: "네. 만든 모델은 STL 파일로 내려받을 수 있어요.",
   },
