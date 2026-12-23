@@ -1,0 +1,35 @@
+# main에 push될 때만 백업 Vercel 프로젝트(piston-web-client-sigma)를 운영 배포한다.
+# 그 프로젝트는 Git에 연결하지 않아, PR·브랜치 push가 Hobby 하루 배포 한도(100회)를 쓰지 않는다.
+name: Deploy backup Vercel (main)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backup-vercel
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_JONGYUN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID_JONGYUN }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_JONGYUN }}
+    steps:
+      - name: Skip without token
+        if: env.VERCEL_TOKEN == ''
+        run: echo "VERCEL_TOKEN_JONGYUN 없음, 건너뜀"
+      # 수동 실행해도 항상 main을 배포한다.
+      - uses: actions/checkout@v4
+        if: env.VERCEL_TOKEN != ''
+        with:
+          ref: main
+      - name: Deploy to Vercel (production)
+        if: env.VERCEL_TOKEN != ''
+        run: npx --yes vercel@69.8.0 deploy --prod --yes --token "$VERCEL_TOKEN"
