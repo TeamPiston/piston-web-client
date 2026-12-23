@@ -1,15 +1,11 @@
-import { getChatHistory, type ChatHistoryOptions } from "@/entities/chat";
+import { getChatHistory, getCreateAccountScope, type ChatHistoryOptions } from "@/entities/chat";
 import { generateImageTo3D, generateTextTo3D, getMeshyTaskStatus, listMeshyModels } from "@/features/generate-3d-model";
 import { sendChatMessage } from "@/features/send-chat-message";
 import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import { captureAuth, type AuthSnapshot } from "@/shared/api/auth";
 import type { CreateApiTransport, GetVerifiedCreateAccountScope } from "./create-api-generation-flow";
 
-export async function getCreateAccountScope(userId: string) {
-  const input = new TextEncoder().encode("piston:create:v1:" + userId);
-  const digest = await crypto.subtle.digest("SHA-256", input);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+export { getCreateAccountScope };
 
 function captureSession(sessionId: string) {
   const snapshot = captureAuth();
