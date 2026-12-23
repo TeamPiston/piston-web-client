@@ -84,7 +84,7 @@ export function HistorySidebar({
 export function HistorySidebarFrame({ children }: { children: ReactNode }) {
   return (
     <aside className="flex h-full min-h-0 w-full flex-col rounded-r-2xl bg-white px-5 py-6 shadow-lg xl:rounded-none xl:shadow-none">
-      <h2 className="text-base font-bold text-gray-950">채팅</h2>
+      <h2 className="pl-10 text-base font-bold text-gray-950">채팅</h2>
       {children}
     </aside>
   );
