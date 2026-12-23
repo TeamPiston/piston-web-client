@@ -13,7 +13,9 @@ export { ArtworkCardSkeleton } from "./ui/artwork-card-skeleton";
 export {
   getArtwork,
   listArtworks,
+  parseArtworkLike,
   publishArtwork,
   unpublishArtwork,
+  type ArtworkLike,
   type PublishedArtwork,
 } from "./api/artworks";

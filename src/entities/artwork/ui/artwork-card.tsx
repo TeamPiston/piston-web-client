@@ -118,7 +118,7 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
         )}
       </div>
 
-      <div className="mt-3 flex items-end justify-between px-1 pb-0.5">
+      <div className="mt-3 flex items-end justify-between gap-2 px-1 pb-0.5">
         <Link href={detailHref} className="min-w-0">
           <p className="truncate text-xs font-bold leading-tight text-gray-900">
             {artwork.title}
