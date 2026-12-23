@@ -48,7 +48,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     dispatchEvent() {},
   };
   const context = createContext({
-    AbortSignal, Event,
+    AbortSignal, Event, setTimeout, clearTimeout,
     process: { env: {
       NODE_ENV: nodeEnv,
       NEXT_PUBLIC_USE_MOCK: String(mock),
@@ -211,6 +211,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./api-design-section": { ApiDesignSection: "ApiDesignSection" },
         "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
@@ -366,11 +367,10 @@ async function verifyMyPageSafety(mock = false, designRestore) {
     console.log("PASS MyPage Mock card and detail pass the selected v1/v3 STL, scale and color to the viewer");
     return;
   }
-  const designNotice = "디자인 관리 기능 준비 중";
   // Evaluate the page before its first effect, including the initial render on refresh.
   assert(!named(beforeLoad, "CreatedDesignSection"), "API entry exposed Mock design cards");
   assert(!named(beforeLoad, "DesignDetailModal"), "API entry exposed Mock design actions");
-  assert(findElement(beforeLoad, ({ props }) => props.children === designNotice));
+  assert(named(beforeLoad, "ApiDesignSection"), "API entry hid the account design list");
   await load();
   const printing = statusCard();
   assert.equal(printing.props.printTask.artworkName, "Task for Bearer token-session-a");
@@ -430,7 +430,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert.equal(statusCard().props.printTask.artworkName, "Task for Bearer token-session-b");
   clearPage();
   holdNextRead = true;
-  assert(findElement(render(), ({ props }) => props.children === designNotice));
+  assert(findElement(render(), ({ type }) => type?.name === "ApiDesignSection" || type === "ApiDesignSection"));
   await load();
   assert.equal(typeof finishRead, "function");
   storedSession = credentials("session-b-new-login");
@@ -961,6 +961,53 @@ async function verifyApiPrintOptionBody() {
   console.log("PASS print request body carries slot/sizeMm/support/settings only when applicable and never userId; fake fetch, real HTTP=0");
 }
 
+// 출력 전 예상 시간: 계산을 시작하고 끝날 때까지 다시 확인하는 흐름을 가짜 fetch로만 확인한다.
+async function verifyApiPrintEstimate() {
+  const requests = [];
+  let polls = 0;
+  const { print, mock, window } = await loadPrintRuntime({
+    baseUrl: "https://print-estimate.invalid",
+    fetchImpl: async (url, options) => {
+      const { pathname } = new URL(url);
+      requests.push({ method: options.method, pathname, body: options.body && JSON.parse(options.body) });
+      if (options.method === "POST") return Response.json({ id: "e-1", status: "pending" }, { status: 201 });
+      polls += 1;
+      return Response.json(polls < 2 ? { id: "e-1", status: "pending" } : { id: "e-1", status: "done", estimatedSeconds: 13238, filamentGrams: 45.5 });
+    },
+  });
+  window.localStorage.getItem = (key) => key === "piston-access-token" ? "fixture-access-token" : null;
+  mock.resetMockData("EMPTY");
+
+  const result = await print.estimatePrint(
+    { meshyTaskId: "task-1", colorMode: "single", sizeMm: 140, support: false, settings: {} },
+    { intervalMs: 1 },
+  );
+  const { status, estimatedSeconds, filamentGrams } = result;
+  assert.deepEqual({ status, estimatedSeconds, filamentGrams }, { status: "done", estimatedSeconds: 13238, filamentGrams: 45.5 });
+  assert.equal(requests[0].pathname, "/api/prints/estimate");
+  assert.deepEqual(requests[0].body, { meshyTaskId: "task-1", colorMode: "single", sizeMm: 140 }, "false support and empty settings are omitted");
+  assert.deepEqual(requests.slice(1).map(({ method, pathname }) => method + " " + pathname), ["GET /api/prints/estimate/e-1", "GET /api/prints/estimate/e-1"]);
+
+  assert.equal(print.formatPrintDuration(13238), "3시간 41분");
+  assert.equal(print.formatPrintDuration(231434), "2일 16시간 17분");
+  assert.equal(print.formatPrintDuration(1500), "25분");
+  assert.equal(print.formatPrintDuration(20), "1분 미만");
+  console.log("PASS print estimate starts once, polls until done and formats the duration; fake fetch, real HTTP=0");
+}
+
+// 서버가 프린터에 닿지 못하면(printerReachable=false) 마이페이지가 멈춘 값이라고 안내하는 규칙.
+async function verifyPrinterDisconnectedText() {
+  const { print } = await loadPrintRuntime({ baseUrl: "https://print-offline.invalid", fetchImpl: () => assert.fail("no fetch") });
+  const now = Date.parse("2026-12-23T09:00:00Z");
+  const text = (task) => print.getPrinterDisconnectedText(task, now);
+  assert.match(text({ status: "PRINTING", printerReachable: false, syncedAt: "2026-12-23T08:48:00Z" }), /12분 전 상태/);
+  assert.match(text({ status: "PRINTING", printerReachable: false }), /마지막으로 받은 상태/);
+  assert.equal(text({ status: "PRINTING", printerReachable: true, syncedAt: "2026-12-23T08:59:00Z" }), null);
+  assert.equal(text({ status: "PRINTING", printerReachable: null }), null, "not sent to the printer yet");
+  assert.equal(text({ status: "COMPLETED", printerReachable: false }), null);
+  console.log("PASS mypage explains a frozen print only when the server could not reach the printer");
+}
+
 // 출력 확인창 세부 설정 입력을 서버 형식으로 바꾸는 규칙. 범위는 서버 DTO와 같아야 한다.
 async function verifyPrintSettingsDraft() {
   const path = "src/features/print-artwork/ui/print-settings-fields.tsx";
@@ -1117,6 +1164,7 @@ async function verifyApiRetryFlow() {
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
         "./delete-account-modal": { DeleteAccountModal: "DeleteAccountModal" },
+        "./api-design-section": { ApiDesignSection: "ApiDesignSection" },
         "./print-finish-notice": { PrintFinishNoticeBanner: "PrintFinishNoticeBanner" },
         "./print-retry-confirm-modal": { PrintRetryConfirmModal: "PrintRetryConfirmModal" },
         "./printer-management-page": { ApiPrinterManagementPage: "ApiPrinterManagementPage" },
@@ -1856,7 +1904,7 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiPrintEstimate(), verifyPrinterDisconnectedText(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();

@@ -1,7 +1,10 @@
 export {
   cancelPrintTask,
   createPrintTask,
+  estimatePrint,
+  formatPrintDuration,
   getCurrentPrintTask,
+  getPrinterDisconnectedText,
   getPrintFinishResult,
   PRINT_ARTWORK_NAME,
   PRINT_USER_ID,
@@ -11,6 +14,7 @@ export { getPrintTimeText } from "./model/print-time-text";
 export type {
   PrintFinishResult,
   PrintFinishStatus,
+  PrintEstimate,
   PrintModelVersion,
   PrintSettings,
   PrintStatus,

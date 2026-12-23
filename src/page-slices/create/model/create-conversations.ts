@@ -24,6 +24,51 @@ export function currentConversation(markers: ConversationMarker[]) {
   return markers.at(-1)?.id ?? FIRST_CONVERSATION;
 }
 
+/** 서버에 대화방 기능이 없어 이름·숨김·모델이 속한 대화도 이 브라우저에 남긴다. */
+export interface ConversationMeta {
+  titles: Record<string, string>;
+  hidden: string[];
+  /** 3D 모델 taskId → 그 모델을 만든 대화 id */
+  models: Record<string, string>;
+}
+
+const META_PREFIX = "piston:create:conversation-meta:v1:";
+
+/** 만든 기록이 없으면 그 요청 메시지가 있는 대화, 그것도 없으면(불러오지 않은 옛 기록) 첫 대화로 본다. */
+export function conversationOfModel(
+  taskId: string, chats: ChatHistoryMessage[], markers: ConversationMarker[], meta: ConversationMeta,
+) {
+  if (meta.models[taskId]) return meta.models[taskId];
+  const request = chats.find((chat) => chat.role === "USER" && chat.jobId === taskId);
+  return request ? conversationOf(markers, request.createdAt) : FIRST_CONVERSATION;
+}
+
+export function readConversationMeta(scope?: string): ConversationMeta {
+  const meta: ConversationMeta = { titles: {}, hidden: [], models: {} };
+  if (!scope) return meta;
+  try {
+    const value = JSON.parse(window.localStorage.getItem(META_PREFIX + scope) ?? "{}") as Partial<ConversationMeta>;
+    const strings = (record: unknown) => Object.fromEntries(Object.entries(record ?? {})
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    return {
+      titles: strings(value?.titles),
+      hidden: Array.isArray(value?.hidden) ? value.hidden.filter((id) => typeof id === "string") : [],
+      models: strings(value?.models),
+    };
+  } catch {
+    return meta;
+  }
+}
+
+export function saveConversationMeta(scope: string | undefined, meta: ConversationMeta) {
+  if (!scope) return;
+  try {
+    window.localStorage.setItem(META_PREFIX + scope, JSON.stringify(meta));
+  } catch {
+    // 저장이 막힌 브라우저에서는 이 화면을 보는 동안만 유지한다.
+  }
+}
+
 const latestTime = (chats: ChatHistoryMessage[]) =>
   chats.reduce((time, chat) => Math.max(time, Date.parse(chat.createdAt)), 0);
 
@@ -40,7 +85,9 @@ export function openConversation(markers: ConversationMarker[], chats: ChatHisto
 }
 
 /** 최근 대화가 위에 온다. 지금 대화는 아직 비어 있어도 보여 준다. */
-export function listConversations(chats: ChatHistoryMessage[], markers: ConversationMarker[], draftTitle?: string) {
+export function listConversations(
+  chats: ChatHistoryMessage[], markers: ConversationMarker[], draftTitle?: string, meta?: ConversationMeta,
+) {
   const conversations = new Map<string, { id: string; title: string; latest: number }>();
   for (const chat of chats) {
     const id = conversationOf(markers, chat.createdAt);
@@ -54,8 +101,9 @@ export function listConversations(chats: ChatHistoryMessage[], markers: Conversa
   if (!active.title && draftTitle) active.title = draftTitle;
   conversations.set(current, active);
   return Array.from(conversations.values())
+    .filter(({ id }) => !meta?.hidden.includes(id))
     .sort((a, b) => b.latest - a.latest)
-    .map(({ id, title }) => ({ id, title: title || "새 채팅" }));
+    .map(({ id, title }) => ({ id, title: meta?.titles[id] || title || "새 채팅" }));
 }
 
 export function readConversationMarkers(scope?: string): ConversationMarker[] {

@@ -114,6 +114,8 @@ else {
                     return { ArtworkModelPreview: "ArtworkModelPreview" };
                 if (name === "@/features/printer-webcam")
                     return { PrinterWebcam: "PrinterWebcam" };
+                if (name === "./api-design-section")
+                    return { ApiDesignSection: "ApiDesignSection" };
                 if (name === "@/widgets/header")
                     return { Header: "Header" };
                 if (name.startsWith("./") && /(?:design-detail|print-retry-confirm|printer-management-page|print-status-detail)-?/.test(name)) {
