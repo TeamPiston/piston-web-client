@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* 터치 화면이 있는 노트북은 마우스를 써도 (hover: none)으로 알려 주는 경우가 있어, 커서 효과를 기기 판별 없이 적용한다. */
+@custom-variant hover (&:hover);
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
