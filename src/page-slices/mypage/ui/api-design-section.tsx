@@ -127,7 +127,7 @@ function DesignThumbnail({ design, live }: { design: ApiDesign; live: boolean })
     return <Image src={design.thumbnailUrl} alt="" fill unoptimized loading="lazy" onError={() => setFailed(true)} className="object-contain" />;
   }
   if (live) {
-    return <ArtworkModelPreview stlUrl={design.modelUrl} variant="detail-compact" showFullscreenControl={false} static />;
+    return <ArtworkModelPreview stlUrl={design.modelUrl} variant="detail-compact" showFullscreenControl={false} cameraDistance={68} static />;
   }
   return <Box aria-hidden="true" className="absolute inset-0 m-auto h-10 w-10 text-gray-300" />;
 }
@@ -142,6 +142,7 @@ function ApiDesignDialog({ design, onClose }: { design: ApiDesign; onClose: () =
       stlUrl={design.modelUrl}
       glbUrl={design.glbUrl}
       paint={paint}
+      cameraDistance={56}
       variant="detail-compact"
       showFullscreenControl={false}
     />
