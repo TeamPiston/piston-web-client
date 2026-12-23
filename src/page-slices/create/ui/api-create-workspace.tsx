@@ -4,7 +4,7 @@ import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
-import { Plus } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { Header } from "@/widgets/header";
@@ -20,8 +20,8 @@ import {
 import { bindCreateApi, getCreateAccountScope } from "../model/create-api-session";
 import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import {
-  conversationOf, currentConversation, listConversations, moveBoundary, openConversation, readConversationMarkers,
-  saveConversationMarkers,
+  conversationOf, conversationOfModel, currentConversation, listConversations, moveBoundary, openConversation,
+  readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
 } from "../model/create-conversations";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
@@ -291,6 +291,16 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
   const oldestIsVisible = history.chats.length === 0 || visibleChats[0] === history.chats[0];
   const hasHistoryAction = Boolean(history.error) || (history.hasMore && oldestIsVisible);
+  const [meta, setMeta] = useState(() => readConversationMeta(requestScope));
+  const updateMeta = useCallback((change: (current: ConversationMeta) => ConversationMeta) => {
+    setMeta((current) => {
+      const next = change(current);
+      saveConversationMeta(requestScope, next);
+      return next;
+    });
+  }, [requestScope]);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const attachments = useCreateAttachments();
   const { resetAttachments, restoreImage } = attachments;
   const [draft, setDraft] = useState("");
@@ -308,6 +318,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const showHistory = historyChoice ?? isDesktop;
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
+  // 이 대화의 요청에 서버가 기존 작업으로 답하면, 다른 대화에서 만든 모델이어도 지금 보여 준다.
+  const [recoveredModel, setRecoveredModel] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -331,7 +343,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
   const submissionEnabled = !busy && (chatEnabled || meshyEnabled);
   const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
-  const model = models.find(({ id }) => id === selectedModel);
+  // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
+  const versions = useMemo(() => models
+    .filter(({ id }) => id === recoveredModel ||
+      conversationOfModel(id, history.chats, markers, meta) === conversationId)
+    .map((version, index) => ({ ...version, label: "버전 " + (index + 1) })),
+  [models, history.chats, markers, meta, conversationId, recoveredModel]);
+  const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
+  const activeModelId = model?.id ?? "";
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
       ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
@@ -342,7 +361,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const messages = useMemo(() => mergeCreateChatMessages(visibleChats, history.pendingReplies, history.submittedInputs),
     [visibleChats, history.pendingReplies, history.submittedInputs]);
   const conversations = listConversations(history.chats, markers,
-    history.submittedInputs[0]?.message.content);
+    history.submittedInputs[0]?.message.content, meta);
 
   useLayoutEffect(() => {
     if (!scrollToSubmission.current) return;
@@ -395,6 +414,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }, [invalidatePreviewRetry]);
 
   useLayoutEffect(() => {
+    if (currentModelId.current === activeModelId) return;
+    currentModelId.current = activeModelId;
+    activePreviewRetry.current = null;
+  }, [activeModelId]);
+
+  useLayoutEffect(() => {
     previewRetryScope.current = { sessionId, requestScope };
     return () => {
       previewRetryScope.current = null;
@@ -439,12 +464,11 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         setModelActionEnabled(true);
         setActionModelIds((ids) => [...new Set([...eligibleIds, ...ids])]);
       }
-      if (!currentModelId.current) selectPreviewModel(saved[saved.length - 1].taskId);
     }).catch(() => {
       // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
     });
     return () => controller.abort();
-  }, [getModels, getVerifiedAccountScope, meshyFlow, requestScope, selectPreviewModel, savedModelsRevision]);
+  }, [getModels, getVerifiedAccountScope, meshyFlow, requestScope, savedModelsRevision]);
 
   useEffect(() => {
     function updateInput(channel: "chat" | "meshy", state: CreateApiState) {
@@ -486,6 +510,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
         id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
       }]);
+      const owner = currentConversation(readConversationMarkers(requestScope));
+      updateMeta((current) => current.models[taskId]
+        ? current : { ...current, models: { ...current.models, [taskId]: owner } });
+      if (!("origin" in next && next.origin === "created")) setRecoveredModel(taskId);
       selectPreviewModel(taskId);
       setCameraDistance(42);
       setSavedModelsRevision((revision) => revision + 1);
@@ -498,7 +526,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       chatFlow.stop();
       meshyFlow.stop();
     };
-  }, [acknowledgeModel, appendReply, chatFlow, markInput, meshyFlow, refreshLatest, restoreImage, selectPreviewModel]);
+  }, [acknowledgeModel, appendReply, chatFlow, markInput, meshyFlow, refreshLatest, requestScope, restoreImage, selectPreviewModel, updateMeta]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -599,6 +627,15 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     saveConversationMarkers(requestScope, next);
     setMarkers(next);
     handleLeaveChat();
+    // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다.
+    const owned = models.map((item) => item.id)
+      .filter((taskId) => conversationOfModel(taskId, history.chats, next, meta) === id);
+    if (owned.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
+      for (const taskId of owned) previousConversationTasks.current.delete(taskId);
+      modelActionReady.current = true;
+      setModelActionEnabled(true);
+      setActionModelIds(owned);
+    }
     // 방금 보낸 요청이 아직 목록에 없으면, 서버에서 확인해 경계를 그 뒤로 옮긴다.
     if (history.submittedInputs.length === 0 || !getHistory) return;
     void getHistory({ size: 30 }).then((page) => setMarkers((previous) => {
@@ -612,10 +649,37 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
   function handleNewChat() {
     if (!canSwitchConversation) return;
-    // 지금 대화가 비어 있으면 새 구분을 만들지 않고 입력만 비운다.
-    if (visibleChats.length + history.submittedInputs.length > 0) showConversation("chat-" + crypto.randomUUID());
+    // 지금 대화에 메시지도 모델도 없으면 새 구분을 만들지 않고 입력만 비운다.
+    if (visibleChats.length + history.submittedInputs.length + versions.length > 0) showConversation("chat-" + crypto.randomUUID());
     else handleLeaveChat();
   }
+
+  function saveTitle() {
+    if (!renaming) return;
+    const { id, title } = renaming;
+    setRenaming(null);
+    updateMeta((current) => {
+      const titles = { ...current.titles };
+      if (title.trim()) titles[id] = title.trim();
+      else delete titles[id];
+      return { ...current, titles };
+    });
+  }
+
+  function hideConversation(id: string) {
+    setMenuId(null);
+    updateMeta((current) => ({ ...current, hidden: [...new Set([...current.hidden, id])] }));
+    if (id === conversationId) showConversation("chat-" + crypto.randomUUID());
+  }
+
+  useEffect(() => {
+    if (!menuId) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.("[data-conversation-menu]")) setMenuId(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menuId]);
 
   function handleLeaveChat() {
     modelActionEpoch.current += 1;
@@ -631,6 +695,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     chatFlow.reset();
     meshyFlow.reset();
     resetComposer();
+    setRecoveredModel("");
     selectPreviewModel("");
     setShowHistory(null);
   }
@@ -694,20 +759,89 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             <Plus aria-hidden="true" className="h-4 w-4" />새 채팅
           </button>
           <ul className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
-            {conversations.map((conversation) => (
-              <li key={conversation.id}>
-                <button
-                  type="button"
-                  aria-current={conversation.id === conversationId ? "true" : undefined}
-                  onClick={() => { if (conversation.id !== conversationId) showConversation(conversation.id); }}
-                  disabled={!canSwitchConversation}
-                  className={"block w-full truncate rounded-lg px-3 py-2 text-left text-sm disabled:cursor-wait " +
-                    (conversation.id === conversationId ? "bg-[#f4f5ff] font-semibold text-gray-950" : "text-gray-700 hover:bg-gray-100")}
+            {conversations.map((conversation) => {
+              const current = conversation.id === conversationId;
+              const menuOpen = menuId === conversation.id;
+              return (
+                <li
+                  key={conversation.id}
+                  data-conversation-menu={menuOpen ? "" : undefined}
+                  className={"group relative flex items-center rounded-lg " + (current ? "bg-[#f4f5ff]" : "hover:bg-gray-100")}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !menuOpen) return;
+                    event.stopPropagation();
+                    setMenuId(null);
+                  }}
                 >
-                  {conversation.title}
-                </button>
-              </li>
-            ))}
+                  {renaming?.id === conversation.id ? (
+                    <input
+                      autoFocus
+                      aria-label="채팅 이름"
+                      value={renaming.title}
+                      maxLength={60}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) => setRenaming({ id: conversation.id, title: event.currentTarget.value })}
+                      onBlur={saveTitle}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === "Enter") saveTitle();
+                        if (event.key === "Escape") { event.stopPropagation(); setRenaming(null); }
+                      }}
+                      className="m-0.5 min-w-0 flex-1 rounded-md border border-[#5a7bff] bg-white px-2.5 py-1.5 text-sm text-gray-950 outline-none"
+                    />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        aria-current={current ? "true" : undefined}
+                        onClick={() => { if (!current) showConversation(conversation.id); }}
+                        disabled={!canSwitchConversation}
+                        className={"min-w-0 flex-1 truncate rounded-lg py-2 pl-3 pr-1 text-left text-sm disabled:cursor-wait " +
+                          (current ? "font-semibold text-gray-950" : "text-gray-700")}
+                      >
+                        {conversation.title}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`${conversation.title} 메뉴`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        onClick={() => setMenuId(menuOpen ? null : conversation.id)}
+                        className={"mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 transition-opacity hover:bg-gray-200 hover:text-gray-950 focus-visible:opacity-100 " +
+                          (menuOpen || current ? "opacity-100" : "xl:opacity-0 xl:group-hover:opacity-100")}
+                      >
+                        <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      ref={(element) => element?.scrollIntoView?.({ block: "nearest" })}
+                      className="absolute right-1 top-full z-10 mt-1 w-40 rounded-xl border border-gray-200 bg-white p-1 shadow-lg motion-safe:animate-[menu-in_0.14s_ease-out]"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setMenuId(null); setRenaming({ id: conversation.id, title: conversation.title }); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                      >
+                        <Pencil aria-hidden="true" className="h-4 w-4" />이름 바꾸기
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => hideConversation(conversation.id)}
+                        disabled={!canSwitchConversation}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />목록에서 삭제
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
             {history.hasMore && !oldestIsVisible && (
               <li>
                 <button type="button" onClick={history.loadMore} className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-500 hover:bg-gray-100">
@@ -789,10 +923,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       )}
       versions={(
         <VersionHistory
-          isGenerated={models.length > 0}
-          selectedVersionId={selectedModel}
+          isGenerated={versions.length > 0}
+          selectedVersionId={activeModelId}
           onSelectVersion={selectPreviewModel}
-          versions={models}
+          versions={versions}
           showAutosave={false}
         />
       )}

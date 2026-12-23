@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownLeft, Menu, Plus, X } from "lucide-react";
+import { CornerDownLeft, PanelLeft, Plus, X } from "lucide-react";
 import Image from "next/image";
 import { memo, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { ChatMarkdown } from "./chat-markdown";
@@ -138,7 +138,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const composerDisabled = isLoading || submissionDisabled;
   return (
-    <section className="relative flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-20 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
+    <section className="relative flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-16 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
       <button
         type="button"
         onClick={onToggleHistory}
@@ -146,9 +146,9 @@ export function ChatPanel({
         aria-expanded={historyMenuExpanded}
         aria-controls={historyMenuExpanded === undefined ? undefined : "create-chat-history-menu"}
         title="대화 메뉴"
-        className="absolute left-6 top-6 flex h-12 w-12 items-center justify-center rounded-lg border border-gray-300 text-gray-950 transition-colors hover:bg-gray-50"
+        className="absolute left-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 motion-safe:active:scale-90"
       >
-        <Menu className="h-6 w-6" aria-hidden="true" />
+        <PanelLeft className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
       </button>
 
       {historyControls}
@@ -233,9 +233,9 @@ export function ChatPanel({
                 aria-label="참고 이미지 첨부"
                 aria-describedby={attachmentError ? "create-attachment-error" : undefined}
                 title="참고 이미지 첨부"
-                className="flex shrink-0 items-center gap-2 py-2 text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
+                className="group flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-950 transition enabled:hover:bg-[#eef2ff] enabled:hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300 motion-safe:enabled:active:scale-90"
               >
-                <Plus className="h-7 w-7" strokeWidth={1.8} aria-hidden="true" />
+                <Plus className="h-6 w-6 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-enabled:group-hover:rotate-90" strokeWidth={1.8} aria-hidden="true" />
               </button>
               <textarea
                 ref={draftTextareaRef}
