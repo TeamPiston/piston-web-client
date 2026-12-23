@@ -70,6 +70,7 @@ test("artwork detail gives the print dialog previews that fill its fixed-height 
     "next/link": { default: "Link" },
     "next/navigation": { useRouter: () => ({}) },
     "@/entities/artwork": {}, "@/shared/api": {},
+    "@/features/like-artwork": { ApiLikeButton: "ApiLikeButton" },
     "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
     "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
     "@/widgets/header": { Header: "Header" },

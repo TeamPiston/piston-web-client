@@ -4,7 +4,8 @@ import { ArrowLeft, Download } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getArtwork, type PublishedArtwork } from "@/entities/artwork";
+import { getArtwork, type ArtworkLike, type PublishedArtwork } from "@/entities/artwork";
+import { ApiLikeButton } from "@/features/like-artwork";
 import { PrintModelButton } from "@/features/print-artwork";
 import { ArtworkModelPreview, type ModelPaint } from "@/features/stl-viewer";
 import { ApiError } from "@/shared/api";
@@ -34,6 +35,13 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
       });
     return () => controller.abort();
   }, [id, reloadCount]);
+
+  const updateLike = (artworkId: string, like: ArtworkLike) =>
+    setState((current) =>
+      current.status === "ready" && current.artwork.id === artworkId
+        ? { status: "ready", artwork: { ...current.artwork, like } }
+        : current,
+    );
 
   const handleBack = () => {
     if (window.history.length > 1) router.back();
@@ -101,7 +109,7 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
           )}
 
           {state.status === "ready" && (
-            <ArtworkDetail artwork={state.artwork} />
+            <ArtworkDetail artwork={state.artwork} onLikeChange={updateLike} />
           )}
         </div>
       </main>
@@ -109,7 +117,10 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
   );
 }
 
-function ArtworkDetail({ artwork }: { artwork: PublishedArtwork }) {
+function ArtworkDetail({ artwork, onLikeChange }: {
+  artwork: PublishedArtwork;
+  onLikeChange: (artworkId: string, like: ArtworkLike) => void;
+}) {
   const model = {
     id: artwork.id,
     name: artwork.title,
@@ -129,13 +140,23 @@ function ArtworkDetail({ artwork }: { artwork: PublishedArtwork }) {
     <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:max-w-[1200px] lg:grid-cols-2 lg:gap-8 lg:p-[28px]">
       <div className="flex min-w-0 flex-col">
         <ArtworkModelPreview stlUrl={artwork.stlUrl} glbUrl={artwork.glbUrl} />
-        <div className="mt-4 min-w-0">
-          <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
-            {artwork.title}
-          </h1>
-          <p className="mt-2 text-sm text-gray-400">
-            {artwork.author}(제작자){artwork.mine && " · 내가 공개한 작품"}
-          </p>
+        <div className="mt-4 flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
+              {artwork.title}
+            </h1>
+            <p className="mt-2 text-sm text-gray-400">
+              {artwork.author}(제작자){artwork.mine && " · 내가 공개한 작품"}
+            </p>
+          </div>
+          {artwork.like && (
+            <ApiLikeButton
+              key={artwork.id}
+              artworkId={artwork.id}
+              like={artwork.like}
+              onChange={(like) => onLikeChange(artwork.id, like)}
+            />
+          )}
         </div>
         <div className="mt-6">
           <PrintModelButton

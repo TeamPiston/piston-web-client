@@ -78,10 +78,10 @@ function createRenderer() {
   return { react, render };
 }
 
-function harness(respond, { react = null } = {}) {
+function harness(respond, { react = null, stubs: extraStubs = {} } = {}) {
   const requests = [];
   const context = createContext({
-    AbortController, AbortSignal, Event,
+    AbortController, AbortSignal, Event, setTimeout, clearTimeout,
     process: { env: { NODE_ENV: "production", NEXT_PUBLIC_API_BASE_URL: baseUrl } },
     Headers, FormData, File, Blob, URL, URLSearchParams, ArrayBuffer,
     window: {
@@ -101,6 +101,8 @@ function harness(respond, { react = null } = {}) {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "@/shared/ui": { TextInput: "input", useNativeDialog: ({ onClose }) => ({ dialogRef: { current: null }, onCancel: onClose }) },
+    "next/image": { default: "Image" },
+    ...extraStubs,
   };
   function load(target) {
     const file = [target + ".ts", target + ".tsx", resolve(target, "index.ts")].find(existsSync);
@@ -310,4 +312,123 @@ test("취소와 Esc는 입력값을 버리고 닫으며, 공개 취소는 창 �
   await tick();
   assert.deepEqual(published.writes().map(({ method }) => method), ["DELETE"]);
   assert(published.button("Feed에 공개"));
+});
+
+test("좋아요는 POST, 취소는 DELETE로 본문 없이 보내고 서버의 개수와 상태를 돌려준다", async () => {
+  const h = harness(({ method }) => Response.json({ likeCount: method === "POST" ? 4 : 3, liked: method === "POST" }));
+  const { setArtworkLike } = h.load("src/features/like-artwork/api/set-artwork-like");
+  assert.deepEqual({ ...await setArtworkLike("5/../x", true) }, { likeCount: 4, liked: true });
+  assert.deepEqual({ ...await setArtworkLike("5", false) }, { likeCount: 3, liked: false });
+  assert.deepEqual(h.requests.map(({ method, url, body }) => [method, url, body]), [
+    ["POST", baseUrl + "/api/artworks/" + encodeURIComponent("5/../x") + "/like", undefined],
+    ["DELETE", baseUrl + "/api/artworks/5/like", undefined],
+  ]);
+  for (const body of [{}, { likeCount: 1 }, { liked: true }, { likeCount: -1, liked: true }, { likeCount: "1", liked: true }]) {
+    await assert.rejects(harness(() => Response.json(body)).load("src/features/like-artwork/api/set-artwork-like").setArtworkLike("5", true));
+  }
+});
+
+test("목록의 좋아요 값은 둘 다 올바를 때만 읽고, 없어도 작품은 그대로 읽는다", async () => {
+  const read = async (fields) => (await harness(() => Response.json([{ ...serverArtwork, ...fields }])).listArtworks())[0];
+  assert.deepEqual({ ...(await read({ likeCount: 0, liked: false })).like }, { likeCount: 0, liked: false });
+  for (const fields of [{}, { likeCount: 2 }, { liked: true }, { likeCount: null, liked: false }]) {
+    const artwork = await read(fields);
+    assert.equal(artwork.like, undefined);
+    assert.equal(artwork.title, serverArtwork.title);
+  }
+});
+
+/** 응답을 직접 끝낼 수 있는 좋아요 버튼. 확정값은 화면처럼 바깥에서 보관한다. */
+function likeButton(like) {
+  const renderer = createRenderer();
+  const replies = [];
+  const h = harness(() => new Promise((resolve, reject) => replies.push({ resolve, reject })), { react: renderer.react });
+  const { ApiLikeButton } = h.load("src/features/like-artwork/ui/api-like-button");
+  const render = () => nodesOf(renderer.render({
+    type: ApiLikeButton, props: { artworkId: "5", like, onChange: (next) => { like = next; } },
+  }));
+  const button = () => render().find((node) => node.type === "button");
+  return {
+    requests: h.requests, replies,
+    click: () => button().props.onClick(),
+    shown: () => { const node = button(); return [textOf(node), node.props["aria-pressed"], node.props["aria-busy"]]; },
+    alert: () => textOf(render().find((node) => node.props.role === "alert")),
+    unmount: () => renderer.render(null),
+  };
+}
+
+test("좋아요를 누르면 바로 반영하고, 연속 클릭은 한 번만 보내며, 서버 값으로 맞춘다", async () => {
+  const b = likeButton({ likeCount: 3, liked: false });
+  assert.deepEqual(b.shown(), ["3", false, false]);
+  b.click();
+  assert.deepEqual(b.shown(), ["4", true, true]);
+  b.click();
+  b.click();
+  await tick();
+  assert.equal(b.requests.length, 1);
+  assert.equal(b.requests[0].method, "POST");
+
+  // 그 사이 다른 사람이 누른 것까지 서버 값에 들어 있다.
+  b.replies[0].resolve(Response.json({ likeCount: 9, liked: true }, { status: 201 }));
+  await tick();
+  assert.deepEqual(b.shown(), ["9", true, false]);
+
+  b.click();
+  await tick();
+  assert.deepEqual(b.shown(), ["8", false, true]);
+  assert.equal(b.requests[1].method, "DELETE");
+  b.replies[1].resolve(Response.json({ likeCount: 8, liked: false }));
+  await tick();
+  assert.deepEqual(b.shown(), ["8", false, false]);
+  assert.equal(b.alert(), "");
+});
+
+test("좋아요가 실패하면 이전 값으로 되돌리고 안내하며, 다시 누를 수 있다", async () => {
+  const failures = [
+    ({ resolve }) => resolve(Response.json({ message: "오류" }, { status: 500 })),
+    ({ resolve }) => resolve(Response.json({ ok: true })),
+    ({ reject }) => reject(new TypeError("Failed to fetch")),
+  ];
+  for (const fail of failures) {
+    const b = likeButton({ likeCount: 3, liked: true });
+    b.click();
+    await tick();
+    assert.deepEqual(b.shown(), ["2", false, true]);
+    fail(b.replies[0]);
+    await tick();
+    assert.deepEqual(b.shown(), ["3", true, false]);
+    assert.equal(b.alert(), "좋아요를 반영하지 못했어요. 다시 눌러 주세요.");
+    assert.equal(b.requests.length, 1, "A failed like must not be retried automatically");
+
+    b.click();
+    await tick();
+    assert.equal(b.alert(), "");
+    b.replies[1].resolve(Response.json({ likeCount: 2, liked: false }));
+    await tick();
+    assert.deepEqual(b.shown(), ["2", false, false]);
+    b.unmount();
+  }
+});
+
+test("Feed는 좋아요 값이 있는 작품에만 버튼을 넣고, 확정된 값을 목록에 보관한다", async () => {
+  const renderer = createRenderer();
+  const list = [{ ...serverArtwork, likeCount: 3, liked: false }, { ...serverArtwork, id: "6" }];
+  const h = harness(() => Response.json(list), { react: renderer.react, stubs: {
+    "@/features/like-artwork": { ApiLikeButton: "ApiLikeButton", LikeButton: "LikeButton" },
+    "@/features/feed-search": { EmptyResult: "EmptyResult", FeedSearchInput: "FeedSearchInput", useFeedSearch: (items) => ({ query: "", setQuery() {}, filteredItems: items }) },
+    "@/shared/mock/mock-data": { isMockModeEnabled: () => false },
+    "@/widgets/header": { Header: "Header" },
+  } });
+  const { default: FeedPage } = h.load("src/page-slices/feed/ui/feed-page");
+  const cards = () => nodesOf(renderer.render({ type: FeedPage, props: {} })).filter((node) => node.props.artwork);
+  cards();
+  await tick();
+  const [supported, unsupported] = cards();
+  assert.equal(supported.props.likeSlot.type, "ApiLikeButton");
+  assert.equal(unsupported.props.likeSlot, undefined);
+  assert.equal(nodesOf(renderer.render({ type: FeedPage, props: {} })).some((node) => node.props.role === "alert"), false);
+
+  supported.props.likeSlot.props.onChange({ likeCount: 4, liked: true });
+  assert.deepEqual(cards()[0].props.likeSlot.props.like, { likeCount: 4, liked: true });
+  assert.equal(cards()[1].props.likeSlot, undefined);
 });
