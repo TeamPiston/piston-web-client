@@ -1,5 +1,5 @@
 import { ChatInputError } from "@/entities/chat";
-import { MeshyTaskConflictError, ModelGenerationInputError } from "@/features/generate-3d-model";
+import { MeshyTaskConflictError, ModelGenerationInputError, ModelGenerationRejectedError } from "@/features/generate-3d-model";
 import type {
   generateImageTo3D,
   generateTextTo3D,
@@ -29,7 +29,7 @@ export type GetVerifiedCreateAccountScope = (
 export type CreateApiAction =
   | { kind: "chat"; message: string; image?: File }
   | { kind: "text"; prompt: string }
-  | { kind: "image"; image: File };
+  | { kind: "image"; image: File; prompt?: string };
 
 type ObservationStop = "paused" | "registration-pending" | "not-found" | "access-denied" |
   "lookup-failed" | "reauth-required";
@@ -39,7 +39,8 @@ export type CreateApiState =
   | { phase: "idle" | "restoring" | "storage-unavailable" }
   | { phase: "uncertain"; message?: string }
   | { phase: "submitting"; kind: CreateRequestKind }
-  | { phase: "pending" | "waiting-to-resume"; taskId: string }
+  | { phase: "pending"; taskId: string; origin?: "created" }
+  | { phase: "waiting-to-resume"; taskId: string }
   | { phase: "succeeded"; result: SentChatMessage }
   | { phase: "succeeded"; result: Extract<MeshyTaskStatus, { status: "SUCCEEDED" }>; origin: "created" | "recovered" }
   | { phase: "failed"; taskId: string; failureReason?: string }
@@ -212,7 +213,7 @@ export function createApiGenerationFlow(
       return;
     }
 
-    publish({ phase: "pending", taskId });
+    publish({ phase: "pending", taskId, ...(operation.createdMeshyTask === taskId ? { origin: "created" as const } : {}) });
     if (active !== operation) return;
     operation.timer = setTimeout(() => {
       operation.timer = null;
@@ -317,7 +318,7 @@ export function createApiGenerationFlow(
       }
       const accepted = action.kind === "text"
         ? await api.generateTextTo3D({ prompt: action.prompt }, options)
-        : await api.generateImageTo3D({ image: action.image }, options);
+        : await api.generateImageTo3D({ image: action.image, ...(action.prompt ? { prompt: action.prompt } : {}) }, options);
       accept(operation, request, accepted.taskId, "accepted");
     } catch (error) {
       if (error instanceof ApiAuthPreflightError) {
@@ -338,8 +339,9 @@ export function createApiGenerationFlow(
         accept(operation, request, error.taskId, "conflict");
         return;
       }
-      // These errors are raised inside the client before it sends anything.
-      if (error instanceof ChatInputError || error instanceof ModelGenerationInputError) {
+      // The client raised these before sending, or the server confirmed that it created no task.
+      if (error instanceof ChatInputError || error instanceof ModelGenerationInputError ||
+        error instanceof ModelGenerationRejectedError) {
         if (persist(request.id, null)) complete(operation, { phase: "rejected", message: error.message });
         return;
       }
