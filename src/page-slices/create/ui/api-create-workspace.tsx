@@ -22,6 +22,7 @@ import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import {
   conversationOf, conversationOfModel, currentConversation, listConversations, moveBoundary, openConversation,
   readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
+  DRAFT_AFTER, draftConversation,
 } from "../model/create-conversations";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
@@ -84,6 +85,8 @@ interface CompletedModelContext {
 }
 
 interface ApiCreateWorkspaceProps {
+  /** 화면에 들어올 때 지난 대화를 이어서 보여 주지 않고 빈 새 채팅으로 시작한다. */
+  startWithNewChat?: boolean;
   transport?: CreateApiTransport;
   requestScope?: string;
   sessionId?: string;
@@ -97,7 +100,7 @@ interface ApiCreateWorkspaceProps {
   }>;
 }
 
-export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId: string; sessionId: string }) {
+export function AuthenticatedApiCreateWorkspace({ userId, sessionId, startWithNewChat }: { userId: string; sessionId: string; startWithNewChat?: boolean }) {
   const [connection, setConnection] = useState<(ReturnType<typeof bindCreateApi> & { scope: string }) | null>(null);
   const [error, setError] = useState(false);
 
@@ -121,7 +124,7 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId }: { userId:
       </>
     );
   }
-  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={CreateModelActions} />;
+  return <ApiCreateWorkspace {...connection} requestScope={connection.scope} sessionId={sessionId} ModelAction={CreateModelActions} startWithNewChat={startWithNewChat} />;
 }
 
 /** 완성된 모델의 출력하기와 Feed 공개 버튼. */
@@ -271,7 +274,7 @@ function subscribeDesktop(onChange: () => void) {
   return () => query?.removeEventListener("change", onChange);
 }
 
-function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, getModels, ModelAction }: ApiCreateWorkspaceProps) {
+function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerifiedAccountScope, getHistory, getModels, ModelAction, startWithNewChat = false }: ApiCreateWorkspaceProps) {
   const [chatFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "chat"));
   const [meshyFlow] = useState(() => createApiGenerationFlow(transport, requestScope, sessionId, "meshy"));
   const chatState = useSyncExternalStore(chatFlow.subscribe, chatFlow.getSnapshot, chatFlow.getSnapshot);
@@ -284,8 +287,16 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, refreshLatest,
     olderPageRevision, loading: historyLoading,
   } = history;
-  const [markers, setMarkers] = useState(() => readConversationMarkers(requestScope));
+  const [markers, setMarkers] = useState(() => {
+    const saved = readConversationMarkers(requestScope);
+    return startWithNewChat ? [...saved, draftConversation()] : saved;
+  });
   const conversationId = currentConversation(markers);
+  // 새 채팅의 시작점은 지난 기록을 받아야 정해진다. 그 전에는 전송을 잠깐 막는다.
+  const isDraftBoundary = markers.at(-1)?.after === DRAFT_AFTER;
+  if (isDraftBoundary && !historyLoading && !history.error) {
+    setMarkers(openConversation(markers, history.chats, conversationId));
+  }
   const visibleChats = useMemo(() => history.chats.filter((chat) =>
     conversationOf(markers, chat.createdAt) === conversationId), [history.chats, markers, conversationId]);
   // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
@@ -341,7 +352,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     meshyState.phase === "pending" || meshyState.phase === "waiting-to-resume";
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
-  const submissionEnabled = !busy && (chatEnabled || meshyEnabled);
+  const submissionEnabled = !busy && !(isDraftBoundary && historyLoading) && (chatEnabled || meshyEnabled);
   const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
   // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
   const versions = useMemo(() => models
@@ -362,6 +373,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     [visibleChats, history.pendingReplies, history.submittedInputs]);
   const conversations = listConversations(history.chats, markers,
     history.submittedInputs[0]?.message.content, meta);
+
+  useEffect(() => {
+    if (startWithNewChat && !isDraftBoundary) saveConversationMarkers(requestScope, markers);
+  }, [startWithNewChat, isDraftBoundary, requestScope, markers]);
 
   useLayoutEffect(() => {
     if (!scrollToSubmission.current) return;
@@ -757,7 +772,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       // 한 번 여닫은 뒤에는 닫히는 움직임이 보이도록 목록을 남겨 둔다.
       history={(showHistory || historyChoice !== null) && (
         <HistorySidebarFrame>
-          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="mt-6 flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#5a7bff] px-3 text-base font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
+          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#5a7bff] px-3 text-base font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
             <Plus aria-hidden="true" className="h-5 w-5" />새 채팅
           </button>
           <ul className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
