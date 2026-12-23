@@ -5,7 +5,9 @@ import {
   type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
-import { getImagePromptLength, MAX_IMAGE_PROMPT_LENGTH } from "@/features/generate-3d-model";
+import {
+  getImagePromptLength, getTextPromptLength, MAX_IMAGE_PROMPT_LENGTH, MAX_TEXT_PROMPT_LENGTH,
+} from "@/features/generate-3d-model";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { Header } from "@/widgets/header";
@@ -638,7 +640,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }
       action = { kind, image: image!, ...(text ? { prompt: text } : {}) };
     }
-    else if (kind === "text") action = { kind, prompt: text };
+    else if (kind === "text") {
+      const length = getTextPromptLength(text);
+      if (length > MAX_TEXT_PROMPT_LENGTH) {
+        setInputError(`3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있어요. 지금은 ${length}자예요.`);
+        return;
+      }
+      action = { kind, prompt: text };
+    }
     else if (text) action = { kind, message: text, image };
     else return;
 

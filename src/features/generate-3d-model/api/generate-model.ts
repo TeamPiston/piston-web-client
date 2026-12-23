@@ -3,11 +3,17 @@ import type { AuthSnapshot } from "@/shared/api/auth";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_PROMPT_LENGTH = 600;
 export const MAX_IMAGE_PROMPT_LENGTH = 800;
+
+/** 서버가 세는 글자 수. 이모지처럼 두 칸을 쓰는 문자도 한 글자다. */
+export function getTextPromptLength(prompt: string) {
+  return Array.from(prompt).length;
+}
 
 /** 서버가 세는 글자 수. multipart로 보내면 줄바꿈이 두 글자(CRLF)가 된다. */
 export function getImagePromptLength(prompt: string) {
-  return Array.from(prompt.trim().replace(/\r\n|\r|\n/g, "\r\n")).length;
+  return getTextPromptLength(prompt.trim().replace(/\r\n|\r|\n/g, "\r\n"));
 }
 
 export interface TextTo3DInput {
@@ -29,6 +35,21 @@ export type MeshyTaskStatus = MeshyTaskAccepted & (
   | { status: "SUCCEEDED"; modelUrl: string }
   | { status: "FAILED"; failureReason?: string }
 );
+
+/** 서버가 유료 작업을 만들기 전에 입력값 오류(400)로 거절한 요청. */
+export class ModelGenerationRejectedError extends ApiError {
+  constructor(cause: ApiError) {
+    super("입력 내용을 확인한 뒤 다시 보내 주세요.", cause.status, cause.data, cause.kind);
+    this.name = "ModelGenerationRejectedError";
+  }
+}
+
+// 프록시 등이 만든 400은 접수 여부를 알려 주지 않으므로 서버의 오류 형식일 때만 거절로 본다.
+function isInputRejection({ kind, status, data }: ApiError) {
+  return kind === "http" && status === 400 && isRecord(data) && data.statusCode === 400 &&
+    (isNonBlankString(data.message) ||
+      (Array.isArray(data.message) && data.message.length > 0 && data.message.every(isNonBlankString)));
+}
 
 export class ModelGenerationInputError extends Error {
   constructor(
@@ -130,6 +151,7 @@ async function requestModel(
         throw new MeshyTaskConflictError(error, taskId);
       }
     }
+    if (error instanceof ApiError && isInputRejection(error)) throw new ModelGenerationRejectedError(error);
     throw error;
   }
 }
@@ -142,6 +164,9 @@ export async function generateTextTo3D(
   options.signal?.throwIfAborted();
   if (typeof prompt !== "string" || prompt.trim() === "") {
     throw new ModelGenerationInputError("prompt", "3D 모델 생성 프롬프트를 입력해 주세요.");
+  }
+  if (getTextPromptLength(prompt) > MAX_TEXT_PROMPT_LENGTH) {
+    throw new ModelGenerationInputError("prompt", `3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
   }
 
   return requestModel("/meshy/text-to-3d", { prompt }, options);

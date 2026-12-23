@@ -1,5 +1,5 @@
 import { ChatInputError } from "@/entities/chat";
-import { MeshyTaskConflictError, ModelGenerationInputError } from "@/features/generate-3d-model";
+import { MeshyTaskConflictError, ModelGenerationInputError, ModelGenerationRejectedError } from "@/features/generate-3d-model";
 import type {
   generateImageTo3D,
   generateTextTo3D,
@@ -339,8 +339,9 @@ export function createApiGenerationFlow(
         accept(operation, request, error.taskId, "conflict");
         return;
       }
-      // These errors are raised inside the client before it sends anything.
-      if (error instanceof ChatInputError || error instanceof ModelGenerationInputError) {
+      // The client raised these before sending, or the server confirmed that it created no task.
+      if (error instanceof ChatInputError || error instanceof ModelGenerationInputError ||
+        error instanceof ModelGenerationRejectedError) {
         if (persist(request.id, null)) complete(operation, { phase: "rejected", message: error.message });
         return;
       }

@@ -2991,6 +2991,58 @@ test("text over 800 characters with an image is explained before sending and kee
   assert.equal(server.posts[0].get("prompt"), text);
 });
 
+test("a text-only request over 600 characters is explained before sending and keeps the text", async () => {
+  const server = generationServer();
+  await server.settle();
+  const text = "가".repeat(595) + " 만들어줘";
+  await server.send(text + "!");
+  assert.equal(server.posts.length, 0);
+  assert.match(role(server.app.render(), "alert").children, /600자까지 보낼 수 있어요. 지금은 601자예요/);
+  assert.equal(element(server.app.render(), "textarea").value, text + "!");
+  assert.equal(server.app.h.storage.getItem(meshyStorageKey), null);
+  await server.send(text);
+  assert.equal(server.posts.length, 1);
+  assert.deepEqual(JSON.parse(server.posts[0]), { prompt: text });
+});
+
+test("a server 400 releases the generation lock while unknown results keep it", async () => {
+  const badRequest = { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"] };
+  for (const file of [undefined, image]) {
+    for (const [status, body, rejected] of [[400, badRequest, true], [400, { message: "proxy" }, false],
+      [500, { statusCode: 500, message: "Internal server error" }, false], [0, null, false]]) {
+      let posts = 0;
+      const { h, render } = apiHarness((_, options) => {
+        if (options.method === "GET") return historyPage([]);
+        if (++posts > 1) return Response.json({ taskId }, { status: 202 });
+        if (status === 0) throw new TypeError("fixture network failure");
+        return Response.json(body, { status });
+      });
+      render();
+      await tick();
+      element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+      if (file) element(render(), "input").onChange({ target: { files: [file], value: "" } });
+      element(render(), "form").onSubmit(formEvent());
+      await tick();
+      const saved = h.storage.getItem(meshyStorageKey);
+      const alert = role(render(), "alert").children;
+      if (rejected) {
+        assert.equal(saved, null);
+        assert.match(alert, /입력 내용을 확인/);
+        assert.equal(element(render(), "textarea").value, textAction.prompt, "the rejected text is restored");
+      } else {
+        assert.equal(JSON.parse(saved).status, "uncertain");
+        assert.match(alert, /접수됐는지 확인할 수 없습니다/);
+        element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+      }
+      h.advance(30000);
+      assert.equal(posts, 1, "a failed POST is never resent automatically");
+      element(render(), "form").onSubmit(formEvent());
+      await tick();
+      assert.equal(posts, rejected ? 2 : 1);
+    }
+  }
+});
+
 test("a late generation reply stays in the conversation that requested it", () => {
   const h = harness();
   const { groupChatsByConversation, listConversations } = h.conversations();
