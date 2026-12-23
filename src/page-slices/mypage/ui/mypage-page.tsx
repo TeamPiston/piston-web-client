@@ -106,7 +106,7 @@ function MyProfilePage() {
 
   const closeDesignModal = useCallback(() => setSelectedDesign(null), []);
   const { notice: printFinishNotice, observe: observePrintFinish, dismiss: dismissPrintFinish } =
-    usePrintFinishNotice(apiSessionId);
+    usePrintFinishNotice(apiSessionId, userId);
 
   useEffect(() => {
     if (!isMock) return;
@@ -767,7 +767,7 @@ function CreatedDesignSection({
 function EmptyPrintState() {
   return (
     <section className="mt-24 flex min-h-[315px] flex-col items-center justify-center rounded-2xl bg-[#f6f6f6] px-6 text-center">
-      <h2 className="text-xl font-bold text-gray-950">아직 출력한 디자인이 없어요</h2>
+      <h2 className="text-xl font-bold text-gray-950">진행 중인 출력이 없어요</h2>
       <p className="mt-3 text-sm text-gray-500">
         직접 만들어도 되고, Feed에서 다른 사람이 만든 디자인을 골라도 돼요.
       </p>
