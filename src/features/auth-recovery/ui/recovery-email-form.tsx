@@ -49,9 +49,6 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
   return (
     <div className="box-border w-full bg-white p-5 sm:p-8">
       <h1 className="mb-2 text-xs font-medium text-gray-500">{password ? "비밀번호 찾기" : "아이디 찾기"}</h1>
-      {password && !isSubmitted && (
-        <p className="mb-3 text-xs text-gray-600">메일로 받은 코드로 새 비밀번호를 설정할 수 있어요.</p>
-      )}
 
       <form method="post" onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-1">
         {isSubmitted ? (

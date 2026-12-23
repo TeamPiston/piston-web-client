@@ -8,13 +8,21 @@ import { getWebcamSnapshot } from "../api/webcam";
 /** 사진을 이 간격으로 다시 받아 실시간처럼 보여준다(서버 제한 분당 120장). */
 const REFRESH_MS = 1000;
 
+function getLastFrameText(receivedAt: number, now: number) {
+  const minutes = Math.max(0, Math.round((now - receivedAt) / 60_000));
+  return `${minutes < 1 ? "방금 전" : `${minutes}분 전`} 화면이에요.`;
+}
+
 /**
  * 프린터 웹캠. 탭이 가려지면 멈추고, 연결이 끊겨도 계속 다시 시도한다.
  * 같은 화면에 둘 이상 띄우면 서버 한도를 함께 쓰므로 refreshMs를 늘려 준다.
  */
 export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { className?: string; refreshMs?: number }) {
   const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [receivedAt, setReceivedAt] = useState(0);
+  // 실패할 때마다 시각을 새로 담아, 끊긴 동안 "N분 전"이 계속 갱신되게 한다.
+  const [failedAt, setFailedAt] = useState<number | null>(null);
+  const failed = failedAt !== null;
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,10 +38,11 @@ export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { clas
           if (shown) URL.revokeObjectURL(shown);
           shown = next;
           setSrc(next);
-          setFailed(false);
+          setReceivedAt(Date.now());
+          setFailedAt(null);
         } catch {
           if (controller.signal.aborted) return;
-          setFailed(true);
+          setFailedAt(Date.now());
         }
       }
       if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
@@ -56,6 +65,12 @@ export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { clas
         <p role="status" className="grid h-full place-items-center text-sm text-gray-300">
           {failed ? "카메라에 연결할 수 없어요." : "카메라를 불러오는 중이에요."}
         </p>
+      )}
+      {src && failedAt !== null && (
+        <div className="absolute inset-0 grid place-content-center bg-black/60 px-4 text-center text-sm text-white">
+          <p role="status" className="font-semibold">카메라 사진을 받지 못하고 있어요.</p>
+          <p className="mt-1">{getLastFrameText(receivedAt, failedAt)}</p>
+        </div>
       )}
       <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">
         <span className={`h-1.5 w-1.5 rounded-full ${failed ? "bg-gray-400" : "bg-red-500"}`} aria-hidden="true" />

@@ -656,7 +656,8 @@ test("actual form JSX wires API handlers, status, disabled fields and server-sid
   input("인증번호 6자리를 입력해 주세요.").props.onChange({ target: { value: "123456" } });
   tree = h.render();
   assert(!nodes(tree).some((node) => node.type === "button" && text(node) === "완료"));
-  assert(text(tree).includes("회원가입 제출 시 서버에서 확인"));
+  assert(!text(tree).includes("서버에서 확인"));
+  assert(text(tree).includes("스팸함"));
   const send = nodes(tree).find((node) => node.type === "button" && text(node) === "인증");
   const sending = send.props.onClick();
   tree = h.render();
