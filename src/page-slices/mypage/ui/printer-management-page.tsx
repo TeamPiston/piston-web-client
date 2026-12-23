@@ -104,7 +104,7 @@ function renderPrinterManagement<P extends Printer>({
         </h2>
         <p className="mt-2 text-sm leading-6 text-gray-500">
           {api
-            ? "이 화면에서 등록 정보를 관리할 수 있어요. 연결 테스트와 등록한 프린터를 선택하는 출력은 지원하지 않아요."
+            ? "이 화면에서 등록 정보를 관리할 수 있어요. 저장한 프린터의 연결 상태는 새로고침하면 목록에서 확인할 수 있어요. 등록한 프린터를 선택하는 출력은 지원하지 않아요."
             : "PISTON은 무선으로만 프린터에 연결해요. 프린터와 컴퓨터가 같은 와이파이에 있어야 합니다."}
         </p>
         <ol className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">

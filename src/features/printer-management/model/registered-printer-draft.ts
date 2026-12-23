@@ -61,6 +61,14 @@ export function createPrinterPayload(draft: RegisteredPrinterDraft & { type: Pri
   return payload;
 }
 
+/** Saved credentials are never returned, so a check without them would wrongly look disconnected. */
+export function needsStoredCredential(draft: RegisteredPrinterDraft, printer: RegisteredPrinter | null) {
+  if (!printer) return false;
+  return draft.type === "bambu"
+    ? printer.hasAccessCode && !draft.removeAccessCode && !draft.accessCode.trim()
+    : printer.hasApiKey && !draft.removeApiKey && !draft.apiKey.trim();
+}
+
 export function updatePrinterPayload(
   draft: RegisteredPrinterDraft & { type: PrinterType },
   printer: RegisteredPrinter,
