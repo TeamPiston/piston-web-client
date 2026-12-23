@@ -163,6 +163,65 @@ export interface PrintTarget {
   settings?: PrintSettings;
 }
 
+/** 출력 전 예상 시간 계산 결과(POST·GET /api/prints/estimate). */
+export type PrintEstimate =
+  | { status: "pending" }
+  | { status: "done"; estimatedSeconds: number | null; filamentGrams: number | null }
+  | { status: "failed"; message: string };
+
+const finiteOrNull = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+function decodePrintEstimate(value: unknown): PrintEstimate & { id: string } {
+  if (typeof value !== "object" || value === null) throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+  const data = value as Record<string, unknown>;
+  if (typeof data.id !== "string") throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+  if (data.status === "done") {
+    return { id: data.id, status: "done", estimatedSeconds: finiteOrNull(data.estimatedSeconds), filamentGrams: finiteOrNull(data.filamentGrams) };
+  }
+  if (data.status === "failed") {
+    return { id: data.id, status: "failed", message: typeof data.message === "string" ? data.message : "예상 시간을 계산하지 못했어요." };
+  }
+  if (data.status === "pending") return { id: data.id, status: "pending" };
+  throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+}
+
+/**
+ * 출력과 같은 설정으로 서버가 슬라이싱만 해서 예상 시간과 필라멘트 양을 계산한다.
+ * 수 분 걸릴 수 있어 끝날 때까지 몇 초마다 다시 확인한다. slot은 시간에 영향이 없어 보내지 않는다.
+ */
+export async function estimatePrint(
+  target: Omit<PrintTarget, "slot">,
+  { signal, intervalMs = 3000, timeoutMs = 15 * 60_000 }: { signal?: AbortSignal; intervalMs?: number; timeoutMs?: number } = {},
+): Promise<Exclude<PrintEstimate, { status: "pending" }>> {
+  const { settings, support, ...rest } = target;
+  const body = {
+    ...rest,
+    ...(support ? { support: true } : {}),
+    ...(settings && Object.keys(settings).length > 0 ? { settings } : {}),
+  };
+  let result = await apiClient.post("/api/prints/estimate", body, { signal, decode: decodePrintEstimate });
+  const deadline = Date.now() + timeoutMs;
+  while (result.status === "pending") {
+    if (Date.now() > deadline) return { status: "failed", message: "예상 시간 계산이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요." };
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, intervalMs);
+      signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    });
+    result = await apiClient.get(`/api/prints/estimate/${encodeURIComponent(result.id)}`, { signal, cache: "no-store", decode: decodePrintEstimate });
+  }
+  return result;
+}
+
+/** 초를 "2일 16시간 17분"·"3시간 40분"·"25분" 형태로. 1분 미만은 "1분 미만". */
+export function formatPrintDuration(seconds: number) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return "1분 미만";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = minutes % 60;
+  return [days && `${days}일`, hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(" ");
+}
+
 /** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
 export async function createPrintTask(
   artworkName = PRINT_ARTWORK_NAME,
