@@ -4,6 +4,7 @@ export {
   estimatePrint,
   formatPrintDuration,
   getCurrentPrintTask,
+  getPrinterDisconnectedText,
   getPrintFinishResult,
   PRINT_ARTWORK_NAME,
   PRINT_USER_ID,

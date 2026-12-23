@@ -995,6 +995,19 @@ async function verifyApiPrintEstimate() {
   console.log("PASS print estimate starts once, polls until done and formats the duration; fake fetch, real HTTP=0");
 }
 
+// 서버가 프린터에 닿지 못하면(printerReachable=false) 마이페이지가 멈춘 값이라고 안내하는 규칙.
+async function verifyPrinterDisconnectedText() {
+  const { print } = await loadPrintRuntime({ baseUrl: "https://print-offline.invalid", fetchImpl: () => assert.fail("no fetch") });
+  const now = Date.parse("2026-12-23T09:00:00Z");
+  const text = (task) => print.getPrinterDisconnectedText(task, now);
+  assert.match(text({ status: "PRINTING", printerReachable: false, syncedAt: "2026-12-23T08:48:00Z" }), /12분 전 상태/);
+  assert.match(text({ status: "PRINTING", printerReachable: false }), /마지막으로 받은 상태/);
+  assert.equal(text({ status: "PRINTING", printerReachable: true, syncedAt: "2026-12-23T08:59:00Z" }), null);
+  assert.equal(text({ status: "PRINTING", printerReachable: null }), null, "not sent to the printer yet");
+  assert.equal(text({ status: "COMPLETED", printerReachable: false }), null);
+  console.log("PASS mypage explains a frozen print only when the server could not reach the printer");
+}
+
 // 출력 확인창 세부 설정 입력을 서버 형식으로 바꾸는 규칙. 범위는 서버 DTO와 같아야 한다.
 async function verifyPrintSettingsDraft() {
   const path = "src/features/print-artwork/ui/print-settings-fields.tsx";
@@ -1890,7 +1903,7 @@ async function main() {
   if (args.has("--api")) {
     await verifyLiveApi(process.env.PISTON_API_BASE_URL);
   } else {
-    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiPrintEstimate(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
+    const safetyChecks = await Promise.allSettled([verifyApiMutationSafety(), verifyApiPrintOptionBody(), verifyApiPrintEstimate(), verifyPrinterDisconnectedText(), verifyPrintSettingsDraft(), verifyApiRetryAdapter(), verifyApiRetryFlow(), verifyMyPageSafety()]);
     const failures = safetyChecks.filter((check) => check.status === "rejected");
     assert.equal(failures.length, 0, failures.map(({ reason }) => reason.stack).join("\n"));
     await verifyMyPageDesignRestoration();
