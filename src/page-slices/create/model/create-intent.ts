@@ -14,14 +14,35 @@ const TEXT_RESULT = new RegExp(
   "(?:을|를|만|도|s)?(?:\\s*좀)?(?:\\s*\\d+\\s*개)?\\s*(?:만들|생성|제작|뽑|$)",
   "i",
 );
+// "구현·변환·바꿔"는 3D 모델이 아닌 일에도 쓰는 말이라, 3D로 만들라는 뜻이 분명할 때만 생성으로 본다.
+const CONVERT_VERB = "(?:구현\\s*해|변환\\s*해|바꿔)";
+const CONVERT = new RegExp(CONVERT_VERB + "\\s*(?:줘(?![서야도])|주세요|주라|줄래|주실래|주시겠|줄\\s*수\\s*있)|(?:구현|변환)\\s*부탁|" +
+  CONVERT_VERB + "[\\s.!~]*$");
+const MODEL_WORD = /3\s*d(?![a-z])|쓰리디|모델링/i;
+// 사진이 없으면 "3D 모델로 구현해줘"처럼 3D 모델을 바로 가리킬 때만 인정한다.
+const IMPLEMENT_MODEL = /(?:3\s*d|쓰리디|모델링)(?:\s*(?:모델링|모델|파일|형태))*\s*(?:으로|로|을|를)?\s*구현/i;
+// 색·크기만 바꾸거나 글·프로그램을 만들라는 말은 3D 언급이 있어도 생성 요청이 아니다.
+const OTHER_CHANGE = new RegExp(
+  "(?:색깔|색상|색|크기|재질|배경|글씨|아이디어|이름|제목|설명|문구|글|목록|표|요약|코드|기능|화면|페이지|사이트|앱|게임|뷰어|프로그램)" +
+  "(?:으로|로|을|를|만|도)?\\s*(?:좀\\s*)?" + CONVERT_VERB + "(?:\\s*(?:줘|주세요))?",
+  "g",
+);
 // 무엇을 만들지 알려 주지 않는 말들. 이것만 있으면 생성하지 않고 되묻는다.
 const FILLER = /^(?:3d|모델|모델링|파일|좀|한번|하나|한|번|개|이거|그거|저거|이걸|그걸|저걸|이것|그것|이|그|저|위|내용|아까|방금|바로|그냥|빨리|다시|새로|더|조금|크게|작게|예쁘게|똑같이|이대로|그대로|말한|대로|사진|이미지|그림|a|an|the|me|it|this|that|model|please|can|could|you|make|create|generate|design)(?:로|으로|을|를|도|만|의)*$/i;
-const REQUEST_WORDS = new RegExp(VERB + "[\\s\\S]*$|(?:생성|제작|모델링)\\s*(?:부탁|해\\s*줘|해\\s*주세요)[\\s\\S]*$");
+const REQUEST_WORDS = new RegExp(VERB + "[\\s\\S]*$|" + CONVERT_VERB + "[\\s\\S]*$|(?:구현|변환)\\s*부탁[\\s\\S]*$|(?:생성|제작|모델링)\\s*(?:부탁|해\\s*줘|해\\s*주세요)[\\s\\S]*$");
 
-function isGenerationRequest(text: string) {
+function isConversionRequest(text: string, hasImage: boolean) {
+  const request = text.replace(OTHER_CHANGE, " ");
+  if (!CONVERT.test(request)) return false;
+  if (!hasImage) return IMPLEMENT_MODEL.test(request);
+  // "이 사진 구현해줘"처럼 사진 말고 다른 대상이 없으면 사진을 만들라는 뜻이다.
+  return MODEL_WORD.test(request) || (/구현/.test(request) && !hasSubject(request));
+}
+
+function isGenerationRequest(text: string, hasImage: boolean) {
   if (QUESTION.test(text)) return false;
   if (ENGLISH.test(text)) return !/\b(?:list|name|idea|description|code|text)s?\b/i.test(text);
-  return (POLITE.test(text) || BARE.test(text)) && !TEXT_RESULT.test(text);
+  return ((POLITE.test(text) || BARE.test(text)) && !TEXT_RESULT.test(text)) || isConversionRequest(text, hasImage);
 }
 
 function hasSubject(text: string) {
@@ -30,7 +51,7 @@ function hasSubject(text: string) {
 
 export function readCreateIntent(text: string, hasImage: boolean): CreateIntent {
   const message = text.trim();
-  if (hasImage) return !message || isGenerationRequest(message) ? "image" : "chat";
-  if (!isGenerationRequest(message)) return "chat";
+  if (hasImage) return !message || isGenerationRequest(message, true) ? "image" : "chat";
+  if (!isGenerationRequest(message, false)) return "chat";
   return hasSubject(message) ? "text" : "missing-subject";
 }
