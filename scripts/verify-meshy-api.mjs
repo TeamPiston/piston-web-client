@@ -126,6 +126,28 @@ test("image generation POSTs only the image with a fetch-generated multipart bou
   assert.equal(h.requests.length, 1);
 });
 
+test("image generation sends a trimmed prompt with the image and omits a blank one", async () => {
+  for (const [input, sent] of [["  빨간색으로 만들어줘 \n", "빨간색으로 만들어줘"], ["가".repeat(800), "가".repeat(800)],
+    ["🎨".repeat(800), "🎨".repeat(800)], ["", null], [" \n\t", null], [undefined, null]]) {
+    const h = harness(({ body }) => {
+      assert.deepEqual(Array.from(body.keys()), sent === null ? ["image"] : ["image", "prompt"]);
+      assert.equal(body.get("prompt"), sent);
+      return acceptTask();
+    });
+    await h.generateImageTo3D({ image, prompt: input });
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("an image prompt over the server's 800 characters is rejected before fetch", async () => {
+  const h = harness();
+  // multipart는 줄바꿈을 CRLF 두 글자로 보낸다.
+  for (const input of ["가".repeat(801), "가".repeat(798) + "\n나"]) {
+    await assert.rejects(h.generateImageTo3D({ image, prompt: input }), invalidInput(h, "prompt"));
+  }
+  assert.equal(h.requests.length, 0);
+});
+
 test("status GET encodes the task ID, uses Bearer auth, and drops pending result fields", async () => {
   const h = harness(() => Response.json({ taskId: escapedTaskId, status: "PENDING", ...model }));
   const controller = new AbortController();

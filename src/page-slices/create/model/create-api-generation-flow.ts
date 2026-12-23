@@ -29,7 +29,7 @@ export type GetVerifiedCreateAccountScope = (
 export type CreateApiAction =
   | { kind: "chat"; message: string; image?: File }
   | { kind: "text"; prompt: string }
-  | { kind: "image"; image: File };
+  | { kind: "image"; image: File; prompt?: string };
 
 type ObservationStop = "paused" | "registration-pending" | "not-found" | "access-denied" |
   "lookup-failed" | "reauth-required";
@@ -39,7 +39,8 @@ export type CreateApiState =
   | { phase: "idle" | "restoring" | "storage-unavailable" }
   | { phase: "uncertain"; message?: string }
   | { phase: "submitting"; kind: CreateRequestKind }
-  | { phase: "pending" | "waiting-to-resume"; taskId: string }
+  | { phase: "pending"; taskId: string; origin?: "created" }
+  | { phase: "waiting-to-resume"; taskId: string }
   | { phase: "succeeded"; result: SentChatMessage }
   | { phase: "succeeded"; result: Extract<MeshyTaskStatus, { status: "SUCCEEDED" }>; origin: "created" | "recovered" }
   | { phase: "failed"; taskId: string; failureReason?: string }
@@ -212,7 +213,7 @@ export function createApiGenerationFlow(
       return;
     }
 
-    publish({ phase: "pending", taskId });
+    publish({ phase: "pending", taskId, ...(operation.createdMeshyTask === taskId ? { origin: "created" as const } : {}) });
     if (active !== operation) return;
     operation.timer = setTimeout(() => {
       operation.timer = null;
@@ -317,7 +318,7 @@ export function createApiGenerationFlow(
       }
       const accepted = action.kind === "text"
         ? await api.generateTextTo3D({ prompt: action.prompt }, options)
-        : await api.generateImageTo3D({ image: action.image }, options);
+        : await api.generateImageTo3D({ image: action.image, ...(action.prompt ? { prompt: action.prompt } : {}) }, options);
       accept(operation, request, accepted.taskId, "accepted");
     } catch (error) {
       if (error instanceof ApiAuthPreflightError) {

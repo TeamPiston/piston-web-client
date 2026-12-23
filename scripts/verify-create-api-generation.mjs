@@ -307,6 +307,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
         .filter((message) => message?.role === "assistant" && typeof message.id === "string")
         .map(({ id }) => id);
     },
+    conversations: () => load("src/entities/chat/model/conversations.ts"),
     bindApi: (id, account) => load("src/page-slices/create/model/create-api-session.ts").bindCreateApi(id, account),
     renderBoundWorkspace(bound, requestScope = scope, sessionId = "session-a", ModelAction) {
       return renderScoped(load(uiPath).ApiCreateWorkspace({ ...bound, requestScope, sessionId, ModelAction }));
@@ -444,6 +445,16 @@ function apiHarness(respond, prepareLayout, respondModels = () => Response.json(
   const bound = h.bindApi("session-a", scope);
   const render = () => h.renderBoundWorkspace(bound);
   return { h, bound, localStorage, requests, modelListRequests, render };
+}
+
+async function settleReplyRechecks(h, render) {
+  for (let index = 0; index < 5; index++) {
+    render();
+    h.advance(2000);
+    await tick();
+  }
+  render();
+  assert.equal(h.timers(), 0);
 }
 
 const historyRow = (id) => ({
@@ -962,7 +973,7 @@ test("bound image generation waits between GETs and enables STL only on server s
   element(render(), "form").onSubmit(formEvent());
   await tick();
   h.advance(4999);
-  assert.equal(requests.length, 2);
+  assert.deepEqual(requests.map(({ url }) => url.pathname), ["/chats/messages", "/meshy/image-to-3d", "/chats/messages"]);
   h.advance(1);
   await tick();
   assert.equal(statuses, 1);
@@ -973,8 +984,10 @@ test("bound image generation waits between GETs and enables STL only on server s
   await tick();
   assert.equal(element(render(), "ArtworkModelPreview").stlUrl, url);
   assert.equal(button(render(), "미리보기 전용").disabled, true);
-  assert.equal(h.timers(), 0);
-  assert.deepEqual(requests.map(({ options }) => options.method), ["GET", "POST", "GET", "GET"]);
+  await settleReplyRechecks(h, render);
+  const generation = requests.filter(({ url }) => url.pathname !== "/chats/messages");
+  assert.deepEqual(generation.map(({ options }) => options.method), ["POST", "GET", "GET"]);
+  assert.equal(requests.length - generation.length, 5, "initial, start, completion and two bounded history reads");
 });
 
 test("the bound API cannot send with a replacement session or surface a late successful response", async () => {
@@ -1014,9 +1027,10 @@ test("a real 409 decoder resumes the existing task without another paid POST", a
   await tick();
   assert.match(role(render(), "alert").children, /생성에 실패/);
   assert.equal(element(render(), "ArtworkModelPreview"), undefined);
-  assert.equal(h.timers(), 0);
+  await settleReplyRechecks(h, render);
   assert.deepEqual(requests.map(({ url, options }) => [options.method, url.pathname]),
-    [["GET", "/chats/messages"], ["POST", "/meshy/text-to-3d"], ["GET", "/meshy/tasks/" + taskId]]);
+    [["GET", "/chats/messages"], ["POST", "/meshy/text-to-3d"], ["GET", "/meshy/tasks/" + taskId],
+      ...Array(3).fill(["GET", "/chats/messages"])]);
 });
 
 test("changing the bound session aborts history and keeps late old-account messages out of the UI", async () => {
@@ -2793,22 +2807,25 @@ test("a stopped POST preserves its local prompt and rejects stale completion and
 });
 
 test("the completed Meshy prompt replaces only its task-linked generic server row on history refresh", async () => {
-  let chatReads = 0;
+  let generated = false, asked = false;
   const row = (chatId, role, message, jobId = null) => ({
     chatId, role, message, imageUrl: null, jobId, createdAt: "2026-01-01T10:00:00Z",
   });
   const { h, render, requests } = apiHarness((target, options) => {
-    if (target.pathname === "/meshy/text-to-3d") return Response.json({ taskId }, { status: 202 });
+    if (target.pathname === "/meshy/text-to-3d") {
+      generated = true;
+      return Response.json({ taskId }, { status: 202 });
+    }
     if (target.pathname === "/meshy/tasks/" + taskId) return Response.json({ taskId, status: "SUCCEEDED", modelUrl: url });
-    if (options.method === "POST") return Response.json({ chatId: "4", jobId: null, reply: "Fixture answer" });
-    return Response.json({ hasNext: false, nextCursor: null, chats: ++chatReads === 1
-      ? [row("1", "USER", "디자인 생성", "unrelated-task")]
-      : [
-        row("1", "USER", "디자인 생성", "unrelated-task"),
-        row("2", "USER", "디자인 생성", taskId),
-        row("3", "USER", "Question"),
-        row("4", "ASSISTANT", "Fixture answer"),
-      ] });
+    if (options.method === "POST") {
+      asked = true;
+      return Response.json({ chatId: "4", jobId: null, reply: "Fixture answer" });
+    }
+    return Response.json({ hasNext: false, nextCursor: null, chats: [
+      row("1", "USER", "디자인 생성", "unrelated-task"),
+      ...(generated ? [row("2", "USER", "디자인 생성", taskId)] : []),
+      ...(asked ? [row("3", "USER", "Question"), row("4", "ASSISTANT", "Fixture answer")] : []),
+    ] });
   });
   render();
   await tick();
@@ -2827,6 +2844,183 @@ test("the completed Meshy prompt replaces only its task-linked generic server ro
     ["1", "디자인 생성"], ["2", textAction.prompt], ["3", "Question"], ["4", "Fixture answer"],
   ]);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 2);
+});
+
+const generationRow = (second, role, message, jobId = taskId, imageUrl = null) => ({
+  chatId: String(second), role, message, imageUrl, jobId,
+  createdAt: "2026-01-01T10:00:" + String(second).padStart(2, "0") + "Z",
+});
+const historyPage = (chats) => Response.json({ hasNext: false, nextCursor: null, chats });
+
+// 가짜 서버: rows는 저장된 기록, status는 작업 상태다.
+function generationServer() {
+  const server = { rows: [], status: "PENDING", reads: 0, posts: [], conflict: false };
+  server.app = apiHarness((target, options) => {
+    if (options.method === "POST") {
+      server.posts.push(options.body);
+      if (server.conflict) return Response.json({ taskId }, { status: 409 });
+      server.rows.push(generationRow(2, "USER", server.prompt, taskId, server.imageUrl ?? null),
+        generationRow(3, "ASSISTANT", "생성 시작"));
+      return Response.json({ taskId }, { status: 202 });
+    }
+    if (target.pathname.startsWith("/meshy/tasks/")) {
+      return Response.json({ taskId, status: server.status, ...(server.status === "SUCCEEDED" ? { modelUrl: url } : {}) });
+    }
+    server.reads++;
+    return historyPage([...server.rows]);
+  });
+  server.settle = async () => { server.app.render(); await tick(); server.app.render(); };
+  server.send = async (prompt, file) => {
+    server.prompt = prompt;
+    element(server.app.render(), "textarea").onChange({ currentTarget: { value: prompt } });
+    if (file) element(server.app.render(), "input").onChange({ target: { files: [file], value: "" } });
+    element(server.app.render(), "form").onSubmit(formEvent());
+    await server.settle();
+  };
+  server.wait = async (ms) => { server.app.h.advance(ms); await server.settle(); };
+  server.bubbles = () => {
+    server.app.render();
+    return Array.from(server.app.h.memoProps("ChatMessageList")?.messages ?? [], ({ content }) => content);
+  };
+  return server;
+}
+
+for (const [status, final] of [["SUCCEEDED", "생성 완료"], ["FAILED", "생성 실패"]]) {
+  test("generation replies appear without reload or duplicate bubbles: " + status, async () => {
+    const server = generationServer();
+    server.rows.push(generationRow(1, "USER", "지난 질문", null));
+    await server.settle();
+    assert.equal(server.reads, 1);
+    await server.send(textAction.prompt);
+    assert.equal(server.reads, 2);
+    assert.deepEqual(server.bubbles(), ["지난 질문", textAction.prompt, "생성 시작"]);
+
+    await server.wait(5000);
+    await server.wait(5000);
+    assert.equal(server.reads, 2, "pending status polls must not reload history");
+
+    // 상태가 먼저 바뀌고 답변은 조금 뒤에 저장되는 경우.
+    server.status = status;
+    await server.wait(5000);
+    assert.equal(server.reads, 3);
+    server.rows.push(generationRow(20, "ASSISTANT", final));
+    await server.wait(2000);
+    assert.equal(server.reads, 4);
+    assert.deepEqual(server.bubbles(), ["지난 질문", textAction.prompt, "생성 시작", final]);
+    await server.wait(60000);
+    assert.equal(server.reads, 4);
+    assert.equal(server.app.h.timers(), 0);
+    assert.equal(server.posts.length, 1);
+  });
+}
+
+test("a missing completion reply is looked up a bounded number of times", async () => {
+  const server = generationServer();
+  await server.settle();
+  await server.send(textAction.prompt);
+  server.status = "SUCCEEDED";
+  await server.wait(5000);
+  const reads = server.reads;
+  for (let index = 0; index < 10; index++) await server.wait(2000);
+  assert.equal(server.reads, reads + 2);
+  assert.equal(server.app.h.timers(), 0);
+  assert.deepEqual(server.bubbles(), [textAction.prompt, "생성 시작"]);
+});
+
+test("a saved completion reply needs only one history read, and unmount clears a pending recheck", async () => {
+  const server = generationServer();
+  await server.settle();
+  await server.send(textAction.prompt);
+  server.status = "SUCCEEDED";
+  server.rows.push(generationRow(20, "ASSISTANT", "생성 완료"));
+  const reads = server.reads;
+  await server.wait(5000);
+  await server.wait(20000);
+  assert.equal(server.reads, reads + 1);
+
+  const other = generationServer();
+  await other.settle();
+  await other.send(textAction.prompt);
+  other.status = "SUCCEEDED";
+  await other.wait(5000);
+  assert.equal(other.app.h.timers(), 1);
+  other.app.h.unmount();
+  assert.equal(other.app.h.timers(), 0);
+});
+
+test("a conflict with an existing task never links the new prompt to that task's message", async () => {
+  const server = generationServer();
+  await server.settle();
+  server.conflict = true;
+  server.rows.push(generationRow(2, "USER", "다른 탭의 요청"), generationRow(3, "ASSISTANT", "생성 시작"));
+  await server.send(textAction.prompt);
+  assert.equal(server.reads, 1);
+  server.status = "SUCCEEDED";
+  server.rows.push(generationRow(20, "ASSISTANT", "생성 완료"));
+  await server.wait(5000);
+  assert.deepEqual(server.bubbles(), ["다른 탭의 요청", "생성 시작", "생성 완료", textAction.prompt]);
+  assert.equal(server.posts.length, 1);
+});
+
+test("image generation sends the written text and shows one bubble with the stored image", async () => {
+  const server = generationServer();
+  server.imageUrl = "https://storage.invalid/reference.png";
+  await server.settle();
+  const text = "이 사진을 빨간색으로 만들어줘";
+  await server.send(text, image);
+  assert.deepEqual(Array.from(server.posts[0].keys()), ["image", "prompt"]);
+  assert.equal(server.posts[0].get("prompt"), text);
+  assert.deepEqual(server.bubbles(), [text, "생성 시작"]);
+  assert.equal(server.app.h.memoProps("ChatMessageList").messages[0].images[0].url, server.imageUrl);
+});
+
+test("text over 800 characters with an image is explained before sending and keeps the composer", async () => {
+  const server = generationServer();
+  await server.settle();
+  const hint = () => find(server.app.render(), ({ type, props }) => type === "p" && /모양은 사진을 따르고/.test(props.children));
+  assert.equal(hint(), undefined);
+  const text = "가".repeat(795) + " 만들어줘";
+  await server.send(text + "!", image);
+  assert.equal(server.posts.length, 0);
+  assert(hint());
+  assert.match(role(server.app.render(), "alert").children, /800자까지 보낼 수 있어요. 지금은 801자예요/);
+  assert.equal(element(server.app.render(), "textarea").value, text + "!");
+  assert(find(server.app.render(), ({ props }) => props["aria-label"] === "fixture.png 첨부 이미지 삭제"));
+  await server.send(text);
+  assert.equal(server.posts.length, 1);
+  assert.equal(server.posts[0].get("prompt"), text);
+});
+
+test("a late generation reply stays in the conversation that requested it", () => {
+  const h = harness();
+  const { groupChatsByConversation, listConversations } = h.conversations();
+  const markers = [{ after: Date.parse("2026-01-01T10:00:10Z"), id: "new" }];
+  const chats = [generationRow(2, "USER", "컵"), generationRow(3, "ASSISTANT", "생성 시작"),
+    generationRow(20, "ASSISTANT", "생성 완료"), generationRow(21, "USER", "새 질문", null),
+    generationRow(22, "ASSISTANT", "요청 없는 답변", "unknown-task")];
+  assert.deepEqual([...groupChatsByConversation(markers, chats).values()], ["first", "first", "first", "new", "new"]);
+  assert.deepEqual(shape(listConversations(chats, markers)).map(({ title }) => title), ["새 질문", "컵"]);
+});
+
+test("a generation after a failed first history read stays visible in the new chat", async () => {
+  let reads = 0;
+  const rows = [generationRow(1, "USER", "지난 질문", null)];
+  const { h, bound } = apiHarness((target, options) => {
+    if (options.method === "POST") {
+      rows.push(generationRow(2, "USER", textAction.prompt), generationRow(3, "ASSISTANT", "생성 시작"));
+      return Response.json({ taskId }, { status: 202 });
+    }
+    return ++reads === 1 ? new Response(null, { status: 503 }) : historyPage([...rows]);
+  });
+  const render = () => h.renderBoundWorkspace({ ...bound, startWithNewChat: true });
+  render();
+  await tick();
+  element(render(), "textarea").onChange({ currentTarget: { value: textAction.prompt } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  render();
+  render();
+  assert.deepEqual(Array.from(h.memoProps("ChatMessageList").messages, ({ content }) => content), [textAction.prompt, "생성 시작"]);
 });
 
 test("saved models restore thumbnail and GLB with one scoped GET and stable print-action props while typing", async () => {

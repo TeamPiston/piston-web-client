@@ -3,6 +3,12 @@ import type { AuthSnapshot } from "@/shared/api/auth";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_PROMPT_LENGTH = 800;
+
+/** 서버가 세는 글자 수. multipart로 보내면 줄바꿈이 두 글자(CRLF)가 된다. */
+export function getImagePromptLength(prompt: string) {
+  return Array.from(prompt.trim().replace(/\r\n|\r|\n/g, "\r\n")).length;
+}
 
 export interface TextTo3DInput {
   prompt: string;
@@ -10,6 +16,8 @@ export interface TextTo3DInput {
 
 export interface ImageTo3DInput {
   image: File;
+  /** 색·질감 요청. 모양은 사진을 따른다. */
+  prompt?: string;
 }
 
 export interface MeshyTaskAccepted {
@@ -141,7 +149,7 @@ export async function generateTextTo3D(
 
 /** Aborting the local request does not guarantee cancellation of server work. */
 export async function generateImageTo3D(
-  { image }: ImageTo3DInput,
+  { image, prompt = "" }: ImageTo3DInput,
   options: GenerationOptions = {},
 ): Promise<MeshyTaskAccepted> {
   options.signal?.throwIfAborted();
@@ -152,8 +160,13 @@ export async function generateImageTo3D(
     throw new ModelGenerationInputError("image", "이미지는 최대 10 MiB까지 보낼 수 있습니다.");
   }
 
+  if (getImagePromptLength(prompt) > MAX_IMAGE_PROMPT_LENGTH) {
+    throw new ModelGenerationInputError("prompt", `사진과 함께 쓰는 글은 ${MAX_IMAGE_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
+  }
+
   const body = new FormData();
   body.set("image", image);
+  if (prompt.trim()) body.set("prompt", prompt.trim());
   return requestModel("/meshy/image-to-3d", body, options);
 }
 
