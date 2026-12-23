@@ -57,7 +57,7 @@ const ChatMessageList = memo(function ChatMessageList({
   return (
     <div
       ref={messageListRef}
-      className={`min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-1 pt-4${messageListRef ? " [overflow-anchor:none]" : ""}`}
+      className={`chat-scroll -mr-3 min-h-0 flex-1 space-y-4 overflow-y-auto pb-6 pr-0.5 pt-4${messageListRef ? " [overflow-anchor:none]" : ""}`}
     >
       {messages.map((message) => (
         <div
@@ -158,7 +158,7 @@ export function ChatPanel({
 
       <div
         className={[
-          "mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col",
+          "mx-auto flex min-h-0 w-full max-w-[584px] flex-1 flex-col px-3",
           isGenerated || isLoading || messages.length > 0
             ? "overflow-hidden"
             : "justify-end pb-8",

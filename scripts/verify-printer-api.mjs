@@ -44,6 +44,7 @@ function harness(respond) {
   const react = {
     createContext: (value) => ({ value }),
     useContext: (context) => context.value,
+    useId: () => "fixture-id",
     useCallback: (callback) => callback,
     useRef(initial) {
       const i = index++;
@@ -74,7 +75,7 @@ function harness(respond) {
     fetch: async (url, options) => {
       const target = new URL(url);
       assert.equal(target.origin, "https://printer-fixture.invalid");
-      assert.match(target.pathname, /^\/(?:printer(?:\/[1-9][0-9]*)?|reissue)$/);
+      assert.match(target.pathname, /^\/(?:printer(?:\/(?:test|[1-9][0-9]*))?|reissue)$/);
       const request = { ...options, path: target.pathname };
       requests.push(request);
       return respond(request);
@@ -124,6 +125,25 @@ function harness(respond) {
       }
       index = 0;
       return typeof element.type === "function" ? element.type(element.props) : element;
+    },
+    renderForm(saved = null, authState = pageSession()) {
+      pageAuth = authState;
+      index = 0;
+      const { ApiPrinterFormModal } = load("src/features/printer-management/ui/api-printer-form-modal.tsx");
+      const form = ApiPrinterFormModal({ printer: saved, busy: false, error: "", onClose() {}, onSave() {} });
+      const { type, props } = findElement(form, ({ props }) => props.onCheck);
+      const field = type(props);
+      const input = (match) => findElement(form, ({ type, props }) => (type === "input" || type === "select") && match(props));
+      return {
+        check: props.onCheck,
+        button: findElement(field, ({ type }) => type === "button"),
+        message: findElement(field, ({ props }) => props.role === "status").props.children,
+        submit: findElement(form, ({ type, props }) => type === "button" && props.type === "submit"),
+        setName: (value) => input(({ placeholder }) => placeholder === "교실 프린터").props.onChange({ target: { value } }),
+        setType: (value) => input(({ children }) => children).props.onChange({ target: { value } }),
+        setUrl: (value) => input(({ type }) => type === "url").props.onChange({ target: { value } }),
+        credential: findElement(form, ({ props }) => props.onRemove),
+      };
     },
     unmount,
   };
@@ -447,6 +467,133 @@ test("management updates only on confirmed create, detail, edit and delete and r
   assert.equal(responses.length, 0);
 });
 
+const connectionForm = (respond, saved) => {
+  const h = harness(respond);
+  if (!saved) {
+    h.renderForm().setType("moonraker");
+    h.renderForm().setUrl(" http://192.0.2.24:7125 ");
+  }
+  return h;
+};
+
+test("connection check posts the entered settings without saving and never blocks registration", async () => {
+  const waiting = deferred();
+  const h = connectionForm(() => waiting.promise);
+  assert.equal(h.renderForm().message, "");
+  h.renderForm().check();
+  h.renderForm().check();
+  await tick();
+  const checking = h.renderForm();
+  assert.equal(checking.button.props["aria-disabled"], true);
+  assert.equal(checking.submit.props.disabled, false);
+  waiting.resolve(Response.json({ status: "online", state: "ready" }));
+  await tick();
+  assert.match(h.renderForm().message, /프린터에 연결됐어요/);
+  assert.deepEqual(trace(h), ["POST /printer/test"]);
+  assert.deepEqual(JSON.parse(h.requests[0].body), { name: "연결 확인", type: "moonraker", url: "http://192.0.2.24:7125" });
+  assert.equal(h.requests[0].headers.get("Authorization"), "Bearer fake-access");
+});
+
+test("only a confirmed printer state is shown as connected", async () => {
+  const connected = /연결됐어요/;
+  for (const [response, message] of [
+    [() => Response.json({ status: "offline", state: "offline" }), /연결할 수 없어요/],
+    ...["unknown", "", "error", "shutdown", "startup", "Offline after error", "ATTENTION"].map((state) =>
+      [() => Response.json({ status: "online", state }), /준비됐는지 확인하지 못했어요/]),
+    ...["ready", "Operational", "IDLE", "PRINTING"].map((state) =>
+      [() => Response.json({ status: "online", state }), connected]),
+    [() => Response.json({ status: "online" }), /연결을 확인하지 못했어요/],
+    [() => Response.json({ status: "connected", state: "ready" }), /연결을 확인하지 못했어요/],
+    [() => Response.json({ status: "online", state: "ready" }, { status: 201 }), /연결을 확인하지 못했어요/],
+    [() => new Response("<html></html>"), /연결을 확인하지 못했어요/],
+    [() => new Response(null, { status: 500 }), /연결을 확인하지 못했어요/],
+    [() => Response.json({ message: "fake-private-key" }, { status: 400 }), /입력한 내용을 확인/],
+    [() => new Response(null, { status: 429 }), /너무 자주/],
+    [() => { throw new TypeError("fixture"); }, /서버에 연결할 수 없어요/],
+  ]) {
+    const h = connectionForm(response);
+    h.renderForm().check();
+    await tick();
+    const form = h.renderForm();
+    assert.match(form.message, message);
+    assert(form.button);
+    if (message !== connected) assert.doesNotMatch(form.message, connected);
+  }
+});
+
+test("a server without the check hides the button and explains where to look, even after edits", async () => {
+  const h = connectionForm(() => Response.json({ message: "Cannot POST /printer/test" }, { status: 404 }));
+  h.renderForm().check();
+  await tick();
+  h.renderForm().setUrl("http://192.0.2.25:7125");
+  const form = h.renderForm();
+  assert.equal(form.button, undefined);
+  assert.match(form.message, /지원하지 않아요/);
+  assert.equal(form.submit.props.disabled, false);
+});
+
+test("changing settings discards the result and any late response, while renaming keeps it", async () => {
+  const waiting = deferred();
+  const responses = [() => waiting.promise, () => Response.json({ status: "online", state: "ready" })];
+  const h = connectionForm(() => responses.shift()());
+  h.renderForm().check();
+  await tick();
+  h.renderForm().setUrl("http://192.0.2.25:7125");
+  assert(h.requests[0].signal.aborted);
+  waiting.resolve(Response.json({ status: "offline", state: "offline" }));
+  await tick();
+  assert.equal(h.renderForm().message, "");
+  h.renderForm().check();
+  await tick();
+  h.renderForm().setName("새 이름");
+  assert.match(h.renderForm().message, /연결됐어요/);
+  h.renderForm().setType("prusalink");
+  assert.equal(h.renderForm().message, "");
+
+  const closing = connectionForm(() => new Promise(() => {}));
+  closing.renderForm().check();
+  await tick();
+  closing.unmount();
+  assert(closing.requests[0].signal.aborted);
+});
+
+test("editing asks for a saved credential instead of checking without it", async () => {
+  const h = connectionForm(() => Response.json({ status: "online", state: "Operational" }), true);
+  const saved = h.query.decodeRegisteredPrinter(printer);
+  h.renderForm(saved).check();
+  await tick();
+  assert.equal(h.requests.length, 0);
+  assert.match(h.renderForm(saved).message, /저장된 API 키는 불러올 수 없어/);
+  h.renderForm(saved).credential.props.onChange("new-fake-key");
+  h.renderForm(saved).check();
+  await tick();
+  assert.equal(JSON.parse(h.requests[0].body).apiKey, "new-fake-key");
+  assert.match(h.renderForm(saved).message, /연결됐어요/);
+  h.renderForm(saved).credential.props.onRemove(true);
+  h.renderForm(saved).check();
+  await tick();
+  assert.equal("apiKey" in JSON.parse(h.requests[1].body), false);
+
+  const { needsStoredCredential, createPrinterDraft } = h.draft;
+  const bambu = h.query.decodeRegisteredPrinter({ ...printer, type: "bambu", hasApiKey: false, hasAccessCode: true });
+  assert.equal(needsStoredCredential(createPrinterDraft(bambu), bambu), true);
+  assert.equal(needsStoredCredential({ ...createPrinterDraft(bambu), type: "moonraker" }, bambu), false);
+  assert.equal(needsStoredCredential(createPrinterDraft(null), null), false);
+});
+
+test("invalid settings and a changed account send no connection request", async () => {
+  const h = harness(() => assert.fail("No transport"));
+  h.renderForm().check();
+  assert.match(h.renderForm().message, /종류와 HTTP 또는 HTTPS 주소/);
+  h.renderForm().setType("moonraker");
+  h.renderForm().setUrl("http://192.0.2.24:7125");
+  h.storage.set(sessionKey, JSON.stringify(sessionB));
+  h.renderForm().check();
+  await tick();
+  assert.match(h.renderForm().message, /로그인 상태/);
+  assert.equal(h.requests.length, 0);
+});
+
 test("API form masks credentials and keeps the existing layout; mode entry points keep Mock and physical output separate", () => {
   const read = (path) => readFileSync(resolve(root, path), "utf8");
   const baseForm = read("src/features/printer-management/ui/printer-form-modal.tsx");
@@ -456,6 +603,9 @@ test("API form masks credentials and keeps the existing layout; mode entry point
   assert.match(apiForm, /type="password"/);
   assert.match(apiForm, /기존 \{label\} 삭제/);
   assert.doesNotMatch(apiForm, /연결 테스트|console\./);
+  for (const path of ["api/printer-connection.ts", "model/use-printer-connection-check.ts", "ui/printer-connection-check.tsx", "ui/api-printer-form-modal.tsx"]) {
+    assert.doesNotMatch(read("src/features/printer-management/" + path), /connection-test|getMock|console\./);
+  }
   for (const token of ["mt-6 flex flex-col gap-5", "h-[50px] w-full min-w-0", "h-[58px] rounded-lg bg-[#5a7bff]"]) {
     assert(baseForm.includes(token) && apiForm.includes(token));
   }

@@ -29,6 +29,29 @@ body {
   overflow-wrap: break-word;
 }
 
+/* 대화 목록: 가는 스크롤바를 쓰고, 아래 끝은 잘려 보이지 않게 흐린다. */
+.chat-scroll {
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+.chat-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: #d1d5e0 padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .chat-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #d1d5e0 transparent;
+  }
+}
+
 /* Opt-in only: hide scrollbar visuals without changing scroll behavior. */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
