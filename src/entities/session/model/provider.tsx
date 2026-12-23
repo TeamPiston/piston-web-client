@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError } from "@/shared/api";
+import { ApiError, isTemporaryFailure } from "@/shared/api";
 import {
   API_SESSION_STORAGE_KEY,
   AUTH_WAIT_TIMEOUT_MS,
@@ -23,7 +23,13 @@ import {
 import { isMockModeEnabled, MOCK_USER_PROFILE } from "@/shared/mock/mock-data";
 import { authenticate, restoreApiProfile, revokeApiSession, type LoginCredentials } from "./api-session";
 import { AUTH_EXPIRED_EVENT, SESSION_STORAGE_KEY } from "./config";
-import { SessionContext, type SessionContextValue, type UserProfile } from "./context";
+import { SessionContext, type RestoreFailure, type SessionContextValue, type UserProfile } from "./context";
+
+function getRestoreFailure(error: unknown): RestoreFailure | null {
+  if (!isTemporaryFailure(error)) return null;
+  if (error.status === 429) return "rate-limited";
+  return error.kind === "network" ? "network" : "server";
+}
 
 function isUserProfile(value: unknown): value is UserProfile {
   return !!value && typeof value === "object" &&
@@ -68,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return user ? { user, sessionId: null } : null;
   });
   const [isRestoring, setIsRestoring] = useState(!mock);
+  const [restoreFailure, setRestoreFailure] = useState<RestoreFailure | null>(null);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const observedSessionId = useRef<string | null>(null);
   const loginPending = useRef<LoginAttempt | null>(null);
@@ -80,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           !(event.explicit && event.sessionId === null))) return;
       observedSessionId.current = null;
       setVerified(null);
+      setRestoreFailure(null);
       setIsRestoring(false);
     };
     const handleStorage = (event: StorageEvent) => {
@@ -91,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (stored.storage.status === "readable") noteAuthStorageChange();
       observedSessionId.current = storedSessionId;
       setVerified(null);
+      setRestoreFailure(null);
       setIsRestoring(storedSessionId !== null);
       setRestoreAttempt((attempt) => attempt + 1);
     };
@@ -103,8 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       observedSessionId.current = sessionId;
       const verification = sessionId ? restoreApiProfile(snapshot) : Promise.resolve(null);
       void verification.then((user) => {
-        if (active && isCurrentAuth(snapshot)) setVerified(user ? { user, sessionId } : null);
+        if (!active || !isCurrentAuth(snapshot)) return;
+        setVerified(user ? { user, sessionId } : null);
+        setRestoreFailure(null);
       }).catch((error: unknown) => {
+        if (active && isCurrentAuth(snapshot)) setRestoreFailure(getRestoreFailure(error));
         if (active && error instanceof ApiError && error.status === 403) {
           return clearStoredAuth(snapshot, { requireSameAccessToken: true });
         }
@@ -123,6 +135,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [mock, restoreAttempt]);
 
+  const retryRestore = () => {
+    if (!restoreFailure || isRestoring) return;
+    setIsRestoring(true);
+    setRestoreAttempt((attempt) => attempt + 1);
+  };
+
   const login = (user: UserProfile) => {
     if (!mock) return;
     window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
@@ -140,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!sessionId || captureAuth().session?.id !== sessionId) return false;
       observedSessionId.current = sessionId;
       setVerified({ user: result.user, sessionId });
+      setRestoreFailure(null);
       setIsRestoring(false);
       return true;
     } finally {
@@ -209,6 +228,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: SessionContextValue = {
     isLoggedIn: verified !== null,
     isRestoring,
+    restoreFailure,
+    retryRestore,
     user: verified?.user ?? null,
     apiSessionId: verified?.sessionId ?? null,
     login,
