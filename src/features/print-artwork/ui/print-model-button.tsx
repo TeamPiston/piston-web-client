@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPrintTask } from "@/entities/print";
+import { createPrintTask, estimatePrint, formatPrintDuration, type PrintEstimate } from "@/entities/print";
 import { ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui";
 import { getBoxSlots, type BoxSlot } from "../api/box";
@@ -23,6 +23,11 @@ interface PrintModelButtonProps extends ModelContext {
 }
 
 type PrintRequestState = "idle" | "pending" | "accepted" | "failed";
+/** 예상 시간 계산 상태. key는 계산할 때의 설정이라, 설정이 바뀌면 이전 결과를 보여주지 않는다. */
+type EstimateState =
+  | { status: "idle" }
+  | { status: "loading"; key: string }
+  | ({ key: string } & Exclude<PrintEstimate, { status: "pending" }>);
 type ColorMode = "single" | "multi";
 type BoxState = { status: "loading" | "error" } | { status: "ready"; slots: BoxSlot[] };
 type PreviewState =
@@ -63,11 +68,15 @@ export function PrintModelButton({
   const [settingsDraft, setSettingsDraft] = useState<PrintSettingsDraft>({});
   const [box, setBox] = useState<BoxState>({ status: "loading" });
   const [colorPreview, setColorPreview] = useState<PreviewState>({ status: "idle" });
+  const [estimate, setEstimate] = useState<EstimateState>({ status: "idle" });
+  const estimating = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const title = useId();
   const closeButton = useRef<HTMLButtonElement>(null);
   const close = () => {
-    if (!submitting.current) setOpen(false);
+    if (submitting.current) return;
+    estimating.current?.abort();
+    setOpen(false);
   };
   const { dialogRef, onCancel } = useNativeDialog({
     isOpen: open,
@@ -95,6 +104,28 @@ export function PrintModelButton({
   const sizeMm = parseSizeMm(sizeText);
   const settings = toPrintSettings(settingsDraft);
   const canSubmit = sizeMm !== null && settings !== null && box.status !== "loading" && !(mode === "single" && noSingleSlot);
+
+  // 예상 시간은 실제 출력과 같은 설정으로 계산한다. 설정이 바뀌면 다시 계산해야 한다.
+  const estimateTarget = sizeMm !== null && settings !== null
+    ? { ...target, colorMode: mode, sizeMm, ...(support ? { support: true } : {}), settings }
+    : null;
+  const estimateKey = JSON.stringify(estimateTarget);
+  const shownEstimate = estimate.status !== "idle" && estimate.key === estimateKey ? estimate : null;
+
+  async function runEstimate() {
+    if (!estimateTarget || estimate.status === "loading") return;
+    estimating.current?.abort();
+    const controller = new AbortController();
+    estimating.current = controller;
+    const key = estimateKey;
+    setEstimate({ status: "loading", key });
+    try {
+      setEstimate({ key, ...(await estimatePrint(estimateTarget, { signal: controller.signal })) });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setEstimate({ key, status: "failed", message: serverMessage(cause) ?? "예상 시간을 계산하지 못했어요." });
+    }
+  }
 
   // 컬러를 고르면 서버가 실제 출력과 똑같이 칠한 결과를 받아 미리 보여준다.
   useEffect(() => {
@@ -295,6 +326,39 @@ export function PrintModelButton({
                 </p>
               )}
             </fieldset>
+            <section className="mt-4 rounded-lg bg-gray-50 p-3" aria-labelledby={`${title}-estimate`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id={`${title}-estimate`} className="text-sm font-semibold">예상 출력 시간</h3>
+                <button
+                  type="button"
+                  onClick={() => void runEstimate()}
+                  disabled={!estimateTarget || estimate.status === "loading" || state === "pending" || state === "accepted"}
+                  className="rounded-lg border border-[#5a7bff] bg-white px-3 py-1.5 text-sm font-semibold text-[#5a7bff] disabled:opacity-50"
+                >
+                  {estimate.status === "loading" ? "계산 중..." : shownEstimate ? "다시 계산" : "계산하기"}
+                </button>
+              </div>
+              <div className="mt-2 text-xs text-gray-600" aria-live="polite">
+                {!shownEstimate && (
+                  <p>
+                    {estimate.status === "idle"
+                      ? "지금 설정으로 실제로 슬라이싱해서 시간과 필라멘트 양을 계산해요. 1~3분쯤 걸리고, 컬러는 더 걸릴 수 있어요."
+                      : "설정이 바뀌었어요. 다시 계산해 주세요."}
+                  </p>
+                )}
+                {shownEstimate?.status === "loading" && <p role="status">계산 중이에요. 창을 닫으면 계산을 멈춰요.</p>}
+                {shownEstimate?.status === "done" && (
+                  <p role="status" className="text-sm text-gray-900">
+                    <strong>
+                      {shownEstimate.estimatedSeconds !== null ? `약 ${formatPrintDuration(shownEstimate.estimatedSeconds)}` : "시간을 읽지 못했어요"}
+                    </strong>
+                    {shownEstimate.filamentGrams !== null && ` · 필라멘트 약 ${Math.round(shownEstimate.filamentGrams)}g`}
+                    {mode === "multi" && <span className="block text-xs text-gray-500">색을 바꿀 때 버리는 필라멘트도 포함한 양이에요.</span>}
+                  </p>
+                )}
+                {shownEstimate?.status === "failed" && <p role="alert" className="text-red-700">{shownEstimate.message}</p>}
+              </div>
+            </section>
           </div>
           <div className="mt-4 shrink-0">
             {state === "pending" && (
