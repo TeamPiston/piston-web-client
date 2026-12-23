@@ -747,13 +747,12 @@ if (!process.argv.includes("--child")) {
       assert.equal(h.requests.length, 2);
     });
   }
-  test("login shows the account rules without blocking input that does not match them", () => {
+  test("login omits the account rules and does not block input that does not match them", () => {
     const h = harness();
     const collect = (tree) => !tree || typeof tree !== "object" ? []
       : Array.isArray(tree) ? tree.flatMap(collect) : [tree, ...collect(tree.props?.children)];
     const fields = () => collect(h.tree());
-    assert(fields().some((node) => node.type === "p" &&
-      node.props.children === "아이디: 영문·숫자 4~12자 / 비밀번호: 8~20자, 특수문자 포함"));
+    assert.doesNotMatch(JSON.stringify(h.tree()), /4~12자|8~20자|특수문자/);
     for (const label of ["아이디", "비밀번호"]) {
       const field = () => fields().find((node) => node.props?.["aria-label"] === label);
       field().props.onChange({ target: { value: "a_" } });
