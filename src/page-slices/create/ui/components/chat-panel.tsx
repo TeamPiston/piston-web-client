@@ -137,8 +137,9 @@ export function ChatPanel({
   onToggleHistory,
 }: ChatPanelProps) {
   const composerDisabled = isLoading || submissionDisabled;
+  // 여닫기 버튼이 목록을 따라 움직이지 않도록, section에는 relative를 두지 않고 main을 기준으로 놓는다.
   return (
-    <section className="relative flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-16 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
+    <section className="flex min-h-[720px] min-w-0 flex-col border-r border-gray-200 bg-white px-6 pb-[52px] pt-16 xl:min-h-0 xl:overflow-hidden 2xl:px-[60px]">
       <button
         type="button"
         onClick={onToggleHistory}
@@ -146,7 +147,7 @@ export function ChatPanel({
         aria-expanded={historyMenuExpanded}
         aria-controls={historyMenuExpanded === undefined ? undefined : "create-chat-history-menu"}
         title="대화 메뉴"
-        className="absolute left-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 motion-safe:active:scale-90"
+        className="absolute left-4 top-4 z-40 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 motion-safe:active:scale-90"
       >
         <PanelLeft className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
       </button>
