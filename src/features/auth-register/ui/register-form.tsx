@@ -42,6 +42,7 @@ export function RegisterForm() {
     requestError,
     requestMessage,
     isSignupComplete,
+    isLoginRequired,
   } = useRegisterForm();
 
   const invalidAuthCode = authError || (authCode.length > 0 && !authCodeValid);
@@ -244,7 +245,7 @@ export function RegisterForm() {
       </fieldset>
       {requestError && <p role="alert" className="text-sm text-red-500">{requestError}</p>}
       {requestMessage && <p role="status" className="text-sm text-gray-600">{requestMessage}</p>}
-      {isSignupComplete && <a href="/login" className="inline-block text-sm text-blue-600 underline">로그인 화면으로 이동</a>}
+      {isLoginRequired && <a href="/login" className="inline-block text-sm text-blue-600 underline">로그인 화면으로 이동</a>}
     </form>
   );
 }

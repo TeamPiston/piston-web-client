@@ -11,13 +11,15 @@ const event = () => ({ preventDefault() {} });
 
 // Actual hook, component, client and validators. Effects and rerenders are explicit,
 // not React batching/StrictMode/DOM. No ambient fetch is available in this VM.
-function harness({ mock = false, enabled = true, component = false } = {}) {
+function harness({ mock = false, enabled = true, component = false, login = async () => true } = {}) {
   const cells = [];
   const effects = [];
   const modules = new Map();
   const requests = [];
   const logs = [];
   const authChanges = [];
+  const logins = [];
+  const navigations = [];
   let cursor = 0;
   let mounted = true;
   let setterCount = 0;
@@ -44,7 +46,7 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
   const context = createContext({
     Event,
     process: { env: { NEXT_PUBLIC_USE_MOCK: String(mock), NEXT_PUBLIC_ENABLE_REGISTRATION_API: String(enabled), NEXT_PUBLIC_API_BASE_URL: "https://registration.invalid", NODE_ENV: "production" } },
-    Headers, FormData, Blob, URLSearchParams, ArrayBuffer, TextEncoder,
+    AbortController, Headers, FormData, Blob, URLSearchParams, ArrayBuffer, TextEncoder,
     console: Object.fromEntries(["log", "error", "warn", "debug", "info"].map((name) => [name, (...args) => logs.push(args)])),
     window: {
       localStorage: { getItem: () => "fixture-token", removeItem: (key) => authChanges.push(key) },
@@ -60,6 +62,12 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
     const require = (specifier) => {
       if (specifier === "react") return react;
       if (specifier === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+      // 로그인 자체(토큰 저장·사용자 확인)는 test:login-form이 실제 Provider로 검사한다.
+      if (specifier === "@/entities/session") return { useAuth: () => ({ loginWithCredentials: (credentials, signal) => {
+        logins.push({ credentials: { ...credentials }, signal });
+        return login(signal);
+      } }) };
+      if (specifier === "next/navigation") return { useRouter: () => ({ push: (path) => navigations.push(path) }) };
       if (specifier === "lucide-react") return { Eye: "Eye", EyeOff: "EyeOff", Check: "Check", Circle: "Circle" };
       const target = specifier.startsWith("@/") ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(path), specifier);
       return load([target + ".ts", target + ".tsx", resolve(target, "index.ts")].find(existsSync));
@@ -80,7 +88,7 @@ function harness({ mock = false, enabled = true, component = false } = {}) {
   };
   const cleanup = () => { for (const effect of effects) effect.cleanup?.(); };
   return {
-    render, requests, logs, authChanges,
+    render, requests, logs, authChanges, logins, navigations,
     setters: () => setterCount,
     unmount() { cleanup(); mounted = false; },
     replay() { cleanup(); for (const effect of effects) effect.cleanup = effect.setup(); },
@@ -480,7 +488,7 @@ for (const status of [200, 400, 401, 409, 429, 500, "network"]) {
 }
 
 test("signup maps authCode, admits one submit and completes without auth/session changes", async () => {
-  const h = harness();
+  const h = harness({ login: async () => false });
   const form = fill(h);
   const pending = form.handleSubmit(event());
   await form.handleSubmit(event());
@@ -631,7 +639,7 @@ test("Mock JSX keeps validation available and disables email verification and ac
 });
 
 test("actual form JSX wires API handlers, status, disabled fields and server-side code verification", async () => {
-  const h = harness({ component: true });
+  const h = harness({ component: true, login: async () => false });
   let tree = h.render();
   const input = (placeholder) => nodes(tree).find((node) => node.props?.placeholder === placeholder);
   const emailInput = input("이메일을 입력해 주세요.");
@@ -741,4 +749,78 @@ test("password input keeps at most 32 characters and marks 21 to 32 as invalid",
     }
     assert.equal(h.requests.length, 0);
   }
+});
+
+// 응답 처리와 상태 변경이 끝날 만큼만 기다린다.
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => setImmediate(done));
+}
+
+async function signUp(h) {
+  const pending = fill(h).handleSubmit(event());
+  reply(h.requests[0]);
+  await pending;
+}
+
+test("signup logs in once with the new account and opens Feed", async () => {
+  let finishLogin;
+  const h = harness({ login: () => new Promise((done) => { finishLogin = done; }) });
+  const pending = fill(h).handleSubmit(event());
+  assert.equal(h.logins.length, 0, "Login must wait for the signup response");
+  reply(h.requests[0]);
+  await settle();
+  assert.equal(h.logins.length, 1);
+  assert.equal(h.render().isSignupComplete, true);
+  assert.equal(h.render().pendingAction, "signup");
+  assert.match(h.render().requestMessage, /로그인하는 중/);
+  await h.render().handleSubmit(event());
+  assert.deepEqual(h.navigations, []);
+  finishLogin(true);
+  await pending;
+  assert.deepEqual(h.logins.map(({ credentials }) => credentials), [{ id: "fixture1", password: "Fixture123!" }]);
+  assert.deepEqual(h.navigations, ["/feed"]);
+  assert.equal(h.render().isLoginRequired, false);
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.logs, []);
+});
+
+test("a rejected signup never logs in", async () => {
+  const h = harness();
+  const pending = fill(h).handleSubmit(event());
+  reply(h.requests[0], 409);
+  await pending;
+  assert.equal(h.logins.length, 0);
+  assert.deepEqual(h.navigations, []);
+});
+
+for (const [name, login] of [
+  ["error", async () => { throw new Error("INTERNAL-SENSITIVE-FIXTURE"); }],
+  ["superseded login", async () => false],
+]) {
+  test("signup stays complete and offers the login page when login fails: " + name, async () => {
+    const h = harness({ login });
+    await signUp(h);
+    const form = h.render();
+    assert.equal(form.isSignupComplete, true);
+    assert.equal(form.isLoginRequired, true);
+    assert.equal(form.requestError, "");
+    assert.equal(form.pendingAction, null);
+    assert.match(form.requestMessage, /회원가입이 완료.*로그인 화면/);
+    assert.equal(h.logins.length, 1);
+    assert.deepEqual(h.navigations, []);
+    await form.handleSubmit(event());
+    assert.equal(h.requests.length, 1, "A finished signup must not be sent again");
+  });
+}
+
+test("leaving during the automatic login aborts it without navigating", async () => {
+  const h = harness({ login: (signal) => new Promise((_done, fail) => signal.addEventListener("abort", () => fail(signal.reason))) });
+  const pending = fill(h).handleSubmit(event());
+  reply(h.requests[0]);
+  await settle();
+  assert.equal(h.logins.length, 1);
+  h.unmount();
+  await pending;
+  assert.equal(h.logins[0].signal.aborted, true);
+  assert.deepEqual(h.navigations, []);
 });
