@@ -10,6 +10,7 @@ interface VersionHistoryProps {
   onSelectVersion: (versionId: string) => void;
   selectedVersionId: string;
   versions: DesignVersion[];
+  emptyMessage?: string;
   showAutosave?: boolean;
 }
 
@@ -18,13 +19,16 @@ export function VersionHistory({
   onSelectVersion,
   selectedVersionId,
   versions,
+  emptyMessage = t("아직 기록이 없어요. 디자인을 만들면 여기에 쌓여요."),
   showAutosave = true,
 }: VersionHistoryProps) {
   return (
     <aside className="flex min-h-[420px] min-w-0 flex-col border-l border-gray-200 bg-white px-5 py-7 xl:min-h-0">
       <h2 className="text-sm font-bold text-gray-950">{t("버전")}</h2>
       {!isGenerated ? (
-        <p className="mt-4 text-xs leading-5 text-gray-400">{t("아직 기록이 없어요. 디자인을 만들면 여기에 쌓여요.")}</p>
+        <p className="mt-4 text-xs leading-5 text-gray-400">
+          {emptyMessage}
+        </p>
       ) : (
         <div className="mt-4 flex min-h-0 flex-col gap-3 xl:flex-1 xl:overflow-y-auto">
           {[...versions].reverse().map((version) => {
