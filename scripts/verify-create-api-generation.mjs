@@ -264,6 +264,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
         sessionStorage: storage, localStorage,
         navigator: { locks: { request: (_name, _options, run) => Promise.resolve().then(run) } },
       },
+      document: { addEventListener() {}, removeEventListener() {} },
       performance: { now: () => time },
       process: { env: { NEXT_PUBLIC_API_BASE_URL: "https://blocked.invalid" } },
       fetch: (...args) => {
@@ -3205,4 +3206,140 @@ test("saved-model restoration aborts on session replacement and ignores a late o
   assert.equal(preview.printAction.props.model.colored, false);
   assert.equal(modelListRequests.length, 2);
   h.unmount();
+});
+
+// 새로고침한 화면과 다른 탭은 localStorage만 함께 쓴다. rows와 status는 가짜 서버의 상태다.
+function sharedConversationServer() {
+  const server = { rows: [generationRow(1, "USER", "지난 질문", null)], status: "PENDING", conflict: false, posts: 0 };
+  const shared = apiHarness(() => assert.fail("The shared storage owner never sends"));
+  server.localStorage = shared.localStorage;
+  server.open = (storage = memoryStorage()) => {
+    const h = harness({ storage, localStorage: server.localStorage, fetchResponse(address, options) {
+      const { pathname } = new URL(address);
+      if (pathname === "/meshy/tasks") return Response.json(server.status === "SUCCEEDED" ? [{ taskId, modelUrl: url }] : []);
+      if (options.method === "POST") {
+        server.posts++;
+        if (server.conflict) return Response.json({ taskId }, { status: 409 });
+        server.rows.push(generationRow(2, "USER", JSON.parse(options.body).prompt), generationRow(3, "ASSISTANT", "생성 시작"));
+        return Response.json({ taskId }, { status: 202 });
+      }
+      if (pathname.startsWith("/meshy/tasks/")) {
+        return Response.json({ taskId, status: server.status, ...(server.status === "SUCCEEDED" ? { modelUrl: url } : {}) });
+      }
+      return historyPage([...server.rows]);
+    } });
+    const bound = h.bindApi("session-a", scope);
+    const render = () => h.renderBoundWorkspace(bound);
+    return {
+      h, storage, render,
+      async settle() { render(); await tick(); render(); await tick(); render(); },
+      async send(prompt) {
+        element(render(), "textarea").onChange({ currentTarget: { value: prompt } });
+        element(render(), "form").onSubmit(formEvent());
+        await this.settle();
+      },
+      async wait(ms) { h.advance(ms); await this.settle(); },
+      async newChat() { openNewWork(render); await this.settle(); },
+      async openChat(title) {
+        find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+        const item = () => find(render(), ({ type, props }) => type === "button" && props.children === title);
+        if (!item()) find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+        item().props.onClick();
+        await this.settle();
+      },
+      shownModel() { render(); return h.memoProps("PreviewPanel").modelParams.stlUrl; },
+      notice: () => !!find(render(), ({ props }) => /다른 요청으로 만든 모델/.test(props.children)),
+      owner() {
+        const { conversationOfModel, readConversationMarkers, readConversationMeta } = h.conversations();
+        return conversationOfModel(taskId, server.rows, readConversationMarkers(scope), readConversationMeta(scope));
+      },
+    };
+  };
+  return server;
+}
+
+test("a task recovered after a reload stays with the conversation that requested it", async () => {
+  const server = sharedConversationServer();
+  const before = server.open();
+  await before.settle();
+  await before.send("사람 모델 만들어줘");
+  before.h.unmount();
+
+  const tab = server.open(before.storage);
+  await tab.settle();
+  await tab.newChat();
+  button(tab.render(), "상태 다시 조회").onClick();
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url, "the recovered model can still be previewed");
+  assert.equal(tab.notice(), true);
+  assert.equal(tab.owner(), "first");
+  await tab.newChat();
+  assert.equal(tab.shownModel(), "");
+  await tab.openChat("지난 질문");
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+  assert.equal(server.posts, 1);
+});
+
+test("a task recovered in its own conversation is shown without the other-request notice", async () => {
+  const server = sharedConversationServer();
+  const tab = server.open();
+  await tab.settle();
+  await tab.send("사람 모델 만들어줘");
+  button(tab.render(), "대기 중단").onClick();
+  button(tab.render(), "상태 다시 조회").onClick();
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+});
+
+test("a 409 task is not saved as a model of the conversation that received it", async () => {
+  const server = sharedConversationServer();
+  const requester = server.open();
+  await requester.settle();
+  await requester.send("사람 모델 만들어줘");
+  const tab = server.open();
+  await tab.settle();
+  await tab.newChat();
+  server.conflict = true;
+  await tab.send("검은 고양이 만들어줘");
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), true);
+  assert.equal(tab.owner(), "first");
+});
+
+test("another tab's new chat and saved names do not take over a running generation", async () => {
+  const server = sharedConversationServer();
+  const other = server.open();
+  await other.settle();
+  const tab = server.open();
+  await tab.settle();
+  await tab.send("사람 모델 만들어줘");
+  // 다른 탭은 이 요청을 모르는 채 새 채팅을 열고, 예전에 읽은 기록으로 이름을 저장한다.
+  await other.newChat();
+  find(other.render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  find(other.render(), ({ props }) => / 메뉴$/.test(props["aria-label"] ?? "") && props["aria-haspopup"]).props.onClick();
+  find(other.render(), ({ props }) => props.role === "menuitem").props.onClick();
+  find(other.render(), ({ props }) => props["aria-label"] === "채팅 이름").props.onBlur();
+  other.render();
+
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+  assert.equal(tab.owner(), "first");
+});
+
+test("an old completion-time record is corrected by its request message", () => {
+  const { conversationOfModel } = harness().conversations();
+  const markers = [{ after: Date.parse("2026-01-01T10:00:10Z"), id: "cat" }];
+  const meta = { titles: {}, hidden: [], requests: {}, models: { [taskId]: "cat" } };
+  assert.equal(conversationOfModel(taskId, [generationRow(2, "USER", "사람")], markers, meta), "first");
+  assert.equal(conversationOfModel(taskId, [], markers, meta), "cat", "the old record is the only evidence left");
+  assert.equal(conversationOfModel(taskId, [generationRow(2, "USER", "사람")], markers,
+    { ...meta, requests: { [taskId]: "requested" } }), "requested");
 });

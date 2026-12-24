@@ -46,23 +46,25 @@ export function currentConversation(markers: ConversationMarker[]) {
 export interface ConversationMeta {
   titles: Record<string, string>;
   hidden: string[];
-  /** 3D 모델 taskId → 그 모델을 만든 대화 id */
+  /** 3D 모델 taskId → 생성을 요청할 때 열려 있던 대화 id */
+  requests: Record<string, string>;
+  /** 예전에 완료 시점의 대화로 남긴 기록. 요청한 대화와 다를 수 있어 다른 근거가 없을 때만 쓴다. */
   models: Record<string, string>;
 }
 
 const META_PREFIX = "piston:create:conversation-meta:v1:";
 
-/** 만든 기록이 없으면 그 요청 메시지가 있는 대화, 그것도 없으면(불러오지 않은 옛 기록) 첫 대화로 본다. */
+/** 요청할 때 남긴 기록, 요청 메시지가 있는 대화, 예전 기록 순으로 본다. 모두 없으면(불러오지 않은 옛 기록) 첫 대화로 본다. */
 export function conversationOfModel(
   taskId: string, chats: ChatHistoryMessage[], markers: ConversationMarker[], meta: ConversationMeta,
 ) {
-  if (meta.models[taskId]) return meta.models[taskId];
+  if (meta.requests[taskId]) return meta.requests[taskId];
   const request = chats.find((chat) => chat.role === "USER" && chat.jobId === taskId);
-  return request ? conversationOf(markers, request.createdAt) : FIRST_CONVERSATION;
+  return request ? conversationOf(markers, request.createdAt) : meta.models[taskId] ?? FIRST_CONVERSATION;
 }
 
 export function readConversationMeta(scope?: string): ConversationMeta {
-  const meta: ConversationMeta = { titles: {}, hidden: [], models: {} };
+  const meta: ConversationMeta = { titles: {}, hidden: [], requests: {}, models: {} };
   if (!scope) return meta;
   try {
     const value = JSON.parse(window.localStorage.getItem(META_PREFIX + scope) ?? "{}") as Partial<ConversationMeta>;
@@ -71,6 +73,7 @@ export function readConversationMeta(scope?: string): ConversationMeta {
     return {
       titles: strings(value?.titles),
       hidden: Array.isArray(value?.hidden) ? value.hidden.filter((id) => typeof id === "string") : [],
+      requests: strings(value?.requests),
       models: strings(value?.models),
     };
   } catch {
