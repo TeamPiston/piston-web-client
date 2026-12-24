@@ -25,7 +25,7 @@ import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import {
   conversationOfModel, currentConversation, groupChatsByConversation, listConversations, moveBoundary, openConversation,
   readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
-  DRAFT_AFTER, draftConversation,
+  DRAFT_AFTER, draftConversation, FIRST_CONVERSATION,
 } from "@/entities/chat";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
@@ -47,7 +47,7 @@ const stoppedMessages = {
   "lookup-failed": "상태 조회에 실패했습니다. 서버에서 모델 생성이 계속될 수 있습니다.",
 } satisfies Record<Extract<CreateApiState, { phase: "observing-stopped" }>["reason"], string>;
 
-function describeState(state: CreateApiState) {
+function describeState(state: CreateApiState, channel: "chat" | "meshy") {
   switch (state.phase) {
     case "idle":
       return null;
@@ -75,7 +75,9 @@ function describeState(state: CreateApiState) {
       return {
         role: "alert",
         text: (state.message ? state.message + " " : "") +
-          "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요.",
+          (channel === "chat"
+            ? "이전 메시지가 접수됐는지 확인할 수 없습니다. 이미 접수됐다면 다시 보낼 때 중복될 수 있어요."
+            : "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요."),
       };
     case "rejected":
       return { role: "alert", text: state.message };
@@ -85,6 +87,8 @@ function describeState(state: CreateApiState) {
 // 서버는 작업을 끝낸 직후에 답변을 저장하므로, 아직 없으면 정해진 횟수만 더 조회한다.
 const REPLY_RECHECK_MS = 2000;
 const REPLY_RECHECK_LIMIT = 2;
+/** 중복 안내를 읽기 전에 두 번 누른 것은 다시 보내겠다는 뜻으로 보지 않는다. */
+const RESEND_CONFIRM_MS = 1000;
 /** 생성 하나에 남는 답변 수: 시작, 완료 또는 실패. */
 const GENERATION_REPLY_COUNT = 2;
 
@@ -293,7 +297,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const historyEnd = useRef<HTMLParagraphElement>(null);
   const history = useCreateChatHistory(getHistory);
   const {
-    appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, refreshLatest,
+    appendInput, appendReply, acknowledgeModel, confirmInput, markInput, clearLocalInputs, refreshLatest,
     olderPageRevision, loading: historyLoading,
   } = history;
   const [markers, setMarkers] = useState(() => {
@@ -318,10 +322,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
   const oldestIsVisible = history.chats.length === 0 || visibleChats[0] === history.chats[0];
   const hasHistoryAction = Boolean(history.error) || (history.hasMore && oldestIsVisible);
+  const isHistoryComplete = !getHistory || history.isComplete;
   const [meta, setMeta] = useState(() => readConversationMeta(requestScope));
   const updateMeta = useCallback((change: (current: ConversationMeta) => ConversationMeta) => {
     setMeta((current) => {
-      const next = change(current);
+      // 다른 탭이 그사이 남긴 생성 요청 기록을 덮어쓰지 않는다.
+      const requests = { ...readConversationMeta(requestScope).requests, ...current.requests };
+      const next = change({ ...current, requests });
       saveConversationMeta(requestScope, next);
       return next;
     });
@@ -332,7 +339,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const { resetAttachments, restoreImage } = attachments;
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
-  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; text: string; image?: File }>>>({});
+  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; text: string; image?: File; conversationId: string }>>>({});
+  const unconfirmedInput = useRef<{ id: string; text: string } | null>(null);
+  const [resendWarning, setResendWarning] = useState<{ requestId: string; shownAt: number } | null>(null);
   const scrollToSubmission = useRef(false);
   const resetComposer = useCallback(() => {
     setDraft("");
@@ -347,7 +356,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   const [savedModelsStatus, setSavedModelsStatus] = useState<"loading" | "ready" | "error" | "retrying">(getModels ? "loading" : "ready");
   // 이 대화의 요청에 서버가 기존 작업으로 답하면, 다른 대화에서 만든 모델이어도 지금 보여 준다.
-  const [recoveredModel, setRecoveredModel] = useState("");
+  const [recoveredModel, setRecoveredModel] = useState<{ id: string; fromConflict: boolean } | null>(null);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -362,23 +371,38 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [actionModelIds, setActionModelIds] = useState<string[]>([]);
   const [modelActionEnabled, setModelActionEnabled] = useState(false);
   const committedModelAction = useRef<(() => CompletedModelContext | null) | null>(null);
-  const chatFeedback = describeState(chatState);
-  const meshyFeedback = describeState(meshyState);
-  const feedback = [chatFeedback, meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback];
+  const chatFeedback = describeState(chatState, "chat");
+  const meshyFeedback = describeState(meshyState, "meshy");
+  const chatUnconfirmed = chatState.phase === "uncertain";
   const busy = chatState.phase === "submitting" || meshyState.phase === "submitting" ||
     meshyState.phase === "pending" || meshyState.phase === "waiting-to-resume";
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
-  const submissionEnabled = !busy && !(isDraftBoundary && historyLoading) && (chatEnabled || meshyEnabled);
+  const submissionEnabled = !busy && !(isDraftBoundary && historyLoading) && (chatEnabled || meshyEnabled || (!!transport && chatUnconfirmed));
   const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
   // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
   const versions = useMemo(() => models
-    .filter(({ id }) => id === recoveredModel ||
-      conversationOfModel(id, history.chats, markers, meta) === conversationId)
+    .filter(({ id }) => id === recoveredModel?.id ||
+      conversationOfModel(id, history.chats, markers, meta, isHistoryComplete) === conversationId)
     .map((version, index) => ({ ...version, label: "버전 " + (index + 1) })),
-  [models, history.chats, markers, meta, conversationId, recoveredModel]);
+  [models, history.chats, markers, meta, isHistoryComplete, conversationId, recoveredModel]);
+  // 이 대화의 앞부분을 아직 안 불러왔다면, 어느 대화인지 모르는 모델이 이 대화의 것일 수 있다.
+  const oldestLoaded = history.chats[0] ? Date.parse(history.chats[0].createdAt) : DRAFT_AFTER;
+  const mayHaveOlderChats = conversationId === FIRST_CONVERSATION ||
+    markers.some(({ after, id }) => id === conversationId && after < oldestLoaded);
+  const hasUnknownModel = mayHaveOlderChats && models.some(({ id }) => id !== recoveredModel?.id &&
+    conversationOfModel(id, history.chats, markers, meta, isHistoryComplete) === null);
   const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
   const activeModelId = model?.id ?? "";
+  const showsOtherRequestModel = !!recoveredModel && recoveredModel.id === activeModelId && (recoveredModel.fromConflict ||
+    conversationOfModel(activeModelId, history.chats, markers, meta, isHistoryComplete) !== conversationId);
+  const feedback = [
+    chatFeedback,
+    chatUnconfirmed && resendWarning && !historyLoading
+      ? { role: "alert", text: "그래도 새 메시지를 보내려면 전송을 한 번 더 눌러 주세요." } : null,
+    meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback,
+    showsOtherRequestModel ? { role: "status", text: "지금 보이는 모델은 이전에 보낸 다른 요청으로 만든 모델이에요." } : null,
+  ];
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
       ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
@@ -394,6 +418,21 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   useEffect(() => {
     if (startWithNewChat && !isDraftBoundary) saveConversationMarkers(requestScope, markers);
   }, [startWithNewChat, isDraftBoundary, requestScope, markers]);
+
+  useEffect(() => {
+    if (!chatUnconfirmed || historyLoading || history.error) return;
+    const lastChatId = chatFlow.unconfirmedChat()?.lastChatId;
+    if (lastChatId === undefined) return;
+    const lastIndex = history.chats.findIndex(({ chatId }) => chatId === lastChatId);
+    if (lastChatId && lastIndex < 0) return;
+    const input = unconfirmedInput.current;
+    // 새로고침한 뒤에는 보낸 글이 없으므로, 보내기 전 마지막 채팅 뒤에 저장된 사용자 메시지로 확인한다.
+    const saved = history.chats.slice(lastIndex + 1).find(({ role, jobId, message }) =>
+      role === "USER" && !jobId && (!input || message === input.text));
+    if (!saved || !chatFlow.releaseChat()) return;
+    if (input) confirmInput(input.id, saved.chatId);
+    unconfirmedInput.current = null;
+  }, [chatFlow, chatUnconfirmed, confirmInput, history.chats, history.error, historyLoading]);
 
   useEffect(() => {
     if (!needsReplyRecheck) return;
@@ -536,7 +575,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     }
     const unsubscribeChat = chatFlow.subscribe(() => {
       const next = chatFlow.getSnapshot();
+      const pending = pendingInputs.current.chat;
       const inputId = updateInput("chat", next);
+      if (next.phase === "uncertain" && pending) {
+        unconfirmedInput.current = { id: pending.id, text: pending.text };
+        // 메시지가 이미 저장됐으면 바로 이어서 보낼 수 있게 기록을 확인한다.
+        refreshLatest();
+      }
       if (next.phase !== "succeeded" || !("reply" in next.result)) return;
       const { chatId, reply } = next.result;
       appendReply(chatId, reply, inputId);
@@ -545,10 +590,15 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     let startedTask = "";
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
       const next = meshyFlow.getSnapshot();
+      const requestedIn = pendingInputs.current.meshy?.conversationId;
       const inputId = updateInput("meshy", next);
       // 상태 조회마다 pending이 다시 오므로 시작 답변은 작업마다 한 번만 조회한다.
       if (next.phase === "pending" && next.origin === "created" && inputId && startedTask !== next.taskId) {
-        startedTask = next.taskId;
+        const { taskId } = next;
+        startedTask = taskId;
+        // 완료될 때는 다른 대화나 탭이 열려 있을 수 있어, 접수되자마자 요청한 대화를 남긴다.
+        if (requestedIn) updateMeta((current) => current.requests[taskId]
+          ? current : { ...current, requests: { ...current.requests, [taskId]: requestedIn } });
         acknowledgeModel(inputId, next.taskId);
         setGenerationReply({ taskId: next.taskId, checksLeft: 0 });
         refreshLatest();
@@ -571,10 +621,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
         id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
       }]);
-      const owner = currentConversation(readConversationMarkers(requestScope));
-      updateMeta((current) => current.models[taskId]
-        ? current : { ...current, models: { ...current.models, [taskId]: owner } });
-      if (!("origin" in next && next.origin === "created")) setRecoveredModel(taskId);
+      // 복구한 작업은 지금 대화에서 요청한 것인지 알 수 없으므로 이 대화의 모델로 저장하지 않는다.
+      if (!("origin" in next && next.origin === "created")) setRecoveredModel({ id: taskId, fromConflict: !!inputId && startedTask !== taskId });
       selectPreviewModel(taskId);
       setCameraDistance(42);
       setSavedModelsRevision((revision) => revision + 1);
@@ -658,7 +706,17 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     else if (text) action = { kind, message: text, image };
     else return;
 
-    if (!(kind === "chat" ? chatEnabled : meshyEnabled)) {
+    const unconfirmed = kind === "chat" ? chatFlow.unconfirmedChat() : null;
+    if (unconfirmed) {
+      if (resendWarning?.requestId !== unconfirmed.id) {
+        setInputError("");
+        setResendWarning({ requestId: unconfirmed.id, shownAt: performance.now() });
+        refreshLatest();
+        return;
+      }
+      if (historyLoading || performance.now() - resendWarning.shownAt < RESEND_CONFIRM_MS || !chatFlow.releaseChat()) return;
+      unconfirmedInput.current = null;
+    } else if (!(kind === "chat" ? chatEnabled : meshyEnabled)) {
       setInputError(kind === "chat"
         ? "이전 메시지의 접수 여부를 확인할 수 없어 지금은 새 메시지를 보낼 수 없어요."
         : "이전 3D 생성 요청이 끝나지 않아 지금은 새 모델을 만들 수 없어요.");
@@ -673,8 +731,11 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       content: text,
       ...(image ? { images: [{ file: image, name: image.name || "첨부 이미지" }] } : {}),
     };
-    if (!flow.submit(action)) return;
-    pendingInputs.current[channel] = { id: submittedMessage.id, text, image };
+    // 방금 받은 기록일 때만, 나중에 접수 여부를 확인할 기준으로 남긴다.
+    const lastChatId = getHistory && !historyLoading && !history.error ? history.chats.at(-1)?.chatId ?? "" : undefined;
+    if (!flow.submit(action, lastChatId)) return;
+    if (kind === "chat") setResendWarning(null);
+    pendingInputs.current[channel] = { id: submittedMessage.id, text, image, conversationId };
     // 답변을 기다리지 않고 보내는 즉시 입력란을 비운다.
     resetComposer();
     scrollToSubmission.current = true;
@@ -702,9 +763,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     saveConversationMarkers(requestScope, next);
     setMarkers(next);
     handleLeaveChat();
-    // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다.
-    const owned = models.map((item) => item.id)
-      .filter((taskId) => conversationOfModel(taskId, history.chats, next, meta) === id);
+    // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다. 아직 모르는 모델은 이 대화의 버전으로 밝혀진 뒤에만 보인다.
+    const owned = models.map((item) => item.id).filter((taskId) =>
+      [id, null].includes(conversationOfModel(taskId, history.chats, next, meta, isHistoryComplete)));
     if (owned.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
       for (const taskId of owned) previousConversationTasks.current.delete(taskId);
       modelActionReady.current = true;
@@ -771,7 +832,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     chatFlow.reset();
     meshyFlow.reset();
     resetComposer();
-    setRecoveredModel("");
+    setRecoveredModel(null);
     selectPreviewModel("");
     setShowHistory(null);
   }
@@ -1023,7 +1084,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           onSelectVersion={selectPreviewModel}
           versions={versions}
           emptyMessage={savedModelsStatus === "error" ? "저장된 모델을 불러오지 못했어요."
-            : savedModelsStatus !== "ready" ? "저장된 모델을 불러오는 중이에요." : undefined}
+            : savedModelsStatus !== "ready" ? "저장된 모델을 불러오는 중이에요."
+            : hasUnknownModel ? "어느 채팅에서 만들었는지 아직 확인하지 못한 모델이 있어요. 이전 채팅 기록을 불러오면 확인할 수 있어요." : undefined}
           showAutosave={false}
         />
       )}

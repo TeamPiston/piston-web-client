@@ -164,10 +164,10 @@ const textOf = (node) => Array.isArray(node) ? node.map(textOf).join("")
 const nodesOf = (node) => Array.isArray(node) ? node.flatMap(nodesOf)
   : node && typeof node === "object" ? [node, ...nodesOf(node.props.children)] : [];
 
-/** 공개 버튼과 창을 가짜 fetch로 조작한다. respond는 목록 조회가 아닌 요청만 받는다. */
+/** 공개 버튼과 창을 가짜 fetch로 조작한다. respond는 목록 조회가 아닌 요청만 받는다. mine이 함수면 목록 조회의 응답을 직접 정한다. */
 async function publishScreen(respond, mine = []) {
   const renderer = createRenderer();
-  const h = harness((request) => request.method === "GET" ? Response.json(mine) : respond(request), { react: renderer.react });
+  const h = harness((request) => request.method === "GET" ? (typeof mine === "function" ? mine() : Response.json(mine)) : respond(request), { react: renderer.react });
   const { PublishArtworkButton } = h.load("src/features/publish-artwork/ui/publish-artwork-button");
   let meshyTaskId = "task-1";
   const nodes = () => nodesOf(renderer.render({ type: PublishArtworkButton, props: { meshyTaskId } }));
@@ -178,6 +178,7 @@ async function publishScreen(respond, mine = []) {
   const screen = {
     find, byId, button, focused,
     writes: () => h.requests.filter(({ method }) => method !== "GET"),
+    reads: () => h.requests.filter(({ method }) => method === "GET"),
     dialog: () => find((node) => node.type === "dialog"),
     alert: () => { const node = find((item) => item.props.role === "alert"); return node && Array.from(node.props.children, textOf); },
     status: () => textOf(find((node) => node.props.role === "status")),
@@ -312,6 +313,38 @@ test("취소와 Esc는 입력값을 버리고 닫으며, 공개 취소는 창 �
   await tick();
   assert.deepEqual(published.writes().map(({ method }) => method), ["DELETE"]);
   assert(published.button("Feed에 공개"));
+});
+
+test("공개 상태 확인 중임을 알리고, 실패하면 다시 시도 버튼으로 상태만 다시 조회한다", async () => {
+  const replies = [];
+  const s = await publishScreen(() => assert.fail("Unexpected write"), () => new Promise((resolve, reject) => replies.push({ resolve, reject })));
+  const checking = () => {
+    assert.equal(s.status(), "Feed 공개 상태를 확인하는 중이에요.");
+    assert.equal(s.find((node) => node.type === "button"), undefined);
+  };
+  const failures = [
+    ({ resolve }) => resolve(Response.json({ message: "오류" }, { status: 500 })),
+    ({ reject }) => reject(new TypeError("Failed to fetch")),
+  ];
+  for (const [index, fail] of failures.entries()) {
+    checking();
+    fail(replies[index]);
+    await tick();
+    assert.equal(textOf(s.find((node) => node.props.role === "alert")), "Feed 공개 상태를 확인하지 못했어요.");
+    assert.equal(s.button("Feed에 공개"), undefined);
+    assert.equal(s.reads().length, index + 1, "A failed check must not be retried automatically");
+    s.button("다시 시도").props.onClick();
+    checking();
+    await tick();
+    assert.equal(s.reads().length, index + 2);
+    assert.equal(s.reads().at(-1).url, baseUrl + "/api/artworks?mine=true");
+  }
+  replies.at(-1).resolve(Response.json([serverArtwork]));
+  await tick();
+  assert(s.button("Feed 공개 취소"));
+  assert.equal(s.button("다시 시도"), undefined);
+  assert.equal(s.status(), "");
+  assert.equal(s.writes().length, 0);
 });
 
 test("좋아요는 POST, 취소는 DELETE로 본문 없이 보내고 서버의 개수와 상태를 돌려준다", async () => {

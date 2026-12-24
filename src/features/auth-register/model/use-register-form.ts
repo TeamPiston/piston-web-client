@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/entities/session";
 import { ApiError } from "@/shared/api";
 import { useMountedRef } from "@/shared/lib";
 import { isValidAccountPassword } from "@/shared/lib/account-password-policy";
@@ -34,6 +36,8 @@ function getRegistrationError(error: unknown, action: keyof typeof registrationE
 }
 
 export function useRegisterForm() {
+  const router = useRouter();
+  const { loginWithCredentials } = useAuth();
   const [email, updateEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [id, updateId] = useState("");
@@ -50,6 +54,8 @@ export function useRegisterForm() {
   const [requestError, setRequestError] = useState("");
   const [requestMessage, setRequestMessage] = useState("");
   const [isSignupComplete, setIsSignupComplete] = useState(false);
+  const [isLoginRequired, setIsLoginRequired] = useState(false);
+  const loginRef = useRef<AbortController | null>(null);
   const activeRequestRef = useRef<{ action: "send" | "signup"; valid: boolean } | null>(null);
   const signupCompleteRef = useRef(false);
   const authCodeRef = useRef("");
@@ -68,6 +74,7 @@ export function useRegisterForm() {
       if (request) request.valid = false;
       // A send that outlives this screen may already have replaced its code.
       if (request?.action === "send") authCodeRef.current = "";
+      loginRef.current?.abort();
     };
   }, []);
 
@@ -82,6 +89,7 @@ export function useRegisterForm() {
     setRequestError("");
     setRequestMessage("");
     setIsSignupComplete(false);
+    setIsLoginRequired(false);
     signupCompleteRef.current = false;
     return true;
   };
@@ -178,7 +186,20 @@ export function useRegisterForm() {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
         signupCompleteRef.current = true;
         setIsSignupComplete(true);
-        setRequestMessage("회원가입이 완료되었습니다. 로그인 화면으로 이동해 주세요.");
+        setRequestMessage("회원가입이 완료되었습니다. 로그인하는 중입니다.");
+
+        // 가입은 끝났으므로 로그인 실패를 가입 실패로 알리지 않는다. 다시 시도는 로그인 화면에서 한다.
+        const controller = new AbortController();
+        loginRef.current = controller;
+        const loggedIn = await loginWithCredentials({ id, password }, controller.signal).catch(() => false);
+        loginRef.current = null;
+        if (!mountedRef.current || !request.valid) return;
+        if (loggedIn) {
+          router.push("/feed");
+        } else {
+          setIsLoginRequired(true);
+          setRequestMessage("회원가입이 완료되었습니다. 로그인 화면으로 이동해 주세요.");
+        }
       }
     } catch (error) {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
@@ -228,5 +249,6 @@ export function useRegisterForm() {
     requestError,
     requestMessage,
     isSignupComplete,
+    isLoginRequired,
   };
 }

@@ -264,6 +264,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
         sessionStorage: storage, localStorage,
         navigator: { locks: { request: (_name, _options, run) => Promise.resolve().then(run) } },
       },
+      document: { addEventListener() {}, removeEventListener() {} },
       performance: { now: () => time },
       process: { env: { NEXT_PUBLIC_API_BASE_URL: "https://blocked.invalid" } },
       fetch: (...args) => {
@@ -1397,6 +1398,22 @@ test("UI announces successful generation and renders STL preview without enablin
   assert.deepEqual(h.calls.map(({ method }) => method), ["generateTextTo3D", "getMeshyTaskStatus"]);
 });
 
+test("the empty preview says what a generated model can do, and a preview-only model keeps its own notice", async () => {
+  const h = harness();
+  const shown = (pattern) => !!find(h.renderWorkspace(), ({ props }) => typeof props.children === "string" && pattern.test(props.children));
+  assert.equal(shown(/^모델을 만들면 출력하거나 Feed에 공개할 수 있어요\.$/), true);
+  assert.equal(shown(/미리보기와 다운로드만 제공해요/), false);
+  chooseText(h);
+  element(h.renderWorkspace(), "form").onSubmit(formEvent());
+  h.calls[0].resolve({ taskId });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(shown(/모델을 만들면 출력하거나/), false);
+  assert.equal(shown(/미리보기와 다운로드만 제공해요/), true);
+});
+
 test("UI distinguishes terminal failure, uncertainty, and a recoverable stopped lookup", async () => {
   for (const outcome of ["failed", "uncertain", "stopped"]) {
     const h = harness();
@@ -1432,7 +1449,7 @@ test("remount restores a still-unconfirmed chat and blocks a duplicate POST in t
   assert.match(role(tree, "status").children, /이전 요청 상태를 확인/);
   assert.equal(element(tree, "textarea").disabled, true);
   tree = h.renderWorkspace();
-  assert.match(role(tree, "alert").children, /중복을 방지하기 위해 새 요청을 제한/);
+  assert.match(role(tree, "alert").children, /접수됐는지 확인할 수 없습니다.*중복될 수 있어요/);
   element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "Another chat" } });
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
   assert.equal(JSON.parse(h.storage.getItem(chatStorageKey)).kind, "chat");
@@ -2208,6 +2225,110 @@ test("a failed fetch retains the paid chat lock across remount without resending
   h.advance(30000);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
   assert.equal(h.storage.getItem(chatStorageKey), lock);
+});
+
+// 채팅 POST는 답하지 않고, 저장 여부는 rows로만 드러난다.
+function unansweredChatServer() {
+  const server = { rows: [historyRow(1), historyRow(2)], posts: 0 };
+  const { h, render } = apiHarness((_, options) => {
+    if (options.method === "GET") return historyPage([...server.rows]);
+    server.posts++;
+    return new Promise(() => {});
+  });
+  Object.assign(server, {
+    h, render,
+    async settle() { render(); await tick(); render(); await tick(); render(); },
+    async send(message) {
+      element(render(), "textarea").onChange({ currentTarget: { value: message } });
+      element(render(), "form").onSubmit(formEvent());
+      await server.settle();
+    },
+    lock: () => h.storage.getItem(chatStorageKey),
+    contents: () => { render(); return Array.from(h.memoProps("ChatMessageList").messages, ({ content }) => content); },
+    warned: () => !!find(render(), ({ props }) => /전송을 한 번 더 눌러/.test(props.children)),
+  });
+  return server;
+}
+
+test("returning after leaving an unanswered chat unlocks once history shows the saved message", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("답변 전에 떠난 질문");
+  assert.equal(server.posts, 1);
+  assert.doesNotMatch(server.lock(), /답변 전에/, "the message text is never stored");
+  server.h.unmount();
+  server.rows.push({ ...historyRow(3), message: "답변 전에 떠난 질문" });
+  await server.settle();
+  assert.equal(server.lock(), null);
+  assert.equal(role(server.render(), "alert"), undefined);
+  assert.deepEqual(server.contents(), ["History 1", "History 2", "답변 전에 떠난 질문"]);
+  await server.send("다음 질문");
+  assert.equal(server.posts, 2);
+});
+
+test("stopping an unanswered chat that was saved unlocks and keeps one bubble", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("중단할 질문");
+  server.rows.push({ ...historyRow(3), message: "중단할 질문" });
+  button(server.render(), "대기 중단").onClick();
+  await server.settle();
+  assert.equal(server.lock(), null);
+  assert.deepEqual(server.contents(), ["History 1", "History 2", "중단할 질문"]);
+});
+
+test("an unconfirmed chat is sent again only after the duplicate warning and a second submission", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("사라진 질문");
+  server.h.unmount();
+  server.rows.push({ ...historyRow(3), jobId: "other-task" }, historyRow(4));
+  await server.settle();
+  const lock = server.lock();
+  assert.equal(JSON.parse(lock).status, "uncertain", "a generation request does not confirm the chat");
+  assert.match(role(server.render(), "alert").children, /중복될 수 있어요/);
+  assert.equal(server.warned(), false);
+
+  await server.send("다시 보낼 질문");
+  element(server.render(), "form").onSubmit(formEvent());
+  assert.equal(server.posts, 1, "an accidental double press is not a confirmation");
+  assert.equal(server.warned(), true);
+  assert.equal(server.lock(), lock);
+  assert.equal(element(server.render(), "textarea").value, "다시 보낼 질문");
+  server.h.advance(1000);
+  element(server.render(), "form").onSubmit(formEvent());
+  await server.settle();
+  assert.equal(server.posts, 2);
+  assert.equal(server.warned(), false);
+  assert.notEqual(JSON.parse(server.lock()).id, JSON.parse(lock).id);
+});
+
+test("an older saved chat lock without a baseline can still be released by the user", async () => {
+  const server = unansweredChatServer();
+  server.h.storage.setItem(chatStorageKey,
+    JSON.stringify({ version: 1, id: "old-lock", kind: "chat", startedAt: 0, status: "uncertain" }));
+  await server.settle();
+  assert(server.lock());
+  await server.send("새 질문");
+  server.h.advance(1000);
+  element(server.render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(server.posts, 1);
+});
+
+test("releasing a chat never releases an uncertain 3D generation", () => {
+  const h = harness();
+  const flow = h.flow();
+  flow.submit(textAction, "1");
+  flow.stop();
+  const lock = h.storage.getItem(storageKey);
+  assert.equal(JSON.parse(lock).status, "uncertain");
+  assert.equal(Object.hasOwn(JSON.parse(lock), "lastChatId"), false);
+  assert.equal(flow.unconfirmedChat(), null);
+  assert.equal(flow.releaseChat(), false);
+  assert.equal(flow.submit(textAction), false);
+  assert.equal(h.storage.getItem(storageKey), lock);
+  assert.equal(h.calls.length, 1);
 });
 
 test("a regular Meshy 404 leaves a GET recovery action and permits a separate paid chat", async () => {
@@ -3160,6 +3281,79 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   h.unmount();
 });
 
+test("a model stays out of every conversation until older history identifies its request", async () => {
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  // 첫 대화 → other 대화 → 다시 연 첫 대화 순서다. 모델의 요청은 아직 불러오지 않은 other 대화에 있다.
+  const saveMarkers = (localStorage) => localStorage.setItem("piston:create:conversations:v1:" + scope,
+    JSON.stringify([{ after: at(5), id: "other" }, { after: at(20), id: "first" }]));
+  const unknown = "older-model", confirmed = "first-model";
+  const { h, bound, localStorage } = apiHarness((address) => Response.json(address.searchParams.has("cursor")
+    ? { hasNext: false, nextCursor: null, chats: [
+      generationRow(1, "USER", "첫 질문", null), generationRow(2, "USER", "첫 모델", confirmed),
+      generationRow(6, "USER", "다른 모델", unknown)] }
+    : { hasNext: true, nextCursor: "21", chats: [generationRow(21, "USER", "최근 질문", null)] }),
+  undefined, () => Response.json([confirmed, unknown].map((id) => ({ taskId: id, modelUrl: url + "?id=" + id }))));
+  saveMarkers(localStorage);
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  let tree = render();
+  assert.equal(h.memoProps("PreviewPanel").isGenerated, false, "an unidentified model is not a first-conversation version");
+  assert(find(tree, ({ props }) => /아직 확인하지 못한 모델이 있어요/.test(props.children)));
+  button(tree, moreHistoryLabel).onClick();
+  await tick();
+  tree = render();
+  const labels = () => {
+    const found = [];
+    find(render(), ({ type, props }) => { if (type === "span" && /^버전 \d/.test(props.children)) found.push(props.children); });
+    return found;
+  };
+  assert.deepEqual(labels(), ["버전 1"]);
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url + "?id=" + confirmed);
+  assert.equal(h.memoProps("PreviewPanel").printAction.props.model.id, confirmed, "an identified model can be printed as before");
+  h.unmount();
+});
+
+test("a model identified after reopening its conversation keeps its print action", async () => {
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  const { h, bound, localStorage } = apiHarness((address) => Response.json(address.searchParams.has("cursor")
+    ? { hasNext: false, nextCursor: null, chats: [generationRow(6, "USER", "다른 모델", "older-model")] }
+    : { hasNext: true, nextCursor: "7", chats: [generationRow(7, "USER", "다른 질문", null), generationRow(21, "USER", "최근 질문", null)] }),
+  undefined, () => Response.json([{ taskId: "older-model", modelUrl: url }]));
+  localStorage.setItem("piston:create:conversations:v1:" + scope,
+    JSON.stringify([{ after: at(5), id: "other" }, { after: at(20), id: "newest" }]));
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  assert.equal(find(render(), ({ props }) => /아직 확인하지 못한 모델/.test(props.children)), undefined,
+    "a conversation whose start is loaded cannot own the model");
+  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  find(render(), ({ type, props }) => type === "button" && props.children === "다른 질문").props.onClick();
+  assert(find(render(), ({ props }) => /아직 확인하지 못한 모델/.test(props.children)));
+  assert.equal(h.memoProps("PreviewPanel").printAction, undefined);
+  button(render(), moreHistoryLabel).onClick();
+  await tick();
+  render();
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url);
+  assert.equal(h.memoProps("PreviewPanel").printAction.props.model.id, "older-model");
+  h.unmount();
+});
+
+test("an unloaded request belongs to the first conversation only when all older history does", () => {
+  const { conversationOfModel, draftConversation } = harness().conversations();
+  const meta = { titles: {}, hidden: [], requests: {}, models: {} };
+  const chats = [generationRow(10, "USER", "질문", null)];
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  assert.equal(conversationOfModel("m", chats, [], meta, false), "first");
+  assert.equal(conversationOfModel("m", chats, [{ after: at(10), id: "later" }], meta, false), "first");
+  assert.equal(conversationOfModel("m", chats, [{ after: at(9), id: "earlier" }], meta, false), null);
+  assert.equal(conversationOfModel("m", chats, [{ after: at(9), id: "earlier" }], meta, true), "first");
+  assert.equal(conversationOfModel("m", [], [draftConversation()], meta, false), "first");
+  assert.equal(conversationOfModel("m", [], [{ after: 0, id: "earlier" }], meta, false), null);
+});
+
 test("a delayed saved-model list cannot reauthorize an action after a new workspace task or unmount", async () => {
   let finish;
   const { h, bound, modelListRequests } = apiHarness(() => Response.json({
@@ -3263,4 +3457,140 @@ test("saved-model restoration aborts on session replacement and ignores a late o
   assert.equal(preview.printAction.props.model.colored, false);
   assert.equal(modelListRequests.length, 2);
   h.unmount();
+});
+
+// 새로고침한 화면과 다른 탭은 localStorage만 함께 쓴다. rows와 status는 가짜 서버의 상태다.
+function sharedConversationServer() {
+  const server = { rows: [generationRow(1, "USER", "지난 질문", null)], status: "PENDING", conflict: false, posts: 0 };
+  const shared = apiHarness(() => assert.fail("The shared storage owner never sends"));
+  server.localStorage = shared.localStorage;
+  server.open = (storage = memoryStorage()) => {
+    const h = harness({ storage, localStorage: server.localStorage, fetchResponse(address, options) {
+      const { pathname } = new URL(address);
+      if (pathname === "/meshy/tasks") return Response.json(server.status === "SUCCEEDED" ? [{ taskId, modelUrl: url }] : []);
+      if (options.method === "POST") {
+        server.posts++;
+        if (server.conflict) return Response.json({ taskId }, { status: 409 });
+        server.rows.push(generationRow(2, "USER", JSON.parse(options.body).prompt), generationRow(3, "ASSISTANT", "생성 시작"));
+        return Response.json({ taskId }, { status: 202 });
+      }
+      if (pathname.startsWith("/meshy/tasks/")) {
+        return Response.json({ taskId, status: server.status, ...(server.status === "SUCCEEDED" ? { modelUrl: url } : {}) });
+      }
+      return historyPage([...server.rows]);
+    } });
+    const bound = h.bindApi("session-a", scope);
+    const render = () => h.renderBoundWorkspace(bound);
+    return {
+      h, storage, render,
+      async settle() { render(); await tick(); render(); await tick(); render(); },
+      async send(prompt) {
+        element(render(), "textarea").onChange({ currentTarget: { value: prompt } });
+        element(render(), "form").onSubmit(formEvent());
+        await this.settle();
+      },
+      async wait(ms) { h.advance(ms); await this.settle(); },
+      async newChat() { openNewWork(render); await this.settle(); },
+      async openChat(title) {
+        find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+        const item = () => find(render(), ({ type, props }) => type === "button" && props.children === title);
+        if (!item()) find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+        item().props.onClick();
+        await this.settle();
+      },
+      shownModel() { render(); return h.memoProps("PreviewPanel").modelParams.stlUrl; },
+      notice: () => !!find(render(), ({ props }) => /다른 요청으로 만든 모델/.test(props.children)),
+      owner() {
+        const { conversationOfModel, readConversationMarkers, readConversationMeta } = h.conversations();
+        return conversationOfModel(taskId, server.rows, readConversationMarkers(scope), readConversationMeta(scope));
+      },
+    };
+  };
+  return server;
+}
+
+test("a task recovered after a reload stays with the conversation that requested it", async () => {
+  const server = sharedConversationServer();
+  const before = server.open();
+  await before.settle();
+  await before.send("사람 모델 만들어줘");
+  before.h.unmount();
+
+  const tab = server.open(before.storage);
+  await tab.settle();
+  await tab.newChat();
+  button(tab.render(), "상태 다시 조회").onClick();
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url, "the recovered model can still be previewed");
+  assert.equal(tab.notice(), true);
+  assert.equal(tab.owner(), "first");
+  await tab.newChat();
+  assert.equal(tab.shownModel(), "");
+  await tab.openChat("지난 질문");
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+  assert.equal(server.posts, 1);
+});
+
+test("a task recovered in its own conversation is shown without the other-request notice", async () => {
+  const server = sharedConversationServer();
+  const tab = server.open();
+  await tab.settle();
+  await tab.send("사람 모델 만들어줘");
+  button(tab.render(), "대기 중단").onClick();
+  button(tab.render(), "상태 다시 조회").onClick();
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+});
+
+test("a 409 task is not saved as a model of the conversation that received it", async () => {
+  const server = sharedConversationServer();
+  const requester = server.open();
+  await requester.settle();
+  await requester.send("사람 모델 만들어줘");
+  const tab = server.open();
+  await tab.settle();
+  await tab.newChat();
+  server.conflict = true;
+  await tab.send("검은 고양이 만들어줘");
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), true);
+  assert.equal(tab.owner(), "first");
+});
+
+test("another tab's new chat and saved names do not take over a running generation", async () => {
+  const server = sharedConversationServer();
+  const other = server.open();
+  await other.settle();
+  const tab = server.open();
+  await tab.settle();
+  await tab.send("사람 모델 만들어줘");
+  // 다른 탭은 이 요청을 모르는 채 새 채팅을 열고, 예전에 읽은 기록으로 이름을 저장한다.
+  await other.newChat();
+  find(other.render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  find(other.render(), ({ props }) => / 메뉴$/.test(props["aria-label"] ?? "") && props["aria-haspopup"]).props.onClick();
+  find(other.render(), ({ props }) => props.role === "menuitem").props.onClick();
+  find(other.render(), ({ props }) => props["aria-label"] === "채팅 이름").props.onBlur();
+  other.render();
+
+  server.status = "SUCCEEDED";
+  await tab.wait(5000);
+  assert.equal(tab.shownModel(), url);
+  assert.equal(tab.notice(), false);
+  assert.equal(tab.owner(), "first");
+});
+
+test("an old completion-time record is corrected by its request message", () => {
+  const { conversationOfModel } = harness().conversations();
+  const markers = [{ after: Date.parse("2026-01-01T10:00:10Z"), id: "cat" }];
+  const meta = { titles: {}, hidden: [], requests: {}, models: { [taskId]: "cat" } };
+  assert.equal(conversationOfModel(taskId, [generationRow(2, "USER", "사람")], markers, meta), "first");
+  assert.equal(conversationOfModel(taskId, [], markers, meta), "cat", "the old record is the only evidence left");
+  assert.equal(conversationOfModel(taskId, [generationRow(2, "USER", "사람")], markers,
+    { ...meta, requests: { [taskId]: "requested" } }), "requested");
 });

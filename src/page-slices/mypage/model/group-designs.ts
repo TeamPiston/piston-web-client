@@ -17,7 +17,7 @@ export function groupDesigns<T extends { taskId: string }>(
   const ordered = [...chats].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const groups = new Map<string, DesignGroup<T>>();
   for (const design of [...oldestFirst].reverse()) {
-    const id = conversationOfModel(design.taskId, ordered, markers, meta);
+    const id = conversationOfModel(design.taskId, ordered, markers, meta) ?? FIRST_CONVERSATION;
     let group = groups.get(id);
     if (!group) {
       const request = ordered.find((chat) => chat.role === "USER" && chat.message.trim() &&

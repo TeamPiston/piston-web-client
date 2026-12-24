@@ -18,6 +18,7 @@ export function PublishArtworkButton({ meshyTaskId }: { meshyTaskId: string }) {
 
 function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
   const [state, setState] = useState<PublishState>({ status: "loading" });
+  const [reloadCount, setReloadCount] = useState(0);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -31,11 +32,27 @@ function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
         if (!controller.signal.aborted) setState({ status: "error" });
       });
     return () => controller.abort();
-  }, [meshyTaskId]);
+  }, [meshyTaskId, reloadCount]);
 
-  if (state.status === "loading") return null;
+  if (state.status === "loading") {
+    return <p role="status" className="mt-2 text-center text-xs text-gray-500">Feed 공개 상태를 확인하는 중이에요.</p>;
+  }
   if (state.status === "error") {
-    return <p className="mt-2 text-center text-xs text-gray-500">Feed 공개 상태를 확인하지 못했어요.</p>;
+    return (
+      <div className="mt-2 text-center">
+        <p role="alert" className="text-xs text-gray-500">Feed 공개 상태를 확인하지 못했어요.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setState({ status: "loading" });
+            setReloadCount((count) => count + 1);
+          }}
+          className="mt-2 h-10 w-full rounded-lg border border-[#5a7bff] text-sm font-semibold text-[#5a7bff] transition-colors hover:bg-[#5a7bff]/10 disabled:opacity-50"
+        >
+          다시 시도
+        </button>
+      </div>
+    );
   }
 
   const ready = state;
