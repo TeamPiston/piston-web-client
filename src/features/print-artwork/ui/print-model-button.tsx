@@ -77,6 +77,8 @@ export function PrintModelButton({
   const close = () => {
     if (submitting.current) return;
     estimating.current?.abort();
+    // 멈춘 계산은 결과가 오지 않으므로, 다시 열었을 때 새로 계산할 수 있게 되돌린다.
+    setEstimate((current) => current.status === "loading" ? { status: "idle" } : current);
     setOpen(false);
   };
   const { dialogRef, onCancel } = useNativeDialog({
@@ -124,7 +126,9 @@ export function PrintModelButton({
     const key = estimateKey;
     setEstimate({ status: "loading", key });
     try {
-      setEstimate({ key, ...(await estimatePrint(estimateTarget, { signal: controller.signal })) });
+      const result = await estimatePrint(estimateTarget, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setEstimate({ key, ...result });
     } catch (cause) {
       if (controller.signal.aborted) return;
       setEstimate({ key, status: "failed", message: serverMessage(cause) ?? "예상 시간을 계산하지 못했어요." });
