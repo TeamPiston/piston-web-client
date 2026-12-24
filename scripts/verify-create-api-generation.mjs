@@ -3373,6 +3373,64 @@ test("a delayed saved-model list cannot reauthorize an action after a new worksp
 });
 
 
+test("the version list tells loading, failure and no models apart, and a retry restores saved models", async () => {
+  const replies = [];
+  const { h, bound, requests, modelListRequests } = apiHarness((_, options) => options.method === "POST"
+    ? Response.json({ chatId: "2", jobId: null, reply: "답변" }) : historyPage([]),
+  undefined, () => new Promise((resolve) => { replies.push(resolve); }));
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  const shown = (pattern) => !!find(render(), ({ type, props }) => type === "p" && pattern.test(props.children));
+  const loading = /모델을 불러오는 중이에요/, failed = /모델을 불러오지 못했어요\.$/, empty = /아직 기록이 없어요/;
+  const states = () => [shown(loading), shown(failed), shown(empty)];
+  render();
+  await tick();
+  assert.deepEqual(states(), [true, false, false]);
+  assert.equal(button(render(), "다시 시도"), undefined);
+
+  replies.shift()(new Response(null, { status: 503 }));
+  await tick();
+  assert.deepEqual(states(), [false, true, false]);
+  assert.match(role(render(), "alert").children, /저장된 모델을 불러오지 못했어요/);
+  assert.equal(modelListRequests.length, 1, "a failed list is not requested again automatically");
+  element(render(), "textarea").onChange({ currentTarget: { value: "질문" } });
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1, "the composer still works");
+
+  const retry = button(render(), "다시 시도").onClick;
+  retry();
+  assert.deepEqual(states(), [true, false, false]);
+  button(render(), "다시 불러오는 중…").onClick();
+  render();
+  await tick();
+  assert.equal(modelListRequests.length, 2, "a retry in progress is not repeated");
+  replies.shift()(new Response(null, { status: 503 }));
+  await tick();
+  assert.deepEqual(states(), [false, true, false]);
+
+  button(render(), "다시 시도").onClick();
+  render();
+  await tick();
+  replies.shift()(Response.json([{ taskId: "saved-model", modelUrl: url }]));
+  await tick();
+  assert.deepEqual(states(), [false, false, false]);
+  assert.equal(button(render(), "다시 시도"), undefined);
+  assert.equal(role(render(), "alert"), undefined);
+  assert.equal(h.memoProps("PreviewPanel").printAction.props.model.id, "saved-model");
+  h.unmount();
+});
+
+test("an account without saved models sees the empty text and no retry", async () => {
+  const { h, render } = apiHarness(() => historyPage([]));
+  render();
+  await tick();
+  const tree = render();
+  assert(find(tree, ({ type, props }) => type === "p" && /아직 기록이 없어요/.test(props.children)));
+  assert.equal(button(tree, "다시 시도"), undefined);
+  h.unmount();
+});
+
 test("saved-model restoration aborts on session replacement and ignores a late old-account list", async () => {
   let finishOld;
   const { h, bound, localStorage, modelListRequests } = apiHarness(() => Response.json({

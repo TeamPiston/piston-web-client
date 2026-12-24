@@ -354,6 +354,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const showHistory = historyChoice ?? isDesktop;
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
+  const [savedModelsStatus, setSavedModelsStatus] = useState<"loading" | "ready" | "error" | "retrying">(getModels ? "loading" : "ready");
   // 이 대화의 요청에 서버가 기존 작업으로 답하면, 다른 대화에서 만든 모델이어도 지금 보여 준다.
   const [recoveredModel, setRecoveredModel] = useState<{ id: string; fromConflict: boolean } | null>(null);
   const [selectedModel, setSelectedModel] = useState("");
@@ -522,8 +523,13 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     // Restore saved versions and their thumbnail/GLB metadata without granting
     // a stale action after a new generation or a local conversation reset.
     void getModels(controller.signal).then((saved) => {
-      if (controller.signal.aborted || !requestScope ||
-        getVerifiedAccountScope?.("request") !== requestScope || saved.length === 0) return;
+      if (controller.signal.aborted) return;
+      if (!requestScope || getVerifiedAccountScope?.("request") !== requestScope) {
+        setSavedModelsStatus((current) => current === "ready" ? current : "error");
+        return;
+      }
+      setSavedModelsStatus("ready");
+      if (saved.length === 0) return;
 
       const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
       setModels((current) => [
@@ -544,7 +550,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         setActionModelIds((ids) => [...new Set([...eligibleIds, ...ids])]);
       }
     }).catch(() => {
-      // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다.
+      // 목록을 못 불러와도 새로 만드는 흐름은 그대로 쓸 수 있다. 이미 받은 목록이 있으면 다시 읽기에 실패해도 남겨 둔다.
+      if (!controller.signal.aborted) setSavedModelsStatus((current) => current === "ready" ? current : "error");
     });
     return () => controller.abort();
   }, [getModels, getVerifiedAccountScope, meshyFlow, requestScope, savedModelsRevision]);
@@ -860,8 +867,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
   const actionClass = "min-h-9 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:border-[#5a7bff] hover:text-[#5a7bff] focus-visible:outline-2 focus-visible:outline-[#5a7bff]";
   const canRecheck = canRecheckCreateApiTask(meshyState);
-  const status = (inputError || feedback.some(Boolean)) && (
-    <CreateStatusCard busy={busy} actions={(busy || canRecheck) && <>
+  const modelsFailed = savedModelsStatus === "error" || savedModelsStatus === "retrying";
+  function retrySavedModels() {
+    if (savedModelsStatus !== "error") return;
+    setSavedModelsStatus("retrying");
+    setSavedModelsRevision((revision) => revision + 1);
+  }
+  const status = (inputError || modelsFailed || feedback.some(Boolean)) && (
+    <CreateStatusCard busy={busy} actions={(busy || canRecheck || modelsFailed) && <>
       {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className={actionClass}>대기 중단</button>}
       {canRecheck && (
         <button type="button" onClick={meshyFlow.recheck} className={actionClass}>
@@ -869,11 +882,20 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             ? "재인증 후 상태 다시 조회" : "상태 다시 조회"}
         </button>
       )}
+      {modelsFailed && (
+        <button type="button" onClick={retrySavedModels} aria-disabled={savedModelsStatus === "retrying"}
+          aria-describedby="create-saved-models-error" className={actionClass}>
+          {savedModelsStatus === "retrying" ? "다시 불러오는 중…" : "다시 시도"}
+        </button>
+      )}
     </>}>
       {inputError && <p role="alert" className="text-red-700">{inputError}</p>}
       {feedback.map((item) => item && (
         <p key={item.text} role={item.role} className={item.role === "alert" ? "text-red-700" : "font-medium text-gray-800"}>{item.text}</p>
       ))}
+      {modelsFailed && (
+        <p id="create-saved-models-error" role="alert" className="text-red-700">저장된 모델을 불러오지 못했어요. 새 모델은 지금처럼 만들 수 있어요.</p>
+      )}
       {busy && <p className="text-xs text-gray-500">대기를 중단해도 서버에서 작업이 계속될 수 있어요.</p>}
     </CreateStatusCard>
   );
@@ -1061,9 +1083,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           selectedVersionId={activeModelId}
           onSelectVersion={selectPreviewModel}
           versions={versions}
-          emptyMessage={hasUnknownModel
-            ? "어느 채팅에서 만들었는지 아직 확인하지 못한 모델이 있어요. 이전 채팅 기록을 불러오면 확인할 수 있어요."
-            : undefined}
+          emptyMessage={savedModelsStatus === "error" ? "저장된 모델을 불러오지 못했어요."
+            : savedModelsStatus !== "ready" ? "저장된 모델을 불러오는 중이에요."
+            : hasUnknownModel ? "어느 채팅에서 만들었는지 아직 확인하지 못한 모델이 있어요. 이전 채팅 기록을 불러오면 확인할 수 있어요." : undefined}
           showAutosave={false}
         />
       )}
