@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 export const SESSION_STORAGE_KEY = "piston-auth";
 export const ACCESS_TOKEN_STORAGE_KEY = "piston-access-token";
 export const API_SESSION_STORAGE_KEY = "piston-api-session";
@@ -193,10 +194,10 @@ export function isCurrentAuthExpiry(event: AuthExpiredEvent, requireReadable = f
 
 export function beginApiLogin() {
   revision++;
-  if (!getAuthLocks()) throw new Error("이 브라우저에서는 안전하게 로그인 세션을 저장할 수 없습니다.");
+  if (!getAuthLocks()) throw new Error(t("이 브라우저에서는 안전하게 로그인 세션을 저장할 수 없습니다."));
   // Explicit login can replace a signed-out session, but still respects the shared owner.
   const storage = readStoredAuth();
-  if (storage.status === "unavailable") throw new Error("로그인 저장소에 접근할 수 없습니다.");
+  if (storage.status === "unavailable") throw new Error(t("로그인 저장소에 접근할 수 없습니다."));
   return snapshotOf(storage);
 }
 
@@ -250,12 +251,12 @@ function denyAuthLock(snapshot: AuthSnapshot) {
 
 async function withAuthLock<T>(snapshot: AuthSnapshot, update: () => T, signal?: AbortSignal): Promise<T> {
   const locks = getAuthLocks();
-  if (!locks) throw new Error("로그인 저장소를 동기화할 수 없습니다.");
+  if (!locks) throw new Error(t("로그인 저장소를 동기화할 수 없습니다."));
   let acquired = false;
   try {
     return await locks.request(AUTH_LOCK, { mode: "exclusive", signal }, () => {
       acquired = true;
-      if (lockAccess === "denied") throw new Error("로그인 저장소를 동기화할 수 없습니다.");
+      if (lockAccess === "denied") throw new Error(t("로그인 저장소를 동기화할 수 없습니다."));
       lockAccess = "granted";
       return update();
     });
@@ -288,7 +289,7 @@ export async function saveApiSession(snapshot: AuthSnapshot, tokens: ApiTokens, 
     signal?.throwIfAborted();
     if (!isCurrentAuthRevision(snapshot)) return null;
     const current = readStoredAuth();
-    if (current.status === "unavailable") throw new Error("로그인 저장소에 접근할 수 없습니다.");
+    if (current.status === "unavailable") throw new Error(t("로그인 저장소에 접근할 수 없습니다."));
     if (!matchesAuth(snapshot.storage, current)) return null;
 
     const id = crypto.randomUUID();
@@ -303,7 +304,7 @@ export async function updateApiAccessToken(snapshot: AuthSnapshot, accessToken: 
   return withAuthLock(snapshot, () => {
     if (!snapshot.session || !isCurrentAuthRevision(snapshot) || isStoredAuthBlocked() || isResetAuthBlocked(snapshot)) return false;
     const current = readStoredAuth();
-    if (current.status === "unavailable") throw new Error("로그인 저장소에 접근할 수 없습니다.");
+    if (current.status === "unavailable") throw new Error(t("로그인 저장소에 접근할 수 없습니다."));
     if (!matchesAuth(snapshot.storage, current)) return false;
     if (current.accessToken !== snapshot.accessToken) return true;
     window.localStorage.setItem(API_SESSION_STORAGE_KEY, JSON.stringify({ ...snapshot.session, accessToken }));

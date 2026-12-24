@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -147,6 +148,7 @@ function loadFixtureComponents() {
       module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
     } });
     const require = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       switch (specifier) {
         case "react": return react;
         case "react/jsx-runtime": return { jsx, jsxs: jsx, Fragment: "fragment" };
@@ -294,6 +296,7 @@ function mountEstimate() {
   };
   const exports = {};
   new Script(outputText).runInNewContext({ exports, AbortController, require(name) {
+    if (name === "@/shared/i18n") return i18n;
     assert(Object.hasOwn(modules, name), "Unexpected import: " + name);
     return modules[name];
   } });

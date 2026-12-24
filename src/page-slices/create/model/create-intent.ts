@@ -8,6 +8,11 @@ const VERB = "(?:만들어|생성해|제작해|뽑아|모델링\\s*해|디자인
 const POLITE = new RegExp(VERB + "\\s*(?:줘(?!서)|주세요|주라|줄래|주실래|주시겠|줄\\s*수\\s*있)|(?:생성|제작|모델링)\\s*(?:부탁|해\\s*줘(?!서)|해\\s*주세요)");
 const BARE = new RegExp("(?:" + VERB + "|만들어\\s*봐|생성해\\s*봐)[\\s.!~]*$");
 const ENGLISH = /^(?:please\s+|(?:can|could) you\s+)*(?:make|create|generate|model|design)\b/i;
+// 일본어는 띄어쓰기가 없어 요청 말과 흔한 말을 지우고 남는 것이 있는지로 대상을 판단한다.
+const JAPANESE = /(?:作って|つくって|作成して|生成して|モデリングして|デザインして)(?:ください|下さい|くれ(?:る|ない)?|ほしい|欲しい)?[\s。.!！?？~〜]*$/;
+const JAPANESE_QUESTION = /どうやって|方法|なぜ|どこで|いつ/;
+const JAPANESE_TEXT_RESULT = /(?:アイデア|名前|タイトル|説明|文章|リスト|一覧|表|要約|計画|コード|質問|回答|物語|プロンプト)(?:を|も)?(?:\d+個)?(?:作って|つくって|作成して|生成して)/;
+const JAPANESE_FILLER = /3Dモデル|3D|モデル|ファイル|これ|それ|あれ|この|その|あの|写真|画像|一つ|ひとつ|もう一度|すぐ|を|で|に|の|は|が|も|[\s。、.!！?？~〜]/g;
 const QUESTION = /어떻게|방법|왜|뭘로|무엇으로|어디서|언제/;
 const TEXT_RESULT = new RegExp(
   "(?:아이디어|이름|제목|설명|문구|글|목록|리스트|표|요약|계획|코드|질문|답변|이야기|프롬프트|\\b(?:list|name|idea|description|code|text))" +
@@ -41,11 +46,13 @@ function isConversionRequest(text: string, hasImage: boolean) {
 
 function isGenerationRequest(text: string, hasImage: boolean) {
   if (QUESTION.test(text)) return false;
+  if (JAPANESE.test(text)) return !JAPANESE_QUESTION.test(text) && !JAPANESE_TEXT_RESULT.test(text);
   if (ENGLISH.test(text)) return !/\b(?:list|name|idea|description|code|text)s?\b/i.test(text);
   return ((POLITE.test(text) || BARE.test(text)) && !TEXT_RESULT.test(text)) || isConversionRequest(text, hasImage);
 }
 
 function hasSubject(text: string) {
+  if (JAPANESE.test(text)) return text.replace(JAPANESE, "").replace(JAPANESE_FILLER, "").length > 0;
   return text.replace(REQUEST_WORDS, " ").split(/[\s,.!?~]+/).some((word) => word && !FILLER.test(word));
 }
 

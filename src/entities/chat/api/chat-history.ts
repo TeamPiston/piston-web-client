@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { apiClient } from "@/shared/api";
 import { ChatInputError } from "../model/chat-input-error";
 import type { ChatHistoryMessage, ChatHistoryOptions, ChatHistoryPage } from "../model/types";
@@ -55,13 +56,13 @@ export async function getChatHistory({ cursor, size, signal, authSnapshot }: Cha
   const query = new URLSearchParams();
   if (cursor !== undefined) {
     if (typeof cursor !== "string" || cursor.trim() === "") {
-      throw new ChatInputError("cursor", "채팅 기록 커서는 비어 있지 않은 문자열이어야 합니다.");
+      throw new ChatInputError("cursor", t("채팅 기록 커서는 비어 있지 않은 문자열이어야 합니다."));
     }
     query.set("cursor", cursor);
   }
   if (size !== undefined) {
     if (!Number.isInteger(size) || size < 1 || size > 100) {
-      throw new ChatInputError("size", "채팅 기록 페이지 크기는 1~100 사이의 정수여야 합니다.");
+      throw new ChatInputError("size", t("채팅 기록 페이지 크기는 1~100 사이의 정수여야 합니다."));
     }
     query.set("size", String(size));
   }

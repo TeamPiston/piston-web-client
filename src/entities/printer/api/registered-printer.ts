@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { ApiError, apiClient, type ApiRequestOptions } from "@/shared/api";
 import type { AuthSnapshot } from "@/shared/api/auth";
 import type { Printer } from "../model/printer";
@@ -77,13 +78,13 @@ export function requirePrinterOwner(printer: RegisteredPrinter, userId: string, 
 
 export async function requestPrinter<T>(path: string, options: Omit<ApiRequestOptions<T>, "skipAuth"> & { authSnapshot: AuthSnapshot }) {
   if (!options.authSnapshot.session || !options.authSnapshot.accessToken) {
-    throw new ApiError("로그인 상태를 확인해 주세요.", 401, null);
+    throw new ApiError(t("로그인 상태를 확인해 주세요."), 401, null);
   }
   try {
     return await apiClient.request<T>(path, { ...options, redirect: "error" });
   } catch (error) {
     // Response bodies can echo rejected inputs. Do not expose them to consumers.
-    if (error instanceof ApiError) throw new ApiError("프린터 요청을 완료하지 못했어요.", error.status, null, error.kind);
+    if (error instanceof ApiError) throw new ApiError(t("프린터 요청을 완료하지 못했어요."), error.status, null, error.kind);
     throw error;
   }
 }

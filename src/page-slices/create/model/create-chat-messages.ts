@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import type { ChatHistoryMessage } from "@/entities/chat";
 import type { ChatMessage } from "./types";
 
@@ -26,7 +27,7 @@ function toMessage(chat: ChatHistoryMessage): ChatMessage {
     id: chat.chatId,
     role: chat.role === "USER" ? "user" : "assistant",
     content: chat.message,
-    ...(chat.imageUrl ? { images: [{ url: chat.imageUrl, name: "전송된 이미지" }] } : {}),
+    ...(chat.imageUrl ? { images: [{ url: chat.imageUrl, name: t("전송된 이미지") }] } : {}),
   };
 }
 

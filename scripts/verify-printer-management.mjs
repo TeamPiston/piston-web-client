@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -155,6 +156,7 @@ function runtime(initialPrinters, { storage = new Map(), search = "", clock = Da
       fileName: path,
     }).outputText;
     const requireSource = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "react") return react;
       if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: Symbol.for("react.fragment") };
       if (specifier === "@/shared/ui") return load(resolve(root, "src/shared/ui/use-native-dialog.ts"));

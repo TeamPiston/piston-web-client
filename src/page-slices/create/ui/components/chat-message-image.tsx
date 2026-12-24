@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import Image from "next/image";
 import { ImageOff } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -34,7 +35,7 @@ export function ChatMessageImage({ image }: { image: ImageSource }) {
     return (
       <div className="flex max-w-full items-center gap-2 rounded-lg bg-white/90 p-3 text-xs text-gray-700">
         <ImageOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 break-all">{image.name} · {file && local?.file !== file ? "미리보기 준비 중" : "이미지 미리보기를 표시할 수 없어요."}</span>
+        <span className="min-w-0 break-all">{image.name} · {file && local?.file !== file ? t("미리보기 준비 중") : t("이미지 미리보기를 표시할 수 없어요.")}</span>
       </div>
     );
   }

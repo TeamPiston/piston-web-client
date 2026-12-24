@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Box, X } from "lucide-react";
 import { useEffect } from "react";
 import { getPrintTimeText, type PrintTask } from "@/entities/print";
@@ -44,7 +45,7 @@ export function PrintInProgressModal({
     return null;
   }
 
-  const printerName = printTask.printerName?.trim() || "프린터";
+  const printerName = printTask.printerName?.trim() || t("프린터");
   const timeText = getPrintTimeText(printTask);
 
   return (
@@ -64,19 +65,13 @@ export function PrintInProgressModal({
         role="dialog"
       >
         <div className="relative pt-5 text-center">
-          <h2 id="print-in-progress-title" className="text-lg font-semibold text-gray-950">
-            지금은 출력할 수 없어요
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-gray-500">
-            프린터는 한 번에 하나만 출력할 수 있어요.
-            <br />
-            먼저 시작한 출력이 끝나면 다시 시도해 주세요.
-          </p>
+          <h2 id="print-in-progress-title" className="text-lg font-semibold text-gray-950">{t("지금은 출력할 수 없어요")}</h2>
+          <p className="mt-2 text-sm leading-6 text-gray-500">{t("프린터는 한 번에 하나만 출력할 수 있어요.")}<br />{t("먼저 시작한 출력이 끝나면 다시 시도해 주세요.")}</p>
           <button
             type="button"
             onClick={onClose}
-            aria-label="출력 중 안내 닫기"
-            title="닫기"
+            aria-label={t("출력 중 안내 닫기")}
+            title={t("닫기")}
             className="absolute -right-3 -top-3 rounded-full p-2 hover:bg-gray-100 text-gray-400 transition-colors hover:text-gray-700"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -84,7 +79,7 @@ export function PrintInProgressModal({
         </div>
 
         <DemoNotice isVisible={isMockModeEnabled()} className="mt-4">
-          <p>데모 출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.</p>
+          <p>{t("데모 출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.")}</p>
         </DemoNotice>
 
         <div className="mt-6 flex items-center gap-4 rounded-lg bg-gray-50 p-4">
@@ -92,9 +87,7 @@ export function PrintInProgressModal({
             <Box className="h-6 w-6" strokeWidth={1.6} />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-gray-950 [word-break:keep-all] [overflow-wrap:anywhere]">
-              {printerName}에서 {printTask.artworkName} 출력 중
-            </p>
+            <p className="text-sm font-bold text-gray-950 [word-break:keep-all] [overflow-wrap:anywhere]">{t("{0}에서 {1} 출력 중", printerName, printTask.artworkName)}</p>
             <p className="mt-1 text-xs text-gray-400">
               {timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary}
             </p>
@@ -106,16 +99,12 @@ export function PrintInProgressModal({
             type="button"
             onClick={onClose}
             className="h-12 rounded-xl border border-gray-200 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
-          >
-            닫기
-          </button>
+          >{t("닫기")}</button>
           <button
             type="button"
             onClick={onOpenMyPage}
             className="h-12 rounded-xl bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
-          >
-            출력 상황 보기
-          </button>
+          >{t("출력 상황 보기")}</button>
         </div>
       </section>
     </div>

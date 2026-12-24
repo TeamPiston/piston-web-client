@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -79,6 +80,7 @@ function mount(outcomes) {
   };
   const exports = {};
   compiled.runInNewContext({ AbortController, Error })((name) => {
+    if (name === "@/shared/i18n") return i18n;
     assert(Object.hasOwn(modules, name), "Unexpected import: " + name);
     return modules[name];
   }, exports);

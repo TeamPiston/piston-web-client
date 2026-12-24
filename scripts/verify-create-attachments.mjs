@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -114,6 +115,7 @@ function createHarness(context, { workspace = false, desktop = false, mock = tru
     const loaded = { exports: {} };
     modules.set(path, loaded);
     const requireSource = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (Object.hasOwn(stubs, specifier)) return stubs[specifier];
       const target = specifier.startsWith("@/")
         ? resolve(root, "src", specifier.slice(2))

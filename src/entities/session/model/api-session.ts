@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { apiClient } from "@/shared/api";
 import { ensureAuthLockAccess, isToken, type ApiTokens, type AuthSnapshot } from "@/shared/api/auth";
 import type { UserProfile } from "./context";
@@ -22,7 +23,7 @@ export async function authenticate(credentials: LoginCredentials, signal?: Abort
   signal?.throwIfAborted();
   const canUseAuthLock = await ensureAuthLockAccess();
   signal?.throwIfAborted();
-  if (!canUseAuthLock) throw new Error("로그인 저장소를 동기화할 수 없습니다.");
+  if (!canUseAuthLock) throw new Error(t("로그인 저장소를 동기화할 수 없습니다."));
   const tokens = await apiClient.post<ApiTokens>("/login", credentials, {
     skipAuth: true, signal, redirect: "error",
     decode(value, status) {
@@ -39,7 +40,7 @@ export async function authenticate(credentials: LoginCredentials, signal?: Abort
   }).catch((error: unknown) => {
     // Authentication failure here belongs to profile verification, not the credential form.
     signal?.throwIfAborted();
-    throw new Error("로그인 후 사용자 정보를 확인할 수 없습니다.", { cause: error });
+    throw new Error(t("로그인 후 사용자 정보를 확인할 수 없습니다."), { cause: error });
   });
   return { tokens, user };
 }

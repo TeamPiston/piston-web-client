@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Maximize2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -10,7 +11,7 @@ const REFRESH_MS = 1000;
 
 function getLastFrameText(receivedAt: number, now: number) {
   const minutes = Math.max(0, Math.round((now - receivedAt) / 60_000));
-  return `${minutes < 1 ? "방금 전" : `${minutes}분 전`} 화면이에요.`;
+  return t("{0} 화면이에요.", minutes < 1 ? t("방금 전") : t("{0}분 전", minutes));
 }
 
 /**
@@ -60,26 +61,26 @@ export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { clas
     <div ref={boxRef} className={`relative overflow-hidden rounded-xl bg-black ${className}`}>
       {src ? (
         // 1초마다 바뀌는 blob URL이라 이미지 최적화를 끈다.
-        <Image src={src} alt="프린터 실시간 카메라" fill unoptimized className="object-contain" />
+        <Image src={src} alt={t("프린터 실시간 카메라")} fill unoptimized className="object-contain" />
       ) : (
         <p role="status" className="grid h-full place-items-center text-sm text-gray-300">
-          {failed ? "카메라에 연결할 수 없어요." : "카메라를 불러오는 중이에요."}
+          {failed ? t("카메라에 연결할 수 없어요.") : t("카메라를 불러오는 중이에요.")}
         </p>
       )}
       {src && failedAt !== null && (
         <div className="absolute inset-0 grid place-content-center bg-black/60 px-4 text-center text-sm text-white">
-          <p role="status" className="font-semibold">카메라 사진을 받지 못하고 있어요.</p>
+          <p role="status" className="font-semibold">{t("카메라 사진을 받지 못하고 있어요.")}</p>
           <p className="mt-1">{getLastFrameText(receivedAt, failedAt)}</p>
         </div>
       )}
       <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">
         <span className={`h-1.5 w-1.5 rounded-full ${failed ? "bg-gray-400" : "bg-red-500"}`} aria-hidden="true" />
-        {failed ? "연결 끊김" : "LIVE"}
+        {failed ? t("연결 끊김") : "LIVE"}
       </span>
       <button
         type="button"
         onClick={() => void boxRef.current?.requestFullscreen().catch(() => undefined)}
-        aria-label="카메라 전체 화면"
+        aria-label={t("카메라 전체 화면")}
         className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
       >
         <Maximize2 className="h-4 w-4" aria-hidden="true" />

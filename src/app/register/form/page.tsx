@@ -1,5 +1,7 @@
-import type { Metadata } from "next";
+import { localizedTitle } from "@/shared/i18n/server";
 
-export const metadata: Metadata = { title: "회원가입" };
+export function generateMetadata() {
+  return localizedTitle("회원가입");
+}
 
 export { default } from "@/pages/register-form";

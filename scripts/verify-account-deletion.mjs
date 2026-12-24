@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { execFileSync } from "node:child_process";
@@ -98,6 +99,7 @@ else {
             const loaded = { exports: {} };
             modules.set(path, loaded);
             const require = (name) => {
+                if (name === "@/shared/i18n") return i18n;
                 if (name === "react")
                     return react;
                 if (name === "react/jsx-runtime")

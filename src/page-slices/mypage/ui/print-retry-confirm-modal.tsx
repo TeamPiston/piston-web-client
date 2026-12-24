@@ -1,5 +1,6 @@
 "use client";
 
+import { getDateLocale, t } from "@/shared/i18n";
 import { useEffect, useState } from "react";
 import type { PrintTask } from "@/entities/print";
 import { usePrinterQuery } from "@/entities/printer";
@@ -56,7 +57,7 @@ export function PrintRetryConfirmModal({
     try {
       await onConfirm();
     } catch {
-      setErrorMessage("출력을 시작하지 못했어요. 프린터 연결을 확인하고 다시 시도해 주세요.");
+      setErrorMessage(t("출력을 시작하지 못했어요. 프린터 연결을 확인하고 다시 시도해 주세요."));
       setIsSubmitting(false);
     }
   };
@@ -78,52 +79,43 @@ export function PrintRetryConfirmModal({
         role="dialog"
       >
         <header className="text-center">
-          <h2 id="print-retry-title" className="text-lg font-bold text-gray-950">
-            다시 출력하기 전에 확인해 주세요
-          </h2>
-          <p className="mt-1 text-xs leading-5 text-gray-500">
-            지난 출력이 중단됐어요.
-            <br />
-            같은 문제가 반복되지 않도록 아래를 점검해 주세요.
-          </p>
+          <h2 id="print-retry-title" className="text-lg font-bold text-gray-950">{t("다시 출력하기 전에 확인해 주세요")}</h2>
+          <p className="mt-1 text-xs leading-5 text-gray-500">{t("지난 출력이 중단됐어요.")}<br />{t("같은 문제가 반복되지 않도록 아래를 점검해 주세요.")}</p>
         </header>
 
         <DemoNotice isVisible={isMockModeEnabled()} className="mt-3">
-          <p>데모 재출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.</p>
+          <p>{t("데모 재출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.")}</p>
         </DemoNotice>
 
         <div className="my-4 flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50/30 p-3 text-xs font-semibold text-red-500">
           <span aria-hidden="true">●</span>
-          <span>
-            지난 실패 · {stoppedTime ? `${stoppedTime} 중단` : "중단 시각 확인 필요"}
+          <span>{t("지난 실패 ·")}{" "}{stoppedTime ? t("{0} 중단", stoppedTime) : t("중단 시각 확인 필요")}
           </span>
         </div>
 
         <div className="space-y-3 rounded-2xl bg-[#F7F7F8] p-4 text-xs">
-          <ChecklistItem title="노즐 청소" description="막힌 필라멘트 찌꺼기를 제거했는지" />
+          <ChecklistItem title={t("노즐 청소")} description={t("막힌 필라멘트 찌꺼기를 제거했는지")} />
           <ChecklistItem
-            title="필라멘트 잔량"
-            description={`이번 출력에도 ${filamentRemaining} 이 필요해요`}
+            title={t("필라멘트 잔량")}
+            description={t("이번 출력에도 {0} 이 필요해요", filamentRemaining)}
           />
-          <ChecklistItem title="잔여물 정리" description="이전 출력물이나 잔여물이 남아 있지 않은지" />
+          <ChecklistItem title={t("잔여물 정리")} description={t("이전 출력물이나 잔여물이 남아 있지 않은지")} />
           <ChecklistItem
-            title="프린터 연결"
+            title={t("프린터 연결")}
             description={printer
-              ? `${printer.name} · ${isPrinterConnected ? "연결됨" : "연결 끊김"}`
-              : "이 작업에 사용한 프린터가 목록에 없어요."}
+              ? `${printer.name} · ${isPrinterConnected ? t("연결됨") : t("연결 끊김")}`
+              : t("이 작업에 사용한 프린터가 목록에 없어요.")}
           />
           <div className="flex items-start gap-3">
             <input
               checked={hasColorFilament}
               onChange={(event) => setHasColorFilament(event.target.checked)}
-              aria-label="필요한 색 필라멘트가 장착되어 있어요"
+              aria-label={t("필요한 색 필라멘트가 장착되어 있어요")}
               className="mt-0.5 h-5 w-5 shrink-0 accent-[#5C7CFF]"
               type="checkbox"
             />
             <div className="min-w-0">
-              <p className="flex flex-wrap items-center gap-2 font-bold text-gray-950">
-                출력 색상
-                <span className="flex items-center gap-1" aria-label="노랑, 주황, 파랑, 연두">
+              <p className="flex flex-wrap items-center gap-2 font-bold text-gray-950">{t("출력 색상")}<span className="flex items-center gap-1" aria-label={t("노랑, 주황, 파랑, 연두")}>
                   {FILAMENT_COLORS.map((color) => (
                     <span
                       key={color}
@@ -134,9 +126,7 @@ export function PrintRetryConfirmModal({
                   ))}
                 </span>
               </p>
-              <p className="mt-1 text-gray-500">
-                컬러로 출력해요 · 필요한 색 필라멘트가 끼워져 있는지
-              </p>
+              <p className="mt-1 text-gray-500">{t("컬러로 출력해요 · 필요한 색 필라멘트가 끼워져 있는지")}</p>
             </div>
           </div>
         </div>
@@ -153,16 +143,14 @@ export function PrintRetryConfirmModal({
             onClick={onClose}
             disabled={isSubmitting}
             className="h-12 flex-1 rounded-xl border border-gray-200 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            취소
-          </button>
+          >{t("취소")}</button>
           <button
             type="button"
             onClick={() => void handleConfirm()}
             disabled={isSubmitting || !isPrinterConnected}
             className="h-12 flex-1 rounded-xl bg-[#5C7CFF] text-sm font-bold text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSubmitting ? "출력 시작 중..." : "점검했어요, 출력 시작"}
+            {isSubmitting ? t("출력 시작 중...") : t("점검했어요, 출력 시작")}
           </button>
         </div>
       </section>
@@ -194,7 +182,7 @@ function formatStoppedTime(value?: string) {
     return value;
   }
 
-  return new Intl.DateTimeFormat("ko-KR", {
+  return new Intl.DateTimeFormat(getDateLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

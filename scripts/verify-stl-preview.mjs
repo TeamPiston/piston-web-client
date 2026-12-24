@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,7 @@ function load(relative, stubs, jsxRuntime, globals = {}) {
   const exports = {};
   const jsx = (type, props, key) => ({ type, props, key });
   new Script(source, { filename: path }).runInNewContext({ ...globals, exports, require(name) {
+    if (name === "@/shared/i18n") return i18n;
     if (name === "react/jsx-runtime") return jsxRuntime ?? { jsx, jsxs: jsx };
     assert(Object.hasOwn(stubs, name), "Unexpected viewer dependency: " + name);
     return stubs[name];

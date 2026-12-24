@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { CornerDownLeft, PanelLeft, Plus, X } from "lucide-react";
 import Image from "next/image";
 import { memo, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
@@ -110,7 +111,7 @@ export function ChatPanel({
   historyControls,
   historyMenuExpanded,
   messageListRef,
-  hint = "참고 이미지가 자세할수록 원하는 결과물에 가깝게 만들어져요",
+  hint = t("참고 이미지가 자세할수록 원하는 결과물에 가깝게 만들어져요"),
   submitDisabled = false,
   feedback,
   submissionDisabled = false,
@@ -143,10 +144,10 @@ export function ChatPanel({
       <button
         type="button"
         onClick={onToggleHistory}
-        aria-label="대화 메뉴 열기"
+        aria-label={t("대화 메뉴 열기")}
         aria-expanded={historyMenuExpanded}
         aria-controls={historyMenuExpanded === undefined ? undefined : "create-chat-history-menu"}
-        title="대화 메뉴"
+        title={t("대화 메뉴")}
         className="absolute left-4 top-4 z-40 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 motion-safe:active:scale-90"
       >
         <PanelLeft className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
@@ -154,7 +155,7 @@ export function ChatPanel({
 
       {historyControls}
       <DemoNotice isVisible={isMockModeEnabled()} className="mx-auto mb-3 w-full max-w-[560px] shrink-0">
-        <p>3D 모델 생성과 출력은 데모 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.</p>
+        <p>{t("3D 모델 생성과 출력은 데모 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.")}</p>
       </DemoNotice>
 
       <div
@@ -176,9 +177,7 @@ export function ChatPanel({
           />
         ) : (
           <div className="flex flex-1 items-end justify-center pb-3">
-            <h1 className="text-center text-xl font-medium text-gray-950">
-              오늘은 어떤 디자인을 생성할까요?
-            </h1>
+            <h1 className="text-center text-xl font-medium text-gray-950">{t("오늘은 어떤 디자인을 생성할까요?")}</h1>
           </div>
         )}
 
@@ -206,7 +205,7 @@ export function ChatPanel({
                   >
                     <Image
                       src={image.url}
-                      alt={`첨부 이미지 미리보기: ${image.name}`}
+                      alt={t("첨부 이미지 미리보기: {0}", image.name)}
                       width={64}
                       height={64}
                       unoptimized
@@ -216,8 +215,8 @@ export function ChatPanel({
                       type="button"
                       onClick={() => onRemoveAttachment(image.id)}
                       disabled={submissionDisabled}
-                      aria-label={`${image.name} 첨부 이미지 삭제`}
-                      title="첨부 이미지 삭제"
+                      aria-label={t("{0} 첨부 이미지 삭제", image.name)}
+                      title={t("첨부 이미지 삭제")}
                       className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5a7bff] cursor-pointer"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
@@ -231,9 +230,9 @@ export function ChatPanel({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={composerDisabled}
-                aria-label="참고 이미지 첨부"
+                aria-label={t("참고 이미지 첨부")}
                 aria-describedby={attachmentError ? "create-attachment-error" : undefined}
-                title="참고 이미지 첨부"
+                title={t("참고 이미지 첨부")}
                 className="group flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-950 transition enabled:hover:bg-[#eef2ff] enabled:hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300 motion-safe:enabled:active:scale-90"
               >
                 <Plus className="h-6 w-6 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-enabled:group-hover:rotate-90" strokeWidth={1.8} aria-hidden="true" />
@@ -246,15 +245,15 @@ export function ChatPanel({
                 onPaste={onPaste}
                 disabled={composerDisabled}
                 rows={1}
-                placeholder="메시지를 입력해 주세요."
-                aria-label="디자인 생성 메시지"
+                placeholder={t("메시지를 입력해 주세요.")}
+                aria-label={t("디자인 생성 메시지")}
                 className="max-h-[200px] min-h-10 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent py-2 text-base leading-6 text-gray-950 outline-none placeholder:text-gray-400"
               />
               <button
                 type="submit"
                 disabled={composerDisabled || submitDisabled}
-                aria-label="메시지 전송"
-                title="메시지 전송"
+                aria-label={t("메시지 전송")}
+                title={t("메시지 전송")}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-950 transition-colors hover:text-[#5a7bff] disabled:cursor-not-allowed disabled:text-gray-300"
               >
                 <CornerDownLeft className="h-6 w-6" strokeWidth={1.8} aria-hidden="true" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { ArtworkLike } from "@/entities/artwork";
@@ -49,7 +50,7 @@ export function ApiLikeButton({ artworkId, like, onChange }: ApiLikeButtonProps)
       <button
         type="button"
         onClick={() => void toggle()}
-        aria-label={`좋아요 ${likeCount}개`}
+        aria-label={t("좋아요 {0}개", likeCount)}
         aria-pressed={liked}
         aria-busy={optimistic !== null}
         className="flex h-7 items-center gap-1 text-xs font-medium text-gray-600 transition-opacity hover:opacity-75 aria-busy:cursor-wait"
@@ -61,9 +62,7 @@ export function ApiLikeButton({ artworkId, like, onChange }: ApiLikeButtonProps)
         <p
           role="alert"
           className="pointer-events-none absolute bottom-full right-0 z-20 mb-3 w-max max-w-[200px] rounded-lg bg-gray-900 px-3 py-2 text-xs text-white"
-        >
-          좋아요를 반영하지 못했어요. 다시 눌러 주세요.
-        </p>
+        >{t("좋아요를 반영하지 못했어요. 다시 눌러 주세요.")}</p>
       )}
     </div>
   );

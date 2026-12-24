@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useId, useRef, useState, type FormEvent } from "react";
 import type {
   Printer,
@@ -66,22 +67,18 @@ export function PrinterFormModal({
   return (
     <PrinterModalShell labelledBy={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-xl font-bold text-gray-950">
-        {printer ? "프린터 수정" : "프린터 추가"}
+        {printer ? t("프린터 수정") : t("프린터 추가")}
       </h2>
       {!printer && (
-        <p className="mt-1 text-sm leading-5 text-gray-500">
-          프린터와 같은 와이파이에 연결된 상태에서 등록해 주세요.
-        </p>
+        <p className="mt-1 text-sm leading-5 text-gray-500">{t("프린터와 같은 와이파이에 연결된 상태에서 등록해 주세요.")}</p>
       )}
       <form className="mt-6 flex flex-col gap-5" onSubmit={savePrinter}>
-        <label className="flex flex-col gap-2 text-sm font-bold text-gray-950">
-          프린터 이름
-          <input
+        <label className="flex flex-col gap-2 text-sm font-bold text-gray-950">{t("프린터 이름")}<input
             required
             pattern={".*\\S.*"}
-            title="프린터 이름을 입력해 주세요."
+            title={t("프린터 이름을 입력해 주세요.")}
             maxLength={100}
-            placeholder="교실 프린터"
+            placeholder={t("교실 프린터")}
             value={draft.name}
             onChange={(event) =>
               setDraft((current) => ({ ...current, name: event.target.value }))
@@ -89,9 +86,7 @@ export function PrinterFormModal({
             className={`${INPUT_CLASSES} font-normal`}
           />
         </label>
-        <label className="flex flex-col gap-2 text-sm font-bold text-gray-950">
-          프린터 모델
-          <select
+        <label className="flex flex-col gap-2 text-sm font-bold text-gray-950">{t("프린터 모델")}<select
             ref={modelSelectRef}
             required
             value={draft.model}
@@ -101,7 +96,7 @@ export function PrinterFormModal({
             }}
             className={`${INPUT_CLASSES} font-normal`}
           >
-            <option value="" disabled>프린터 모델 선택</option>
+            <option value="" disabled>{t("프린터 모델 선택")}</option>
             {draft.model && !PRINTER_MODELS.includes(draft.model) && (
               <option value={draft.model}>{draft.model}</option>
             )}
@@ -111,9 +106,7 @@ export function PrinterFormModal({
           </select>
         </label>
         <div>
-          <label htmlFor={ipInputId} className="text-sm font-bold text-gray-950">
-            IP 주소
-          </label>
+          <label htmlFor={ipInputId} className="text-sm font-bold text-gray-950">{t("IP 주소")}</label>
           <div className="mt-2 flex items-center gap-2">
             <input
               ref={ipInputRef}
@@ -121,7 +114,7 @@ export function PrinterFormModal({
               required
               inputMode="decimal"
               pattern={IP_ADDRESS_PATTERN}
-              title="올바른 IPv4 주소를 입력해 주세요. 예: 192.0.2.24"
+              title={t("올바른 IPv4 주소를 입력해 주세요. 예: 192.0.2.24")}
               maxLength={15}
               placeholder={printer ? "192.0.2.24" : "192.0.2.31"}
               aria-describedby={connectionFeedback ? feedbackId : undefined}
@@ -136,9 +129,7 @@ export function PrinterFormModal({
               type="button"
               onClick={testConnection}
               className="h-[46px] w-[106px] shrink-0 rounded-lg border border-gray-300 text-sm font-medium text-gray-950 transition-colors hover:bg-gray-100"
-            >
-              연결 테스트
-            </button>
+            >{t("연결 테스트")}</button>
           </div>
         </div>
         {connectionFeedback && (
@@ -153,11 +144,8 @@ export function PrinterFormModal({
                 className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-400"
               />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-emerald-500">프린터를 찾았어요</p>
-                <p className="mt-2 text-sm leading-5 text-gray-500">
-                  {connectionFeedback.model} · 노즐 {connectionFeedback.nozzleTemperature}°C
-                  {" / "}베드 {connectionFeedback.bedTemperature}°C · {connectionFeedback.activity}
-                </p>
+                <p className="text-sm font-bold text-emerald-500">{t("프린터를 찾았어요")}</p>
+                <p className="mt-2 text-sm leading-5 text-gray-500">{t("{0} · 노즐 {1}°C / 베드 {2}°C · {3}", connectionFeedback.model, connectionFeedback.nozzleTemperature, connectionFeedback.bedTemperature, connectionFeedback.activity)}</p>
               </div>
             </div>
           ) : !printer ? (
@@ -166,14 +154,12 @@ export function PrinterFormModal({
               role="alert"
               className="rounded-xl border border-red-400 bg-[#f5f5f5] p-5"
             >
-              <p className="text-sm font-bold text-red-500">프린터를 찾을 수 없어요</p>
-              <p className="mt-2 text-sm leading-5 text-gray-500">
-                아래를 확인하고 다시 시도해 주세요.
-              </p>
+              <p className="text-sm font-bold text-red-500">{t("프린터를 찾을 수 없어요")}</p>
+              <p className="mt-2 text-sm leading-5 text-gray-500">{t("아래를 확인하고 다시 시도해 주세요.")}</p>
               <ul className="mt-2 list-disc space-y-2 pl-4 text-xs leading-5 text-gray-950 marker:text-gray-500">
-                <li>프린터와 이 컴퓨터가 같은 와이파이에 연결되어 있는지</li>
-                <li>IP 주소를 정확히 입력했는지</li>
-                <li>프린터 전원이 켜져 있고 절전 상태가 아닌지</li>
+                <li>{t("프린터와 이 컴퓨터가 같은 와이파이에 연결되어 있는지")}</li>
+                <li>{t("IP 주소를 정확히 입력했는지")}</li>
+                <li>{t("프린터 전원이 켜져 있고 절전 상태가 아닌지")}</li>
               </ul>
             </div>
           ) : (
@@ -187,15 +173,13 @@ export function PrinterFormModal({
             type="button"
             onClick={onClose}
             className="h-[58px] rounded-lg border border-gray-300 bg-gray-50 text-base font-medium text-gray-500 transition-colors hover:bg-gray-100"
-          >
-            취소
-          </button>
+          >{t("취소")}</button>
           <button
             type="submit"
             disabled={isRegistrationBlocked}
             className="h-[58px] rounded-lg bg-[#5a7bff] text-base font-medium text-white transition-colors enabled:hover:bg-[#4a6ee5] disabled:cursor-not-allowed disabled:bg-gray-300"
           >
-            {printer ? "저장하기" : "등록하기"}
+            {printer ? t("저장하기") : t("등록하기")}
           </button>
         </div>
       </form>

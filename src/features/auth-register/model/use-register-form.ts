@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/entities/session";
@@ -12,27 +13,27 @@ import { isValidEmail, isValidId, isValidVerificationCode } from "./validation";
 
 const registrationErrors = {
   send: {
-    400: "이메일 주소가 올바른지 확인해 주세요.",
-    409: "이미 가입된 이메일입니다. 로그인하거나 계정 찾기를 이용해 주세요.",
+    get 400() { return t("이메일 주소가 올바른지 확인해 주세요."); },
+    get 409() { return t("이미 가입된 이메일입니다. 로그인하거나 계정 찾기를 이용해 주세요."); },
   },
   signup: {
-    400: "입력 정보를 확인해 주세요.",
-    401: "인증코드가 올바르지 않거나 만료되었습니다. 코드를 확인하거나 다시 발송해 주세요.",
-    409: "이미 사용 중인 이메일 또는 아이디가 있습니다.",
+    get 400() { return t("입력 정보를 확인해 주세요."); },
+    get 401() { return t("인증코드가 올바르지 않거나 만료되었습니다. 코드를 확인하거나 다시 발송해 주세요."); },
+    get 409() { return t("이미 사용 중인 이메일 또는 아이디가 있습니다."); },
   },
 } satisfies Record<"send" | "signup", Record<number, string>>;
 
 function getRegistrationError(error: unknown, action: keyof typeof registrationErrors) {
   if (error instanceof ApiError) {
-    if (error.kind === "network") return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
-    if (error.status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+    if (error.kind === "network") return t("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    if (error.status === 429) return t("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
     const messages: Readonly<Partial<Record<number, string>>> = registrationErrors[action];
     const message = messages[error.status];
     if (message) return message;
   }
   return action === "send"
-    ? "인증코드 발송 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요."
-    : "회원가입을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    ? t("인증코드 발송 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+    : t("회원가입을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 }
 
 export function useRegisterForm() {
@@ -129,7 +130,7 @@ export function useRegisterForm() {
       await sendVerificationCode({ email: normalizedEmail });
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
         updateAuthCode("");
-        setRequestMessage("인증코드 발송 요청이 접수되었습니다. 이메일을 확인해 주세요.");
+        setRequestMessage(t("인증코드 발송 요청이 접수되었습니다. 이메일을 확인해 주세요."));
       }
     } catch (error) {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
@@ -141,7 +142,7 @@ export function useRegisterForm() {
         } else {
           // A delivery or transport failure may happen after the server replaces the code.
           updateAuthCode("");
-          setRequestError(message + " 발송 여부를 확인할 수 없습니다. 가장 최근 이메일을 확인하거나 다시 발송해 주세요.");
+          setRequestError(message + t(" 발송 여부를 확인할 수 없습니다. 가장 최근 이메일을 확인하거나 다시 발송해 주세요."));
         }
       }
     } finally {
@@ -149,7 +150,7 @@ export function useRegisterForm() {
         activeRequestRef.current = null;
         if (mountedRef.current) {
           setPendingAction(null);
-          if (!request.valid) setRequestError("화면 상태가 변경되어 이전 요청 결과를 표시할 수 없습니다. 이메일을 확인해 주세요.");
+          if (!request.valid) setRequestError(t("화면 상태가 변경되어 이전 요청 결과를 표시할 수 없습니다. 이메일을 확인해 주세요."));
         }
       }
     }
@@ -186,7 +187,7 @@ export function useRegisterForm() {
       if (mountedRef.current && request.valid && activeRequestRef.current === request) {
         signupCompleteRef.current = true;
         setIsSignupComplete(true);
-        setRequestMessage("회원가입이 완료되었습니다. 로그인하는 중입니다.");
+        setRequestMessage(t("회원가입이 완료되었습니다. 로그인하는 중입니다."));
 
         // 가입은 끝났으므로 로그인 실패를 가입 실패로 알리지 않는다. 다시 시도는 로그인 화면에서 한다.
         const controller = new AbortController();
@@ -198,7 +199,7 @@ export function useRegisterForm() {
           router.push("/feed");
         } else {
           setIsLoginRequired(true);
-          setRequestMessage("회원가입이 완료되었습니다. 로그인 화면으로 이동해 주세요.");
+          setRequestMessage(t("회원가입이 완료되었습니다. 로그인 화면으로 이동해 주세요."));
         }
       }
     } catch (error) {
@@ -210,7 +211,7 @@ export function useRegisterForm() {
         activeRequestRef.current = null;
         if (mountedRef.current) {
           setPendingAction(null);
-          if (!request.valid) setRequestError("화면 상태가 변경되어 이전 요청 결과를 표시할 수 없습니다. 가입 여부를 확인해 주세요.");
+          if (!request.valid) setRequestError(t("화면 상태가 변경되어 이전 요청 결과를 표시할 수 없습니다. 가입 여부를 확인해 주세요."));
         }
       }
     }

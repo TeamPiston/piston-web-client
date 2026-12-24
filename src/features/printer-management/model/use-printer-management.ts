@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useState } from "react";
 import { usePrinterQuery, type Printer, type PrinterConnectionStatus } from "@/entities/printer";
 import { usePrinterActions } from "./context";
@@ -54,7 +55,7 @@ export function usePrinterManagement() {
             : printer,
         ),
       );
-      setAnnouncement(`${nextPrinter.name} 프린터 정보를 수정했습니다.`);
+      setAnnouncement(t("{0} 프린터 정보를 수정했습니다.", nextPrinter.name));
     } else {
       setPrinters((currentPrinters) => [
         ...currentPrinters,
@@ -64,7 +65,7 @@ export function usePrinterManagement() {
           connectionStatus: testedStatus ?? "disconnected",
         },
       ]);
-      setAnnouncement(`${nextPrinter.name} 프린터를 추가했습니다.`);
+      setAnnouncement(t("{0} 프린터를 추가했습니다.", nextPrinter.name));
     }
 
     closeForm();
@@ -81,7 +82,7 @@ export function usePrinterManagement() {
     if (!printer) {
       return {
         status: "disconnected",
-        message: "수정 중인 프린터의 등록 정보가 없습니다. 목록에서 다시 선택해 주세요.",
+        message: t("수정 중인 프린터의 등록 정보가 없습니다. 목록에서 다시 선택해 주세요."),
       };
     }
     if (printer.ipAddress !== draft.ipAddress.trim() || printer.model !== draft.model) {
@@ -91,7 +92,7 @@ export function usePrinterManagement() {
       ? getMockPrinterConnectionTestResult(draft.model, draft.ipAddress)
       : {
           status: "disconnected",
-          message: "예시 연결 결과: 연결 끊김. 같은 와이파이와 IP 주소를 확인해 주세요.",
+          message: t("예시 연결 결과: 연결 끊김. 같은 와이파이와 IP 주소를 확인해 주세요."),
         };
   };
 
@@ -105,7 +106,7 @@ export function usePrinterManagement() {
       ),
     );
     setAnnouncement(result.status === "connected"
-      ? `${printer.name} 프린터는 연결됨 상태입니다.`
+      ? t("{0} 프린터는 연결됨 상태입니다.", printer.name)
       : `${printer.name}: ${result.message}`);
   };
 
@@ -115,7 +116,7 @@ export function usePrinterManagement() {
     }
 
     removePrinter(printerId);
-    setAnnouncement(`${deletingPrinter.name} 프린터를 삭제했습니다.`);
+    setAnnouncement(t("{0} 프린터를 삭제했습니다.", deletingPrinter.name));
     setDeletingPrinter(null);
   };
   return {

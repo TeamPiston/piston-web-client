@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import type { PrintTask } from "./print";
 
 /**
@@ -8,11 +9,11 @@ export function getPrintTimeText(
   { status, remainingMinutes, estimatedEndTime }: Pick<PrintTask, "status" | "remainingMinutes" | "estimatedEndTime">,
 ): { summary: string; detail?: string } {
   if (status === "COMPLETED") {
-    return { summary: estimatedEndTime ? estimatedEndTime.replace(/완료 예정$/, "완료") : "" };
+    return { summary: estimatedEndTime ? estimatedEndTime.replace(/완료 예정$/, t("완료")) : "" };
   }
   if (status !== "PRINTING") return { summary: estimatedEndTime };
   if (remainingMinutes >= 1) {
-    return { summary: `약 ${remainingMinutes}분 남음`, detail: estimatedEndTime || "완료 시간 확인 중" };
+    return { summary: t("약 {0}분 남음", remainingMinutes), detail: estimatedEndTime || t("완료 시간 확인 중") };
   }
-  return { summary: estimatedEndTime ? "곧 완료돼요" : "남은 시간 계산 중" };
+  return { summary: estimatedEndTime ? t("곧 완료돼요") : t("남은 시간 계산 중") };
 }

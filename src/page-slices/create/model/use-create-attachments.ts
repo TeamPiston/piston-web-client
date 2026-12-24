@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import {
   useCallback,
   useEffect,
@@ -48,7 +49,7 @@ export function useCreateAttachments() {
   // 전송이 거절되면 입력란이 비어 있을 때만 첨부를 되돌린다.
   const restoreImage = useCallback((file: File) => {
     if (attachedImagesRef.current.length > 0) return;
-    attachedImagesRef.current = [{ file, id: crypto.randomUUID(), name: file.name || "첨부 이미지", url: URL.createObjectURL(file) }];
+    attachedImagesRef.current = [{ file, id: crypto.randomUUID(), name: file.name || t("첨부 이미지"), url: URL.createObjectURL(file) }];
     setAttachedImages(attachedImagesRef.current);
   }, []);
 
@@ -61,15 +62,15 @@ export function useCreateAttachments() {
       if (isMockMode) {
         if (!file.type.startsWith("image/")) continue;
       } else if (!API_IMAGE_TYPES.includes(file.type)) {
-        error ??= "JPEG, PNG 또는 WebP 이미지만 첨부할 수 있어요.";
+        error ??= t("JPEG, PNG 또는 WebP 이미지만 첨부할 수 있어요.");
         continue;
       } else if (file.size > MAX_API_IMAGE_BYTES) {
-        error ??= "이미지 크기는 최대 10 MiB까지 허용돼요.";
+        error ??= t("이미지 크기는 최대 10 MiB까지 허용돼요.");
         continue;
       }
 
       if (filesToAdd.length >= availableSlots) {
-        error ??= `사진은 최대 ${maxImages}장까지 첨부할 수 있어요.`;
+        error ??= t("사진은 최대 {0}장까지 첨부할 수 있어요.", maxImages);
         continue;
       }
       filesToAdd.push(file);
@@ -83,7 +84,7 @@ export function useCreateAttachments() {
     const nextImages = filesToAdd.map((file) => ({
       file,
       id: crypto.randomUUID(),
-      name: file.name || "붙여넣은 이미지",
+      name: file.name || t("붙여넣은 이미지"),
       url: URL.createObjectURL(file),
     }));
     attachedImagesRef.current = [...attachedImagesRef.current, ...nextImages];

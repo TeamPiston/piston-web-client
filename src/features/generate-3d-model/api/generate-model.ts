@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { ApiError, apiClient } from "@/shared/api";
 import type { AuthSnapshot } from "@/shared/api/auth";
 
@@ -46,12 +47,12 @@ export class ModelGenerationRejectedError extends ApiError {
 
 function describeRateLimit(message: unknown) {
   if (message === "ThrottlerException: Too Many Requests") {
-    return "1분 동안 보낼 수 있는 3D 생성 요청 수를 넘었어요. 1분 뒤에 다시 시도해 주세요.";
+    return t("1분 동안 보낼 수 있는 3D 생성 요청 수를 넘었어요. 1분 뒤에 다시 시도해 주세요.");
   }
   const daily = typeof message === "string" ? /^3D 생성은 하루 (\d+)회까지 가능합니다\.$/.exec(message) : null;
   // 서버는 자정이 아니라 첫 생성부터 24시간을 센다.
-  if (daily) return `3D 생성은 하루 ${daily[1]}회까지 할 수 있어요. 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.`;
-  return "3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.";
+  if (daily) return t("3D 생성은 하루 {0}회까지 할 수 있어요. 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.", daily[1]);
+  return t("3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.");
 }
 
 /**
@@ -63,7 +64,7 @@ function readRejection({ kind, status, data }: ApiError) {
   const { message } = data;
   if (!isNonBlankString(message) &&
     !(Array.isArray(message) && message.length > 0 && message.every(isNonBlankString))) return null;
-  if (status === 400) return "입력 내용을 확인한 뒤 다시 보내 주세요.";
+  if (status === 400) return t("입력 내용을 확인한 뒤 다시 보내 주세요.");
   return status === 429 ? describeRateLimit(message) : null;
 }
 
@@ -180,10 +181,10 @@ export async function generateTextTo3D(
 ): Promise<MeshyTaskAccepted> {
   options.signal?.throwIfAborted();
   if (typeof prompt !== "string" || prompt.trim() === "") {
-    throw new ModelGenerationInputError("prompt", "3D 모델 생성 프롬프트를 입력해 주세요.");
+    throw new ModelGenerationInputError("prompt", t("3D 모델 생성 프롬프트를 입력해 주세요."));
   }
   if (getTextPromptLength(prompt) > MAX_TEXT_PROMPT_LENGTH) {
-    throw new ModelGenerationInputError("prompt", `3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
+    throw new ModelGenerationInputError("prompt", t("3D 모델을 만드는 글은 {0}자까지 보낼 수 있습니다.", MAX_TEXT_PROMPT_LENGTH));
   }
 
   return requestModel("/meshy/text-to-3d", { prompt }, options);
@@ -196,14 +197,14 @@ export async function generateImageTo3D(
 ): Promise<MeshyTaskAccepted> {
   options.signal?.throwIfAborted();
   if (typeof File === "undefined" || !(image instanceof File) || !IMAGE_TYPES.has(image.type)) {
-    throw new ModelGenerationInputError("image", "JPEG, PNG 또는 WebP 이미지 파일만 보낼 수 있습니다.");
+    throw new ModelGenerationInputError("image", t("JPEG, PNG 또는 WebP 이미지 파일만 보낼 수 있습니다."));
   }
   if (image.size > MAX_IMAGE_BYTES) {
-    throw new ModelGenerationInputError("image", "이미지는 최대 10 MiB까지 보낼 수 있습니다.");
+    throw new ModelGenerationInputError("image", t("이미지는 최대 10 MiB까지 보낼 수 있습니다."));
   }
 
   if (getImagePromptLength(prompt) > MAX_IMAGE_PROMPT_LENGTH) {
-    throw new ModelGenerationInputError("prompt", `사진과 함께 쓰는 글은 ${MAX_IMAGE_PROMPT_LENGTH}자까지 보낼 수 있습니다.`);
+    throw new ModelGenerationInputError("prompt", t("사진과 함께 쓰는 글은 {0}자까지 보낼 수 있습니다.", MAX_IMAGE_PROMPT_LENGTH));
   }
 
   const body = new FormData();
@@ -219,7 +220,7 @@ export async function getMeshyTaskStatus(
 ): Promise<MeshyTaskStatus> {
   signal?.throwIfAborted();
   if (!isTaskId(taskId)) {
-    throw new ModelGenerationInputError("taskId", "유효한 3D 생성 작업 ID가 필요합니다.");
+    throw new ModelGenerationInputError("taskId", t("유효한 3D 생성 작업 ID가 필요합니다."));
   }
 
   try {

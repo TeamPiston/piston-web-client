@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useId, useRef, useState } from "react";
 import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
@@ -12,7 +13,7 @@ interface PrintRetryApiModalProps {
 }
 
 const UNCERTAIN_MESSAGE =
-  "출력이 시작됐는지 확인하지 못했어요. 중복 출력을 막기 위해 다시 보내지 않았어요. 창을 닫고 현재 출력 상태를 먼저 확인해 주세요.";
+  t("출력이 시작됐는지 확인하지 못했어요. 중복 출력을 막기 위해 다시 보내지 않았어요. 창을 닫고 현재 출력 상태를 먼저 확인해 주세요.");
 
 /** API 모드 재출력 확인. 옵션은 서버가 처음 요청대로 재사용하므로 고르지 않는다. */
 export function PrintRetryApiModal({ artworkName, getFallbackFocusTargets, onClose, onConfirm }: PrintRetryApiModalProps) {
@@ -58,11 +59,9 @@ export function PrintRetryApiModal({ artworkName, getFallbackFocusTargets, onClo
       }}
     >
       <section className="max-h-full w-full max-w-[480px] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
-        <h2 id={titleId} className="text-lg font-bold text-gray-950">다시 출력할까요?</h2>
+        <h2 id={titleId} className="text-lg font-bold text-gray-950">{t("다시 출력할까요?")}</h2>
         <p className="mt-3 break-words text-sm font-semibold text-gray-900">{artworkName}</p>
-        <p id={`${titleId}-description`} className="mt-1 text-sm leading-6 text-gray-600">
-          같은 모델·옵션으로 다시 출력합니다. 확인을 누르면 실제 프린터에서 바로 출력이 시작되니 베드가 비어 있는지 확인해 주세요.
-        </p>
+        <p id={`${titleId}-description`} className="mt-1 text-sm leading-6 text-gray-600">{t("같은 모델·옵션으로 다시 출력합니다. 확인을 누르면 실제 프린터에서 바로 출력이 시작되니 베드가 비어 있는지 확인해 주세요.")}</p>
         {failure && <p className="mt-3 break-words text-sm text-red-600" role="alert">{failure.message}</p>}
         <div className="mt-6 grid grid-cols-2 gap-2">
           <button
@@ -71,16 +70,14 @@ export function PrintRetryApiModal({ artworkName, getFallbackFocusTargets, onClo
             onClick={handleClose}
             disabled={isSubmitting}
             className="h-12 rounded-xl border border-gray-200 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            닫기
-          </button>
+          >{t("닫기")}</button>
           <button
             type="button"
             onClick={() => void handleConfirm()}
             disabled={isSubmitting || failure?.uncertain}
             className="h-12 rounded-xl bg-[#5C7CFF] text-sm font-bold text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSubmitting ? "출력 요청 중..." : "다시 출력하기"}
+            {isSubmitting ? t("출력 요청 중...") : t("다시 출력하기")}
           </button>
         </div>
       </section>

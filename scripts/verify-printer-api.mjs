@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -87,6 +88,7 @@ function harness(respond) {
     const entry = { exports: {} };
     modules.set(path, entry);
     const require = (name) => {
+      if (name === "@/shared/i18n") return i18n;
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: Symbol.for("react.fragment") };
       if (name === "@/entities/session") return { useAuth: () => pageAuth };
@@ -601,7 +603,7 @@ test("API form masks credentials and keeps the existing layout; mode entry point
   const page = read("src/page-slices/mypage/ui/mypage-page.tsx");
   const management = read("src/page-slices/mypage/ui/printer-management-page.tsx");
   assert.match(apiForm, /type="password"/);
-  assert.match(apiForm, /기존 \{label\} 삭제/);
+  assert.match(apiForm, /기존 \{0\} 삭제", label/);
   assert.doesNotMatch(apiForm, /연결 테스트|console\./);
   for (const path of ["api/printer-connection.ts", "model/use-printer-connection-check.ts", "ui/printer-connection-check.tsx", "ui/api-printer-form-modal.tsx"]) {
     assert.doesNotMatch(read("src/features/printer-management/" + path), /connection-test|getMock|console\./);
