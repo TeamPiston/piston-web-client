@@ -20,7 +20,7 @@
     "test:create-api-generation": "node scripts/verify-create-api-generation.mjs",
     "test:create-attachments": "node scripts/verify-create-attachments.mjs",
     "test:create-print-flow": "node scripts/verify-create-print-flow.mjs",
-    "test:print": "node scripts/verify-print-lifecycle.mjs && node --test scripts/verify-print-simulation.mjs scripts/verify-printer-webcam.mjs",
+    "test:print": "node scripts/verify-print-lifecycle.mjs && node --test scripts/verify-print-simulation.mjs scripts/verify-print-model-button.mjs scripts/verify-printer-webcam.mjs",
     "test:printer": "node scripts/verify-printer-management.mjs",
     "test:printer-api": "node scripts/verify-printer-api.mjs",
     "test:e2e:print": "npm run test:print",
