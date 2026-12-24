@@ -511,8 +511,8 @@ function PrintStatusSection({
 }) {
   const isFailed = isFailedPrint(printTask.status);
   const isCompleted = printTask.status === "COMPLETED";
-  // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
-  const showLiveCamera = !isMockModeEnabled() && printTask.status === "PRINTING";
+  // 실제 프린터로 출력 중이거나 실패했을 때는 모델 그림 대신 프린터 카메라를 보여준다(실패 원인을 눈으로 확인).
+  const showLiveCamera = !isMockModeEnabled() && (printTask.status === "PRINTING" || printTask.status === "FAILED");
   const progress = Math.min(100, Math.max(0, printTask.progress));
   const timeText = getPrintTimeText(printTask);
   const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
