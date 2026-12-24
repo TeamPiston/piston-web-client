@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentProps, type ComponentType, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject,
@@ -39,12 +40,12 @@ import { GeneratedPreview, loadArtworkViewer, PreviewPanel } from "./components/
 import { VersionHistory } from "./components/version-history";
 
 const stoppedMessages = {
-  paused: "상태 조회를 중단했습니다. 서버에서 모델 생성이 계속될 수 있습니다.",
-  "registration-pending": "기존 작업의 상태를 아직 확인할 수 없습니다. 같은 작업의 상태를 다시 조회할 수 있습니다.",
-  "not-found": "서버에서 작업을 찾을 수 없습니다. 작업이 만료됐거나 조회할 수 없는 상태일 수 있어요. 같은 작업을 다시 조회할 수 있으며, 확인 전에는 새 모델 생성이 제한됩니다.",
-  "access-denied": "이 작업의 조회 권한을 확인할 수 없습니다. 새 생성 요청은 제한됩니다.",
-  "reauth-required": "인증이 만료되었습니다. 같은 계정으로 다시 로그인한 뒤 기존 작업 상태를 조회해 주세요.",
-  "lookup-failed": "상태 조회에 실패했습니다. 서버에서 모델 생성이 계속될 수 있습니다.",
+  get paused() { return t("상태 조회를 중단했습니다. 서버에서 모델 생성이 계속될 수 있습니다."); },
+  get "registration-pending"() { return t("기존 작업의 상태를 아직 확인할 수 없습니다. 같은 작업의 상태를 다시 조회할 수 있습니다."); },
+  get "not-found"() { return t("서버에서 작업을 찾을 수 없습니다. 작업이 만료됐거나 조회할 수 없는 상태일 수 있어요. 같은 작업을 다시 조회할 수 있으며, 확인 전에는 새 모델 생성이 제한됩니다."); },
+  get "access-denied"() { return t("이 작업의 조회 권한을 확인할 수 없습니다. 새 생성 요청은 제한됩니다."); },
+  get "reauth-required"() { return t("인증이 만료되었습니다. 같은 계정으로 다시 로그인한 뒤 기존 작업 상태를 조회해 주세요."); },
+  get "lookup-failed"() { return t("상태 조회에 실패했습니다. 서버에서 모델 생성이 계속될 수 있습니다."); },
 } satisfies Record<Extract<CreateApiState, { phase: "observing-stopped" }>["reason"], string>;
 
 function describeState(state: CreateApiState) {
@@ -52,30 +53,30 @@ function describeState(state: CreateApiState) {
     case "idle":
       return null;
     case "restoring":
-      return { role: "status", text: "이 탭의 이전 요청 상태를 확인하는 중입니다." };
+      return { role: "status", text: t("이 탭의 이전 요청 상태를 확인하는 중입니다.") };
     case "storage-unavailable":
-      return { role: "alert", text: "이전 요청 기록을 안전하게 확인하거나 저장할 수 없어 새 요청을 제한하고 있습니다." };
+      return { role: "alert", text: t("이전 요청 기록을 안전하게 확인하거나 저장할 수 없어 새 요청을 제한하고 있습니다.") };
     case "submitting":
       return {
         role: "status",
-        text: state.kind === "chat" ? "메시지를 보내는 중입니다." : "3D 모델 생성 요청을 보내는 중입니다.",
+        text: state.kind === "chat" ? t("메시지를 보내는 중입니다.") : t("3D 모델 생성 요청을 보내는 중입니다."),
       };
     case "pending":
-      return { role: "status", text: "3D 모델을 생성하는 중입니다." };
+      return { role: "status", text: t("3D 모델을 생성하는 중입니다.") };
     case "waiting-to-resume":
-      return { role: "status", text: "이전 상태 조회가 끝나기를 기다리고 있습니다. 종료 후 5초 뒤에 다시 조회합니다." };
+      return { role: "status", text: t("이전 상태 조회가 끝나기를 기다리고 있습니다. 종료 후 5초 뒤에 다시 조회합니다.") };
     case "succeeded":
       // 답변과 모델이 화면에 바로 보이므로 따로 알리지 않는다.
       return null;
     case "failed":
-      return { role: "alert", text: "3D 모델 생성에 실패했습니다." };
+      return { role: "alert", text: t("3D 모델 생성에 실패했습니다.") };
     case "observing-stopped":
       return { role: "alert", text: stoppedMessages[state.reason] };
     case "uncertain":
       return {
         role: "alert",
         text: (state.message ? state.message + " " : "") +
-          "이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요.",
+          t("이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요."),
       };
     case "rejected":
       return { role: "alert", text: state.message };
@@ -128,7 +129,7 @@ export function AuthenticatedApiCreateWorkspace({ userId, sessionId, startWithNe
       <>
         <Header />
         <p role={error ? "alert" : "status"} className="mx-auto py-10 text-sm text-gray-600">
-          {error ? "채팅과 모델 생성에 필요한 로그인 세션을 확인하지 못했어요." : "채팅과 모델 생성을 준비하는 중이에요."}
+          {error ? t("채팅과 모델 생성에 필요한 로그인 세션을 확인하지 못했어요.") : t("채팅과 모델 생성을 준비하는 중이에요.")}
         </p>
       </>
     );
@@ -375,7 +376,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const versions = useMemo(() => models
     .filter(({ id }) => id === recoveredModel?.id ||
       conversationOfModel(id, history.chats, markers, meta) === conversationId)
-    .map((version, index) => ({ ...version, label: "버전 " + (index + 1) })),
+    .map((version, index) => ({ ...version, label: t("버전 ") + (index + 1) })),
   [models, history.chats, markers, meta, conversationId, recoveredModel]);
   const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
   const activeModelId = model?.id ?? "";
@@ -383,7 +384,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     conversationOfModel(activeModelId, history.chats, markers, meta) !== conversationId);
   const feedback = [
     chatFeedback, meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback,
-    showsOtherRequestModel ? { role: "status", text: "지금 보이는 모델은 이전에 보낸 다른 요청으로 만든 모델이에요." } : null,
+    showsOtherRequestModel ? { role: "status", text: t("지금 보이는 모델은 이전에 보낸 다른 요청으로 만든 모델이에요.") } : null,
   ];
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
@@ -496,10 +497,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       const extras = new Map(saved.map(({ taskId, thumbnailUrl, glbUrl }) => [taskId, { thumbnailUrl, glbUrl }]));
       setModels((current) => [
         ...saved.filter(({ taskId }) => !current.some(({ id }) => id === taskId))
-          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl, description: "생성된 STL 모델", meta: "" })),
+          .map(({ taskId, modelUrl }) => ({ id: taskId, stlUrl: modelUrl, description: t("생성된 STL 모델"), meta: "" })),
         ...current,
       ].map((version, index) => ({
-        ...version, label: "버전 " + (index + 1),
+        ...version, label: t("버전 ") + (index + 1),
         ...extras.get(version.id),
       })));
 
@@ -527,8 +528,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }
       if (state.phase === "rejected" || state.phase === "uncertain" || state.phase === "failed") {
         markInput(pending.id, state.phase === "rejected"
-          ? (channel === "chat" ? "채팅 요청에 실패했어요." : "전송하지 못했어요.")
-          : state.phase === "uncertain" ? "접수 여부를 확인할 수 없어요." : "모델 생성에 실패했어요.");
+          ? (channel === "chat" ? t("채팅 요청에 실패했어요.") : t("전송하지 못했어요."))
+          : state.phase === "uncertain" ? t("접수 여부를 확인할 수 없어요.") : t("모델 생성에 실패했어요."));
       }
       if (state.phase === "succeeded" || state.phase === "rejected" ||
         state.phase === "uncertain" || state.phase === "failed") delete pendingInputs.current[channel];
@@ -567,14 +568,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       if (next.phase !== "succeeded" || !("modelUrl" in next.result)) return;
       const { taskId, modelUrl } = next.result;
       if (inputId && "origin" in next && next.origin === "created") acknowledgeModel(inputId, taskId);
-      else if (inputId) markInput(inputId, "기존 생성 작업을 복구했어요.");
+      else if (inputId) markInput(inputId, t("기존 생성 작업을 복구했어요."));
       if ("origin" in next && next.origin === "created" && !previousConversationTasks.current.has(taskId)) {
         modelActionReady.current = true;
         setModelActionEnabled(true);
         setActionModelIds((ids) => ids.includes(taskId) ? ids : [...ids, taskId]);
       }
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
-        id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
+        id: taskId, label: t("버전 ") + (previous.length + 1), description: t("생성된 STL 모델"), meta: "", stlUrl: modelUrl,
       }]);
       // 복구한 작업은 지금 대화에서 요청한 것인지 알 수 없으므로 이 대화의 모델로 저장하지 않는다.
       if (!("origin" in next && next.origin === "created")) setRecoveredModel({ id: taskId, fromConflict: !!inputId && startedTask !== taskId });
@@ -638,14 +639,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     if (!text && !image) return;
     const kind = readCreateIntent(text, Boolean(image));
     if (kind === "missing-subject") {
-      setInputError("무엇을 만들지 함께 알려 주세요. 예: 손잡이가 있는 컵 만들어줘");
+      setInputError(t("무엇을 만들지 함께 알려 주세요. 예: 손잡이가 있는 컵 만들어줘"));
       return;
     }
     let action: CreateApiAction;
     if (kind === "image") {
       const length = getImagePromptLength(text);
       if (length > MAX_IMAGE_PROMPT_LENGTH) {
-        setInputError(`사진과 함께 쓰는 글은 ${MAX_IMAGE_PROMPT_LENGTH}자까지 보낼 수 있어요. 지금은 ${length}자예요.`);
+        setInputError(t("사진과 함께 쓰는 글은 {0}자까지 보낼 수 있어요. 지금은 {1}자예요.", MAX_IMAGE_PROMPT_LENGTH, length));
         return;
       }
       action = { kind, image: image!, ...(text ? { prompt: text } : {}) };
@@ -653,7 +654,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     else if (kind === "text") {
       const length = getTextPromptLength(text);
       if (length > MAX_TEXT_PROMPT_LENGTH) {
-        setInputError(`3D 모델을 만드는 글은 ${MAX_TEXT_PROMPT_LENGTH}자까지 보낼 수 있어요. 지금은 ${length}자예요.`);
+        setInputError(t("3D 모델을 만드는 글은 {0}자까지 보낼 수 있어요. 지금은 {1}자예요.", MAX_TEXT_PROMPT_LENGTH, length));
         return;
       }
       action = { kind, prompt: text };
@@ -663,8 +664,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
 
     if (!(kind === "chat" ? chatEnabled : meshyEnabled)) {
       setInputError(kind === "chat"
-        ? "이전 메시지의 접수 여부를 확인할 수 없어 지금은 새 메시지를 보낼 수 없어요."
-        : "이전 3D 생성 요청이 끝나지 않아 지금은 새 모델을 만들 수 없어요.");
+        ? t("이전 메시지의 접수 여부를 확인할 수 없어 지금은 새 메시지를 보낼 수 없어요.")
+        : t("이전 3D 생성 요청이 끝나지 않아 지금은 새 모델을 만들 수 없어요."));
       return;
     }
 
@@ -674,7 +675,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       id: "local:" + crypto.randomUUID(),
       role: "user",
       content: text,
-      ...(image ? { images: [{ file: image, name: image.name || "첨부 이미지" }] } : {}),
+      ...(image ? { images: [{ file: image, name: image.name || t("첨부 이미지") }] } : {}),
     };
     if (!flow.submit(action)) return;
     pendingInputs.current[channel] = { id: submittedMessage.id, text, image, conversationId };
@@ -790,19 +791,19 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           aria-describedby={history.error && !historyLoading ? "create-chat-history-error" : undefined}
           className="rounded-lg border border-gray-200 bg-white px-3 py-2 font-medium text-gray-700 hover:border-[#5a7bff] hover:text-[#5a7bff] focus-visible:outline-2 focus-visible:outline-[#5a7bff] aria-disabled:cursor-wait aria-disabled:text-gray-500"
         >
-          {history.error ? "다시 시도" : "이전 채팅 기록 더 보기"}
+          {history.error ? t("다시 시도") : t("이전 채팅 기록 더 보기")}
         </button>
       ) : (
         <p ref={historyEnd} tabIndex={-1} role={historyLoading || olderPageRevision > 0 ? "status" : undefined}
           className={historyLoading ? undefined : "sr-only"}>
-          {historyLoading ? "채팅 기록을 불러오는 중이에요." : "이전 채팅 기록이 더 이상 없어요."}
+          {historyLoading ? t("채팅 기록을 불러오는 중이에요.") : t("이전 채팅 기록이 더 이상 없어요.")}
         </p>
       )}
       {history.error && !historyLoading && (
         <p id="create-chat-history-error" role="alert">{history.error}</p>
       )}
       {hasHistoryAction && (
-        <span role="status" className="sr-only">{historyLoading ? "채팅 기록을 불러오는 중이에요." : ""}</span>
+        <span role="status" className="sr-only">{historyLoading ? t("채팅 기록을 불러오는 중이에요.") : ""}</span>
       )}
     </div>
   );
@@ -811,11 +812,11 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const canRecheck = canRecheckCreateApiTask(meshyState);
   const status = (inputError || feedback.some(Boolean)) && (
     <CreateStatusCard busy={busy} actions={(busy || canRecheck) && <>
-      {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className={actionClass}>대기 중단</button>}
+      {busy && <button type="button" onClick={() => { chatFlow.stop(); meshyFlow.stop(); }} className={actionClass}>{t("대기 중단")}</button>}
       {canRecheck && (
         <button type="button" onClick={meshyFlow.recheck} className={actionClass}>
           {meshyState.phase === "observing-stopped" && meshyState.reason === "reauth-required"
-            ? "재인증 후 상태 다시 조회" : "상태 다시 조회"}
+            ? t("재인증 후 상태 다시 조회") : t("상태 다시 조회")}
         </button>
       )}
     </>}>
@@ -823,7 +824,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       {feedback.map((item) => item && (
         <p key={item.text} role={item.role} className={item.role === "alert" ? "text-red-700" : "font-medium text-gray-800"}>{item.text}</p>
       ))}
-      {busy && <p className="text-xs text-gray-500">대기를 중단해도 서버에서 작업이 계속될 수 있어요.</p>}
+      {busy && <p className="text-xs text-gray-500">{t("대기를 중단해도 서버에서 작업이 계속될 수 있어요.")}</p>}
     </CreateStatusCard>
   );
 
@@ -836,9 +837,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       // 한 번 여닫은 뒤에는 닫히는 움직임이 보이도록 목록을 남겨 둔다.
       history={(showHistory || historyChoice !== null) && (
         <HistorySidebarFrame>
-          <button type="button" aria-label="새 채팅" onClick={handleNewChat} disabled={!canSwitchConversation} className="flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#5a7bff] px-3 text-base font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
-            <Plus aria-hidden="true" className="h-5 w-5" />새 채팅
-          </button>
+          <button type="button" aria-label={t("새 채팅")} onClick={handleNewChat} disabled={!canSwitchConversation} className="flex min-h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#5a7bff] px-3 text-base font-semibold text-white hover:bg-[#4a6ee5] disabled:cursor-wait disabled:opacity-60">
+            <Plus aria-hidden="true" className="h-5 w-5" />{t("새 채팅")}</button>
           <ul className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
             {conversations.map((conversation) => {
               const current = conversation.id === conversationId;
@@ -857,7 +857,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                   {renaming?.id === conversation.id ? (
                     <input
                       autoFocus
-                      aria-label="채팅 이름"
+                      aria-label={t("채팅 이름")}
                       value={renaming.title}
                       maxLength={60}
                       onFocus={(event) => event.currentTarget.select()}
@@ -884,7 +884,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                       </button>
                       <button
                         type="button"
-                        aria-label={`${conversation.title} 메뉴`}
+                        aria-label={t("{0} 메뉴", conversation.title)}
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
                         onClick={() => setMenuId(menuOpen ? null : conversation.id)}
@@ -907,8 +907,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                         onClick={() => { setMenuId(null); setRenaming({ id: conversation.id, title: conversation.title }); }}
                         className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                       >
-                        <Pencil aria-hidden="true" className="h-4 w-4" />이름 바꾸기
-                      </button>
+                        <Pencil aria-hidden="true" className="h-4 w-4" />{t("이름 바꾸기")}</button>
                       <button
                         type="button"
                         role="menuitem"
@@ -916,8 +915,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
                         disabled={!canSwitchConversation}
                         className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"
                       >
-                        <Trash2 aria-hidden="true" className="h-4 w-4" />채팅 삭제
-                      </button>
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />{t("채팅 삭제")}</button>
                     </div>
                   )}
                 </li>
@@ -925,9 +923,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             })}
             {history.hasMore && !oldestIsVisible && (
               <li>
-                <button type="button" onClick={history.loadMore} className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-500 hover:bg-gray-100">
-                  이전 채팅 더 보기
-                </button>
+                <button type="button" onClick={history.loadMore} className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-500 hover:bg-gray-100">{t("이전 채팅 더 보기")}</button>
               </li>
             )}
           </ul>
@@ -955,8 +951,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             messageListRef={messageList}
             historyMenuExpanded={showHistory}
             hint={attachments.attachedImages.length > 0
-              ? "사진으로 3D 모델을 만들면 모양은 사진을 따르고, 글은 색과 질감에만 반영돼요"
-              : "‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요"}
+              ? t("사진으로 3D 모델을 만들면 모양은 사진을 따르고, 글은 색과 질감에만 반영돼요")
+              : t("‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요")}
             feedback={status}
             submissionDisabled={!submissionEnabled}
             submitDisabled={!validInput}
@@ -979,14 +975,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
         <>
           <PreviewErrorBoundary key={model?.id + ":" + previewAttempt} fallback={(
               <section className="flex min-h-[720px] flex-col items-center justify-center gap-3 px-6 text-center xl:min-h-0">
-                <p role="alert">STL 미리보기를 불러오지 못했어요.</p>
+                <p role="alert">{t("STL 미리보기를 불러오지 못했어요.")}</p>
                 {model?.stlUrl && <button
                   type="button"
                   className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60"
                   disabled={isRetryingPreview}
                   aria-busy={isRetryingPreview}
                   onClick={(event) => retryStlPreview(event.currentTarget, model)}
-                >{isRetryingPreview ? "미리보기 다시 불러오는 중…" : "미리보기 다시 시도"}</button>}
+                >{isRetryingPreview ? t("미리보기 다시 불러오는 중…") : t("미리보기 다시 시도")}</button>}
               </section>
             )}>
               <PreviewPanel

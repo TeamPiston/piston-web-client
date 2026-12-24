@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { apiClient } from "@/shared/api";
 import { captureAuth, clearStoredAuth, isCurrentAuth } from "@/shared/api/auth";
 import { deleteMockAccount, isMockModeEnabled } from "@/shared/mock/mock-data";
@@ -5,7 +6,7 @@ import { requireNoContent } from "./api-session";
 
 export class AccountDeletionSessionChangedError extends Error {
   constructor() {
-    super("로그인 계정이 변경되었습니다. 다시 로그인 상태를 확인해 주세요.");
+    super(t("로그인 계정이 변경되었습니다. 다시 로그인 상태를 확인해 주세요."));
   }
 }
 

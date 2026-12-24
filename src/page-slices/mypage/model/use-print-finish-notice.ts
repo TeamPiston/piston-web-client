@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   forgetLastPrint,
@@ -55,7 +56,7 @@ export function usePrintFinishNotice(apiSessionId: string | null | undefined, us
       notified.current.add(target.id);
       setNotice({
         printTaskId: target.id,
-        artworkName: target.artworkName ?? result.artworkName ?? "디자인 이름 확인 불가",
+        artworkName: target.artworkName ?? result.artworkName ?? t("디자인 이름 확인 불가"),
         status: result.status,
         failureReason: result.failureReason,
         stoppedAt: result.stoppedAt,

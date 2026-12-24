@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -60,6 +61,7 @@ function harness({ mock = false, enabled = true, component = false, login = asyn
     const loaded = { exports: {} };
     modules.set(path, loaded);
     const require = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "react") return react;
       if (specifier === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       // 로그인 자체(토큰 저장·사용자 확인)는 test:login-form이 실제 Provider로 검사한다.

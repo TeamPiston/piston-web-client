@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { apiClient } from "@/shared/api";
 import type { Artwork } from "../model/artwork";
 
@@ -33,11 +34,11 @@ export function parseArtworkLike(value: unknown): ArtworkLike | undefined {
 }
 
 function decodeArtwork(value: unknown): PublishedArtwork {
-  if (typeof value !== "object" || value === null) throw new Error("작품 응답 형식이 올바르지 않습니다.");
+  if (typeof value !== "object" || value === null) throw new Error(t("작품 응답 형식이 올바르지 않습니다."));
   const data = value as Record<string, unknown>;
   const { id, title, author, modelUrl, meshyTaskId } = data;
   if ([id, title, author, modelUrl, meshyTaskId].some((field) => typeof field !== "string")) {
-    throw new Error("작품 응답 형식이 올바르지 않습니다.");
+    throw new Error(t("작품 응답 형식이 올바르지 않습니다."));
   }
   return {
     id: id as string,
@@ -56,7 +57,7 @@ function decodeArtwork(value: unknown): PublishedArtwork {
 }
 
 function decodeArtworks(value: unknown) {
-  if (!Array.isArray(value)) throw new Error("작품 목록 응답 형식이 올바르지 않습니다.");
+  if (!Array.isArray(value)) throw new Error(t("작품 목록 응답 형식이 올바르지 않습니다."));
   return value.map(decodeArtwork);
 }
 

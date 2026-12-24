@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -124,6 +125,7 @@ function harness({ mode = "false", endpoint = "email", url = "https://frontend.i
     const entry = { exports: {} };
     modules.set(target, entry);
     const require = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "react") return react;
       if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (specifier === "next/link") return { default: "link" };

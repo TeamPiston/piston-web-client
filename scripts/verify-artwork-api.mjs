@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -114,7 +115,7 @@ function harness(respond, { react = null, stubs: extraStubs = {} } = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
       fileName: file,
     }).outputText;
-    const require = (name) => stubs[name] ?? load(name === "@/entities/artwork" ? resolve(root, "src/entities/artwork/api/artworks") : name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(file), name));
+    const require = (name) => name === "@/shared/i18n" ? i18n : stubs[name] ?? load(name === "@/entities/artwork" ? resolve(root, "src/entities/artwork/api/artworks") : name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(file), name));
     new Script("(function(require, module, exports) {\n" + source + "\n})", { filename: file })
       .runInContext(context)(require, loadedModule, loadedModule.exports);
     return loadedModule.exports;

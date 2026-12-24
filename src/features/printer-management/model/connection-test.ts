@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 export type PrinterConnectionTestResult =
   | {
       status: "connected";
@@ -19,7 +20,7 @@ export function getMockPrinterConnectionTestResult(
   if (ipAddress.trim().endsWith(MOCK_UNREACHABLE_IP_SUFFIX)) {
     return {
       status: "disconnected",
-      message: "프린터를 찾을 수 없어요",
+      message: t("프린터를 찾을 수 없어요"),
     };
   }
 
@@ -28,6 +29,6 @@ export function getMockPrinterConnectionTestResult(
     model,
     nozzleTemperature: 32,
     bedTemperature: 29,
-    activity: "대기 중",
+    activity: t("대기 중"),
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { getPrinter, listPrinters, type RegisteredPrinter } from "@/entities/printer";
 import { ApiError } from "@/shared/api";
@@ -9,21 +10,21 @@ import {
   createPrinterPayload, updatePrinterPayload, validatePrinterDraft, type RegisteredPrinterDraft,
 } from "./registered-printer-draft";
 
-const AUTH_STATUS_ERROR = "로그인 상태를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.";
+const AUTH_STATUS_ERROR = t("로그인 상태를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
 
 function getPrinterError(error: unknown) {
   if (error instanceof ApiError) {
-    if (error.status === 401) return "로그인이 만료되었거나 계정이 바뀌었어요. 다시 로그인해 주세요.";
-    if (error.status === 403) return "이 프린터에 접근할 권한이 없어요.";
-    if (error.status === 404) return "프린터를 찾을 수 없어요. 목록을 새로고침해 주세요.";
-    if (error.kind === "network") return "서버에 연결할 수 없어요. 네트워크를 확인해 주세요.";
+    if (error.status === 401) return t("로그인이 만료되었거나 계정이 바뀌었어요. 다시 로그인해 주세요.");
+    if (error.status === 403) return t("이 프린터에 접근할 권한이 없어요.");
+    if (error.status === 404) return t("프린터를 찾을 수 없어요. 목록을 새로고침해 주세요.");
+    if (error.kind === "network") return t("서버에 연결할 수 없어요. 네트워크를 확인해 주세요.");
   }
-  return "프린터 요청을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  return t("프린터 요청을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.");
 }
 
 function capturePrinterAuth(sessionId: string) {
   const snapshot = captureAuth();
-  if (snapshot.session?.id !== sessionId) throw new ApiError("로그인 계정이 변경되었습니다.", 401, null);
+  if (snapshot.session?.id !== sessionId) throw new ApiError(t("로그인 계정이 변경되었습니다."), 401, null);
   return snapshot;
 }
 
@@ -136,7 +137,7 @@ export function useApiPrinterManagement(userId: string, sessionId: string) {
   const savePrinter = (draft: RegisteredPrinterDraft) => {
     if (!form || pending.current) return;
     if (!validatePrinterDraft(draft)) {
-      setActionError("이름, 프린터 종류, HTTP 또는 HTTPS 주소를 확인해 주세요.");
+      setActionError(t("이름, 프린터 종류, HTTP 또는 HTTPS 주소를 확인해 주세요."));
       return;
     }
     const { printer } = form;
@@ -152,7 +153,7 @@ export function useApiPrinterManagement(userId: string, sessionId: string) {
         ? current.map((item) => item.id === saved.id ? saved : item)
         : [...current, saved]);
       setForm(null);
-      setAnnouncement(saved.name + (printer ? " 프린터 정보를 수정했습니다." : " 프린터를 추가했습니다."));
+      setAnnouncement(saved.name + (printer ? t(" 프린터 정보를 수정했습니다.") : t(" 프린터를 추가했습니다.")));
     });
   };
 
@@ -161,7 +162,7 @@ export function useApiPrinterManagement(userId: string, sessionId: string) {
     void run((auth, signal) => unregisterPrinter(id, auth, signal), () => {
       setPrinters((current) => current.filter((printer) => printer.id !== id));
       setDeletingPrinter(null);
-      setAnnouncement(deletingPrinter.name + " 프린터를 삭제했습니다.");
+      setAnnouncement(deletingPrinter.name + t(" 프린터를 삭제했습니다."));
     });
   };
 

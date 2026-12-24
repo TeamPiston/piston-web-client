@@ -69,6 +69,11 @@ const fsdImportBoundaries = {
         return;
       }
 
+      // 번역 함수는 shared의 모든 segment가 함께 쓰는 기반 코드다.
+      if (/^@\/shared\/i18n$/.test(source)) {
+        return;
+      }
+
       const importerIndex = LAYER_INDEX.get(importer.layer);
       const importedIndex = LAYER_INDEX.get(imported.layer);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
@@ -37,7 +38,7 @@ function PasswordInputControls({ label, value, isVisible, disabled, onToggle }: 
         type="button"
         onClick={onToggle}
         disabled={disabled}
-        aria-label={`${label} ${isVisible ? "숨기기" : "표시"}`}
+        aria-label={`${label} ${isVisible ? t("숨기기") : t("표시")}`}
         className="-m-2 p-2 text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:text-gray-400"
       >
         {isVisible ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
@@ -88,10 +89,10 @@ export function ResetPasswordForm() {
         : password !== confirmation ? confirmationRef : null;
     setMissingFields(missing);
     if (firstInvalidInput) {
-      if (isTokenTooLong) setError("재설정 코드는 128자 이내로 입력해 주세요.");
+      if (isTokenTooLong) setError(t("재설정 코드는 128자 이내로 입력해 주세요."));
       else if (missing.token || missing.password || missing.confirmation) setError("");
       else if (firstInvalidInput === passwordRef) setError(ACCOUNT_PASSWORD_GUIDANCE);
-      else setError("새 비밀번호와 확인 입력이 일치하지 않아요.");
+      else setError(t("새 비밀번호와 확인 입력이 일치하지 않아요."));
       firstInvalidInput.current?.focus();
       return;
     }
@@ -110,24 +111,24 @@ export function ResetPasswordForm() {
 
   const isDisabled = mock || isSubmitting || isComplete;
   const isPasswordInvalid = password.length > 0 && !isValidAccountPassword(password);
-  const confirmationError = missingFields.confirmation ? "새 비밀번호를 한 번 더 입력해 주세요."
-    : confirmation.length > 0 && password !== confirmation ? "비밀번호가 일치하지 않습니다." : "";
+  const confirmationError = missingFields.confirmation ? t("새 비밀번호를 한 번 더 입력해 주세요.")
+    : confirmation.length > 0 && password !== confirmation ? t("비밀번호가 일치하지 않습니다.") : "";
   const clearMissing = (field: keyof typeof NO_MISSING_FIELDS) =>
     setMissingFields((previous) => ({ ...previous, [field]: false }));
 
   return (
     <div className="box-border w-full bg-white p-5 sm:p-8">
-      <h1 className="mb-3 text-base font-semibold text-gray-900">비밀번호 재설정</h1>
-      {mock && <p role="status" className="mb-3 text-sm text-gray-600">데모에서는 비밀번호를 변경할 수 없어요.</p>}
+      <h1 className="mb-3 text-base font-semibold text-gray-900">{t("비밀번호 재설정")}</h1>
+      {mock && <p role="status" className="mb-3 text-sm text-gray-600">{t("데모에서는 비밀번호를 변경할 수 없어요.")}</p>}
 
-      {isComplete && <p role="status" className="mb-3 text-sm text-gray-700">비밀번호를 변경했어요.</p>}
+      {isComplete && <p role="status" className="mb-3 text-sm text-gray-700">{t("비밀번호를 변경했어요.")}</p>}
 
       <form method="post" noValidate onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
-            <label htmlFor="reset-code" className="text-sm text-gray-700">재설정 코드</label>
+            <label htmlFor="reset-code" className="text-sm text-gray-700">{t("재설정 코드")}</label>
             <span id="reset-code-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>
-              {missingFields.token && "재설정 코드를 입력해 주세요."}
+              {missingFields.token && t("재설정 코드를 입력해 주세요.")}
             </span>
           </div>
           <TextInput ref={tokenRef} id="reset-code" type="password" autoComplete="one-time-code" spellCheck={false}
@@ -138,9 +139,9 @@ export function ResetPasswordForm() {
         </div>
         <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
-            <label htmlFor="new-password" className="text-sm text-gray-700">새 비밀번호</label>
+            <label htmlFor="new-password" className="text-sm text-gray-700">{t("새 비밀번호")}</label>
             <span id="new-password-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>
-              {missingFields.password && "새 비밀번호를 입력해 주세요."}
+              {missingFields.password && t("새 비밀번호를 입력해 주세요.")}
             </span>
           </div>
           <div id="reset-password-policy" className="space-y-1.5 pb-0.5">
@@ -157,13 +158,13 @@ export function ResetPasswordForm() {
               aria-invalid={isPasswordInvalid || missingFields.password}
               className={`pr-24 ${isPasswordInvalid || missingFields.password ? INVALID_INPUT_CLASSES : ""}`}
               disabled={isDisabled} required />
-            <PasswordInputControls label="새 비밀번호" value={password} isVisible={showPassword} disabled={isDisabled}
+            <PasswordInputControls label={t("새 비밀번호")} value={password} isVisible={showPassword} disabled={isDisabled}
               onToggle={() => setShowPassword((previous) => !previous)} />
           </div>
         </div>
         <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
-            <label htmlFor="confirm-password" className="text-sm text-gray-700">새 비밀번호 확인</label>
+            <label htmlFor="confirm-password" className="text-sm text-gray-700">{t("새 비밀번호 확인")}</label>
             <span id="confirm-password-error" aria-live="polite" className={FIELD_ERROR_CLASSES}>{confirmationError}</span>
           </div>
           <div className="relative">
@@ -173,19 +174,19 @@ export function ResetPasswordForm() {
               aria-describedby={confirmationError ? "confirm-password-error" : undefined}
               aria-invalid={Boolean(confirmationError)} className={`pr-24 ${confirmationError ? INVALID_INPUT_CLASSES : ""}`}
               disabled={isDisabled} required />
-            <PasswordInputControls label="새 비밀번호 확인" value={confirmation} isVisible={showConfirmation} disabled={isDisabled}
+            <PasswordInputControls label={t("새 비밀번호 확인")} value={confirmation} isVisible={showConfirmation} disabled={isDisabled}
               onToggle={() => setShowConfirmation((previous) => !previous)} />
           </div>
         </div>
         {error && <p role="alert" className="text-xs font-medium text-red-600">{error}</p>}
         <Button type="submit" disabled={isDisabled}>
-          {isSubmitting ? "변경 중..." : "비밀번호 변경"}
+          {isSubmitting ? t("변경 중...") : t("비밀번호 변경")}
         </Button>
       </form>
 
       <div className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs font-medium text-gray-600">
-        <Link href="/find-pwd" className="-my-2 py-2 hover:text-gray-900">새 코드 요청</Link>
-        <Link href="/login" className="-my-2 py-2 hover:text-gray-900">로그인</Link>
+        <Link href="/find-pwd" className="-my-2 py-2 hover:text-gray-900">{t("새 코드 요청")}</Link>
+        <Link href="/login" className="-my-2 py-2 hover:text-gray-900">{t("로그인")}</Link>
       </div>
     </div>
   );

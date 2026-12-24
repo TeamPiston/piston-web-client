@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import Image from "next/image";
 import { useLikeArtwork } from "../model/use-like-artwork";
 
@@ -19,7 +20,7 @@ export function LikeButton({ artworkId, className = "", initialLiked }: LikeButt
       disabled={isPending}
       aria-busy={isPending}
       aria-pressed={liked}
-      aria-label={liked ? "찜하기 취소" : "찜하기"}
+      aria-label={liked ? t("찜하기 취소") : t("찜하기")}
       className={"flex h-7 w-7 shrink-0 items-center justify-center transition-opacity hover:opacity-75 disabled:cursor-wait disabled:opacity-50 " + className}
     >
       <Image

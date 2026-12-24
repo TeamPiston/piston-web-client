@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { DEFAULT_MODEL_PARAMS } from "./mock-data";
 import type {
   DesignVersion,
@@ -21,7 +22,7 @@ const getFirstNumber = (value: string) => {
 const formatMillimeters = (value: number) => `${value.toFixed(1)} mm`;
 
 export const createPrintCorrection = (warning: PrintWarning): PrintCorrection => ({
-  title: "규격에 맞게 고쳤어요",
+  title: t("규격에 맞게 고쳤어요"),
   issues: warning.issues.map((issue) => {
     const currentValue = getFirstNumber(issue.current);
     const minimumValue = getFirstNumber(issue.required);

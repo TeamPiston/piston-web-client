@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { readFile } from "node:fs/promises";
@@ -65,6 +66,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     const loadedModule = { exports: {} };
     modules.set(path, loadedModule);
     const requireSource = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (ui && Object.hasOwn(ui.stubs, specifier)) return ui.stubs[specifier];
       const target = specifier.startsWith("@/")
         ? resolve(ROOT_DIR, "src", specifier.slice(2))
@@ -351,7 +353,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
       const cardUi = card.type(card.props);
       const cardContent = named(cardUi, "PrintStatusCardContent");
       assert(findElement(cardContent.type(cardContent.props), ({ props }) =>
-        Array.isArray(props.children) && props.children[0] === "모델 버전 " && props.children[1] === id));
+        props.children === `모델 버전 ${id}`));
       const assertPreview = (tree) => {
         const preview = named(tree, "ArtworkModelPreview");
         assert(preview);
@@ -1044,7 +1046,7 @@ async function verifyPrintSettingsDraft() {
   }).outputText;
   const loaded = { exports: {} };
   new Script("(function(require, module, exports) {\n" + source + "\n})", { filename: path })
-    .runInContext(createContext({}))(() => ({}), loaded, loaded.exports);
+    .runInContext(createContext({}))((name) => name === "@/shared/i18n" ? i18n : {}, loaded, loaded.exports);
   // vm 안에서 만든 객체는 프로토타입이 달라 이쪽 객체로 복사해 비교한다.
   const toPrintSettings = (draft) => {
     const settings = loaded.exports.toPrintSettings(draft);
@@ -1428,8 +1430,8 @@ async function verifyApiRetryFlow() {
       isOpen: true, onClose() {}, onOpenMyPage() {},
       printTask: { id: 7115, artworkName: "Name fixture", status: "PRINTING", remainingMinutes: 5, estimatedEndTime: "", printerName },
     }));
-    assert(findElement(inProgress, ({ type, props }) => type === "p" && Array.isArray(props.children) &&
-      props.children.join("") === expected + "에서 Name fixture 출력 중"), "Create modal must name the printer: " + expected);
+    assert(findElement(inProgress, ({ type, props }) => type === "p" &&
+      props.children === expected + "에서 Name fixture 출력 중"), "Create modal must name the printer: " + expected);
   }
   unmount("modal");
   console.log("PASS Create in-progress modal shows the task printer name or a generic label");

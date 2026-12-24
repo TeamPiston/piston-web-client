@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import {
   conversationOf, conversationOfModel, FIRST_CONVERSATION,
   type ChatHistoryMessage, type ConversationMarker, type ConversationMeta,
@@ -23,7 +24,7 @@ export function groupDesigns<T extends { taskId: string }>(
       const request = ordered.find((chat) => chat.role === "USER" && chat.message.trim() &&
         conversationOf(markers, chat.createdAt) === id);
       const title = meta.titles[id] || request?.message.trim() ||
-        (id === FIRST_CONVERSATION ? "이전에 만든 디자인" : "이름 없는 채팅");
+        (id === FIRST_CONVERSATION ? t("이전에 만든 디자인") : t("이름 없는 채팅"));
       group = { id, title, designs: [] };
       groups.set(id, group);
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Fragment, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
@@ -19,13 +20,13 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
 
   const links = password
     ? [
-        { href: "/find-id", label: "아이디 찾기" },
-        { href: "/register", label: "회원가입" },
-        { href: "/reset-password", label: "재설정 코드 입력" },
+        { href: "/find-id", label: t("아이디 찾기") },
+        { href: "/register", label: t("회원가입") },
+        { href: "/reset-password", label: t("재설정 코드 입력") },
       ]
     : [
-        { href: "/find-pwd", label: "비밀번호 찾기" },
-        { href: "/register", label: "회원가입" },
+        { href: "/find-pwd", label: t("비밀번호 찾기") },
+        { href: "/register", label: t("회원가입") },
       ];
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -34,7 +35,7 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
 
     const address = email.trim();
     if (!EMAIL_PATTERN.test(address)) {
-      setError("이메일 주소를 올바르게 입력해 주세요.");
+      setError(t("이메일 주소를 올바르게 입력해 주세요."));
       return;
     }
     if (mock) {
@@ -48,25 +49,25 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
 
   return (
     <div className="box-border w-full bg-white p-5 sm:p-8">
-      <h1 className="mb-2 text-xs font-medium text-gray-500">{password ? "비밀번호 찾기" : "아이디 찾기"}</h1>
+      <h1 className="mb-2 text-xs font-medium text-gray-500">{password ? t("비밀번호 찾기") : t("아이디 찾기")}</h1>
 
       <form method="post" onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-1">
         {isSubmitted ? (
           <div role="status" className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-gray-200 bg-gray-100/80 px-4 py-2 text-sm text-gray-700 animate-fadeIn motion-reduce:animate-none">
             <div className="min-w-0">
               <p>{mock
-                ? "데모에서 메일 요청을 완료했어요. 실제 메일은 발송되지 않아요."
+                ? t("데모에서 메일 요청을 완료했어요. 실제 메일은 발송되지 않아요.")
                 : password
-                  ? "해당 이메일로 가입된 계정이 있으면 비밀번호 재설정 코드를 보내드렸어요."
-                  : "해당 이메일로 가입된 계정이 있으면 아이디 안내 메일을 보내드렸어요."}</p>
-              {password && !mock && <p className="mt-1 text-xs">코드는 30분 동안 유효해요.</p>}
-              {!mock && <p className="mt-1 text-xs font-semibold text-blue-800">메일이 안 보이면 스팸함을 확인해 주세요.</p>}
+                  ? t("해당 이메일로 가입된 계정이 있으면 비밀번호 재설정 코드를 보내드렸어요.")
+                  : t("해당 이메일로 가입된 계정이 있으면 아이디 안내 메일을 보내드렸어요.")}</p>
+              {password && !mock && <p className="mt-1 text-xs">{t("코드는 30분 동안 유효해요.")}</p>}
+              {!mock && <p className="mt-1 text-xs font-semibold text-blue-800">{t("메일이 안 보이면 스팸함을 확인해 주세요.")}</p>}
             </div>
             <Check aria-hidden="true" size={18} className="text-teal-500 stroke-[2.5]" />
           </div>
         ) : (
           <div className="relative">
-            <label htmlFor="recovery-email" className="sr-only">이메일</label>
+            <label htmlFor="recovery-email" className="sr-only">{t("이메일")}</label>
             <TextInput
               id="recovery-email"
               name="email"
@@ -74,7 +75,7 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="가입하신 이메일을 입력해 주세요."
+              placeholder={t("가입하신 이메일을 입력해 주세요.")}
               disabled={isSubmitting}
               required
             />
@@ -82,7 +83,7 @@ export function RecoveryEmailForm({ kind }: { kind: "id" | "password" }) {
         )}
         {error && <p role="alert" className="pt-1 text-xs font-medium text-red-600">{error}</p>}
         <Button type="submit" disabled={isSubmitting || isSubmitted}>
-          {isSubmitting ? "요청 중..." : "이메일 전송"}
+          {isSubmitting ? t("요청 중...") : t("이메일 전송")}
         </Button>
       </form>
 

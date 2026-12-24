@@ -1,5 +1,6 @@
 "use client";
 
+import { getDateLocale, t } from "@/shared/i18n";
 import { CircleUserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -296,7 +297,7 @@ function MyProfilePage() {
     if (!apiRetryTarget || !reads || isApiRetrying.current) return;
     const snapshot = captureAuth();
     if (!snapshot.accessToken || snapshot.session?.id !== apiSessionId) {
-      throw new ApiAuthPreflightError("로그인 상태를 확인할 수 없습니다.");
+      throw new ApiAuthPreflightError(t("로그인 상태를 확인할 수 없습니다."));
     }
 
     isApiRetrying.current = true;
@@ -339,33 +340,27 @@ function MyProfilePage() {
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-gray-950">{displayProfile?.name}</h1>
               <p className="mt-1 text-sm text-gray-500">{displayProfile?.email}</p>
-              <p className="mt-1 text-xs text-gray-400">프린터는 한 번에 하나만 출력할 수 있어요.</p>
+              <p className="mt-1 text-xs text-gray-400">{t("프린터는 한 번에 하나만 출력할 수 있어요.")}</p>
             </div>
           </div>
 
-          <div className="grid shrink-0 gap-2 min-[360px]:grid-cols-3 sm:flex sm:flex-wrap">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <button
               type="button"
               onClick={() => router.push("/mypage?tab=printer")}
-              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-gray-950 transition-colors hover:bg-gray-50 sm:px-4"
-            >
-              프린터 관리
-            </button>
+              className="h-11 flex-auto sm:flex-none rounded-lg border border-gray-300 px-3 text-sm font-medium whitespace-nowrap text-gray-950 transition-colors hover:bg-gray-50 sm:px-4"
+            >{t("프린터 관리")}</button>
             <button
               type="button"
               onClick={logout}
-              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-gray-500 transition-colors hover:bg-gray-50 sm:px-4"
-            >
-              로그아웃
-            </button>
+              className="h-11 flex-auto sm:flex-none rounded-lg border border-gray-300 px-3 text-sm font-medium whitespace-nowrap text-gray-500 transition-colors hover:bg-gray-50 sm:px-4"
+            >{t("로그아웃")}</button>
             <button
               type="button"
               ref={deleteAccountButton}
               onClick={openDeleteConfirmation}
-              className="h-11 rounded-lg border border-gray-300 px-1 text-sm font-medium whitespace-nowrap text-red-500 transition-colors hover:bg-red-50 sm:px-4"
-            >
-              회원탈퇴
-            </button>
+              className="h-11 flex-auto sm:flex-none rounded-lg border border-gray-300 px-3 text-sm font-medium whitespace-nowrap text-red-500 transition-colors hover:bg-red-50 sm:px-4"
+            >{t("회원탈퇴")}</button>
           </div>
         </section>
 
@@ -391,8 +386,8 @@ function MyProfilePage() {
         {isMock && printTask?.persistenceWarning && (
           <p className="mt-2 text-sm text-gray-600" role="status">
             {printTask.persistenceWarning === "snapshot-removed"
-              ? "출력 상태를 저장하지 못했어요. 이 탭에서는 변경 사항이 유지되며, 새로고침하면 작업이 복원되지 않아요."
-              : "출력 상태를 저장하지 못했어요. 새로고침하면 이전 출력 상태가 다시 표시될 수 있어요."}
+              ? t("출력 상태를 저장하지 못했어요. 이 탭에서는 변경 사항이 유지되며, 새로고침하면 작업이 복원되지 않아요.")
+              : t("출력 상태를 저장하지 못했어요. 새로고침하면 이전 출력 상태가 다시 표시될 수 있어요.")}
           </p>
         )}
         {(printTask === null || printTask?.status === "EMPTY") && <EmptyPrintState />}
@@ -454,7 +449,7 @@ function MyProfilePage() {
           returnFocusRef={printDetailsButton}
           getFallbackFocusTargets={getPrintFocusFallback}
           modelUrl={getPrintModelUrl(selectedPrintTask)}
-          filamentRemaining={selectedPrintTask.filamentRemaining ?? "정보 없음"}
+          filamentRemaining={selectedPrintTask.filamentRemaining ?? t("정보 없음")}
           isCancelledWithStaleStatus={selectedPrintTask.id === staleCancelledPrintId}
           onClose={() => setSelectedPrintTask(null)}
           onCancel={async () => {
@@ -539,11 +534,11 @@ function PrintStatusSection({
 
   return (
     <section className="mt-12">
-      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold text-gray-950">내 출력</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold text-gray-950">{t("내 출력")}</h2>
       <DemoNotice isVisible={isMockModeEnabled()} className="mt-2">
-        <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
+        <p>{t("화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.")}</p>
       </DemoNotice>
-      {!isMockModeEnabled() && <p className="mt-2 text-sm text-gray-500">프린터 상태를 실시간으로 보여줘요.</p>}
+      {!isMockModeEnabled() && <p className="mt-2 text-sm text-gray-500">{t("프린터 상태를 실시간으로 보여줘요.")}</p>}
       {disconnectedText && (
         <p role="status" className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {disconnectedText}
@@ -571,7 +566,7 @@ function PrintStatusSection({
             type="button"
             ref={detailsButtonRef}
             onClick={onSelect}
-            aria-label={`${printTask.artworkName} 출력 현황 상세 보기`}
+            aria-label={t("{0} 출력 현황 상세 보기", printTask.artworkName)}
             className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5C7CFF]"
           >
             {content}
@@ -583,9 +578,7 @@ function PrintStatusSection({
               type="button"
               onClick={onRetry}
               className="rounded-xl border border-gray-300 px-4 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              다시 출력하기
-            </button>
+            >{t("다시 출력하기")}</button>
           </div>
         )}
       </article>
@@ -608,8 +601,8 @@ function PrintStatusCardContent({
 }) {
   const isCancelled = printTask.status === "CANCELLED" || printTask.status === "CANCELED";
   const badgeText = isFailed
-    ? isCancelled ? "출력 취소" : "출력 실패"
-    : isCompleted ? "출력 완료" : "출력 중";
+    ? isCancelled ? t("출력 취소") : t("출력 실패")
+    : isCompleted ? t("출력 완료") : t("출력 중");
   const badgeClass = isFailed
     ? "bg-red-50 text-red-500"
     : isCompleted ? "bg-emerald-50 text-emerald-500" : "bg-blue-50 text-blue-500";
@@ -625,7 +618,7 @@ function PrintStatusCardContent({
       </span>
       <span className="mt-4 block text-xl font-bold text-gray-950">{printTask.artworkName}</span>
       {printTask.modelVersion && (
-        <span className="mt-1 block text-xs text-gray-500">모델 버전 {printTask.modelVersion.id}</span>
+        <span className="mt-1 block text-xs text-gray-500">{t("모델 버전 {0}", printTask.modelVersion.id)}</span>
       )}
       <span className="mt-4 flex items-center justify-between gap-4">
         <span className="text-lg font-bold text-gray-950">{progress}%</span>
@@ -658,10 +651,10 @@ function canRetryApiPrint(status: PrintTask["status"]) {
 
 function getPrintFailureSummary(printTask: PrintTask) {
   const reason = printTask.failureReason ??
-    (printTask.status === "CANCELLED" || printTask.status === "CANCELED" ? "출력 취소" : "출력 실패");
+    (printTask.status === "CANCELLED" || printTask.status === "CANCELED" ? t("출력 취소") : t("출력 실패"));
   const stoppedAt = formatStoppedTime(printTask.stoppedAt);
 
-  return `${reason} · ${stoppedAt ? `${stoppedAt} 중단` : "중단 시각 정보 없음"}`;
+  return `${reason} · ${stoppedAt ? t("{0} 중단", stoppedAt) : t("중단 시각 정보 없음")}`;
 }
 
 function formatStoppedTime(value?: string) {
@@ -679,7 +672,7 @@ function formatStoppedTime(value?: string) {
     return value;
   }
 
-  return new Intl.DateTimeFormat("ko-KR", {
+  return new Intl.DateTimeFormat(getDateLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -696,13 +689,13 @@ function PrintLoadState({
   onRetry: () => void;
 }) {
   const message = {
-    auth: "로그인 상태를 확인하지 못했어요",
-    request: "출력 상태를 불러오지 못했어요",
+    auth: t("로그인 상태를 확인하지 못했어요"),
+    request: t("출력 상태를 불러오지 못했어요"),
   };
   return (
     <section className="mt-24 flex min-h-[315px] flex-col items-center justify-center rounded-2xl bg-[#f6f6f6] px-6 text-center">
       <h2 className="text-xl font-bold text-gray-950">
-        {error ? message[error] : "출력 상태를 불러오는 중이에요"}
+        {error ? message[error] : t("출력 상태를 불러오는 중이에요")}
       </h2>
       {error && (
         <button
@@ -710,9 +703,7 @@ function PrintLoadState({
           onClick={onRetry}
           disabled={isLoading}
           className="mt-8 h-12 rounded-lg border border-gray-300 bg-white px-6 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          다시 시도
-        </button>
+        >{t("다시 시도")}</button>
       )}
     </section>
   );
@@ -729,15 +720,15 @@ function CreatedDesignSection({
 }) {
   return (
     <section className="mt-14 pb-12">
-      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
-      {designs === null && <p role="status" className="mt-6 text-sm text-gray-500">디자인을 불러오는 중이에요.</p>}
+      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold text-gray-950">{t("내가 만든 디자인")}</h2>
+      {designs === null && <p role="status" className="mt-6 text-sm text-gray-500">{t("디자인을 불러오는 중이에요.")}</p>}
       <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
         {designs?.map((design) => (
           <button
             key={design.id}
             type="button"
             onClick={(event) => onSelect(design, event.currentTarget)}
-            aria-label={`${design.title} 상세 보기`}
+            aria-label={t("{0} 상세 보기", design.title)}
             className="overflow-hidden rounded-2xl border border-gray-300 bg-white text-left transition-shadow hover:shadow-md"
           >
             <div className="relative h-40 overflow-hidden bg-[#f6f6f6] p-3">
@@ -758,13 +749,13 @@ function CreatedDesignSection({
                 ].join(" ")}
               >
                 <span aria-hidden="true">•</span>
-                {design.isPublished ? "Feed 공개" : "비공개"}
+                {design.isPublished ? t("Feed 공개") : t("비공개")}
               </span>
             </div>
             <div className="border-t border-gray-100 px-5 py-4">
               <h3 className="truncate text-base font-bold text-gray-950">{design.title}</h3>
               <p className="mt-2 text-xs text-gray-400">
-                {design.createdAt} · {design.printCount > 0 ? `${design.printCount}회 출력` : "아직 출력 안 함"}
+                {design.createdAt} · {design.printCount > 0 ? t("{0}회 출력", design.printCount) : t("아직 출력 안 함")}
               </p>
             </div>
           </button>
@@ -777,23 +768,17 @@ function CreatedDesignSection({
 function EmptyPrintState() {
   return (
     <section className="mt-24 flex min-h-[315px] flex-col items-center justify-center rounded-2xl bg-[#f6f6f6] px-6 text-center">
-      <h2 className="text-xl font-bold text-gray-950">진행 중인 출력이 없어요</h2>
-      <p className="mt-3 text-sm text-gray-500">
-        직접 만들어도 되고, Feed에서 다른 사람이 만든 디자인을 골라도 돼요.
-      </p>
+      <h2 className="text-xl font-bold text-gray-950">{t("진행 중인 출력이 없어요")}</h2>
+      <p className="mt-3 text-sm text-gray-500">{t("직접 만들어도 되고, Feed에서 다른 사람이 만든 디자인을 골라도 돼요.")}</p>
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <Link
           href="/create"
           className="flex h-12 items-center justify-center rounded-lg bg-[#5a7bff] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
-        >
-          새 디자인 만들기
-        </Link>
+        >{t("새 디자인 만들기")}</Link>
         <Link
           href="/feed"
           className="flex h-12 items-center justify-center rounded-lg border border-gray-300 bg-white px-6 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50"
-        >
-          Feed에서 디자인 찾아보기
-        </Link>
+        >{t("Feed에서 디자인 찾아보기")}</Link>
       </div>
     </section>
   );

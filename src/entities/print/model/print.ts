@@ -1,3 +1,4 @@
+import { getDateLocale, t } from "@/shared/i18n";
 import { apiClient } from "@/shared/api";
 import type { AuthSnapshot } from "@/shared/api/auth";
 import {
@@ -12,7 +13,7 @@ import {
 } from "@/shared/mock/mock-data";
 
 export const PRINT_USER_ID = "demo-user";
-export const PRINT_ARTWORK_NAME = "육각형 연필꽂이";
+export const PRINT_ARTWORK_NAME = t("육각형 연필꽂이");
 
 export type PrintStatus =
   | "PRINTING"
@@ -70,9 +71,9 @@ function formatEndTime(value: unknown) {
   const text = String(value ?? "");
   const date = /^\d{4}-\d{2}-\d{2}T/.test(text) ? new Date(text) : null;
   if (!date || Number.isNaN(date.getTime())) return text;
-  const time = date.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const day = date.toDateString() === new Date().toDateString() ? "오늘" : `${date.getMonth() + 1}/${date.getDate()}`;
-  return `${day} ${time} 완료 예정`;
+  const time = date.toLocaleTimeString(getDateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = date.toDateString() === new Date().toDateString() ? t("오늘") : `${date.getMonth() + 1}/${date.getDate()}`;
+  return t("{0} {1} 완료 예정", day, time);
 }
 
 function normalizePrintTask(value: unknown): PrintTask | null {
@@ -109,7 +110,7 @@ function normalizePrintTask(value: unknown): PrintTask | null {
   return {
     id,
     userId: String(candidate.userId ?? PRINT_USER_ID),
-    artworkName: optionalString(candidate.artworkName)?.trim() || "디자인 이름 확인 불가",
+    artworkName: optionalString(candidate.artworkName)?.trim() || t("디자인 이름 확인 불가"),
     modelUrl: optionalString(candidate.modelUrl ?? candidate.stlUrl),
     printerName: optionalString(candidate.printerName),
     printingMethod: optionalString(candidate.printingMethod),
@@ -143,8 +144,8 @@ export function getPrinterDisconnectedText(task: Pick<PrintTask, "status" | "pri
   if (task.status !== "PRINTING" || task.printerReachable !== false) return null;
   const syncedAt = task.syncedAt ? Date.parse(task.syncedAt) : NaN;
   const minutes = Number.isFinite(syncedAt) ? Math.max(0, Math.round((now - syncedAt) / 60_000)) : null;
-  const when = minutes === null ? "마지막으로 받은" : minutes < 1 ? "방금 전" : `${minutes}분 전`;
-  return `프린터와 연결이 끊겼어요. 진행률과 남은 시간은 ${when} 상태예요. 출력은 프린터에서 계속되고 있을 수 있어요.`;
+  const when = minutes === null ? t("마지막으로 받은") : minutes < 1 ? t("방금 전") : t("{0}분 전", minutes);
+  return t("프린터와 연결이 끊겼어요. 진행률과 남은 시간은 {0} 상태예요. 출력은 프린터에서 계속되고 있을 수 있어요.", when);
 }
 
 const LAST_PRINT_KEY = "piston:last-print:v1:";
@@ -221,17 +222,17 @@ export type PrintEstimate =
 const finiteOrNull = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
 function decodePrintEstimate(value: unknown): PrintEstimate & { id: string } {
-  if (typeof value !== "object" || value === null) throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+  if (typeof value !== "object" || value === null) throw new Error(t("예상 시간 응답 형식이 올바르지 않습니다."));
   const data = value as Record<string, unknown>;
-  if (typeof data.id !== "string") throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+  if (typeof data.id !== "string") throw new Error(t("예상 시간 응답 형식이 올바르지 않습니다."));
   if (data.status === "done") {
     return { id: data.id, status: "done", estimatedSeconds: finiteOrNull(data.estimatedSeconds), filamentGrams: finiteOrNull(data.filamentGrams) };
   }
   if (data.status === "failed") {
-    return { id: data.id, status: "failed", message: typeof data.message === "string" ? data.message : "예상 시간을 계산하지 못했어요." };
+    return { id: data.id, status: "failed", message: typeof data.message === "string" ? data.message : t("예상 시간을 계산하지 못했어요.") };
   }
   if (data.status === "pending") return { id: data.id, status: "pending" };
-  throw new Error("예상 시간 응답 형식이 올바르지 않습니다.");
+  throw new Error(t("예상 시간 응답 형식이 올바르지 않습니다."));
 }
 
 /**
@@ -251,7 +252,7 @@ export async function estimatePrint(
   let result = await apiClient.post("/api/prints/estimate", body, { signal, decode: decodePrintEstimate });
   const deadline = Date.now() + timeoutMs;
   while (result.status === "pending") {
-    if (Date.now() > deadline) return { status: "failed", message: "예상 시간 계산이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요." };
+    if (Date.now() > deadline) return { status: "failed", message: t("예상 시간 계산이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요.") };
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, intervalMs);
       signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
@@ -264,11 +265,11 @@ export async function estimatePrint(
 /** 초를 "2일 16시간 17분"·"3시간 40분"·"25분" 형태로. 1분 미만은 "1분 미만". */
 export function formatPrintDuration(seconds: number) {
   const minutes = Math.round(seconds / 60);
-  if (minutes < 1) return "1분 미만";
+  if (minutes < 1) return t("1분 미만");
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;
-  return [days && `${days}일`, hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(" ");
+  return [days && t("{0}일", days), hours && t("{0}시간", hours), rest && t("{0}분", rest)].filter(Boolean).join(" ");
 }
 
 /** meshyTaskId가 있으면 그 Meshy 모델을, 없으면 artworkName으로 서버가 만든 모델을 출력한다. */
@@ -293,7 +294,7 @@ export async function createPrintTask(
   };
   const task = normalizePrintTask(await apiClient.post<unknown>("/api/prints", body));
   if (!task) {
-    throw new Error("출력 요청 응답 형식이 올바르지 않습니다.");
+    throw new Error(t("출력 요청 응답 형식이 올바르지 않습니다."));
   }
   rememberLastPrint(task);
   return task;
@@ -309,7 +310,7 @@ export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: A
 
       const task = normalizePrintTask(response);
       if (!task) {
-        throw new Error("출력 상태 응답 형식이 올바르지 않습니다.");
+        throw new Error(t("출력 상태 응답 형식이 올바르지 않습니다."));
       }
       if (task.status === "PRINTING") rememberLastPrint(task);
       return task;
@@ -378,7 +379,7 @@ export async function retryPrintTask(printTask: Pick<PrintTask, "id">, authSnaps
     await apiClient.post<unknown>(`/api/prints/${printTask.id}/retry`, undefined, { authSnapshot }),
   );
   if (!task) {
-    throw new Error("재출력 요청 응답 형식이 올바르지 않습니다.");
+    throw new Error(t("재출력 요청 응답 형식이 올바르지 않습니다."));
   }
   rememberLastPrint(task);
   return task;

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useId, type ReactNode } from "react";
 import type { PrintSettings } from "@/entities/print";
 
@@ -27,7 +28,7 @@ interface NumberField {
 const NUMBER_FIELDS: NumberField[] = [
   {
     key: "layerHeight",
-    label: "층 높이",
+    get label() { return t("층 높이"); },
     unit: "mm",
     min: 0.08,
     max: 0.32,
@@ -36,7 +37,7 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "infillDensity",
-    label: "채움 밀도",
+    get label() { return t("채움 밀도"); },
     unit: "%",
     min: 0,
     max: 100,
@@ -45,8 +46,8 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "wallLoops",
-    label: "벽 개수",
-    unit: "개",
+    get label() { return t("벽 개수"); },
+    get unit() { return t("개"); },
     min: 1,
     max: 10,
     step: 1,
@@ -54,8 +55,8 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "topLayers",
-    label: "윗면 층 수",
-    unit: "층",
+    get label() { return t("윗면 층 수"); },
+    get unit() { return t("층"); },
     min: 0,
     max: 20,
     step: 1,
@@ -63,8 +64,8 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "bottomLayers",
-    label: "바닥면 층 수",
-    unit: "층",
+    get label() { return t("바닥면 층 수"); },
+    get unit() { return t("층"); },
     min: 0,
     max: 20,
     step: 1,
@@ -72,7 +73,7 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "nozzleTemp",
-    label: "노즐 온도",
+    get label() { return t("노즐 온도"); },
     unit: "°C",
     min: 190,
     max: 240,
@@ -81,7 +82,7 @@ const NUMBER_FIELDS: NumberField[] = [
   },
   {
     key: "bedTemp",
-    label: "베드 온도",
+    get label() { return t("베드 온도"); },
     unit: "°C",
     min: 40,
     max: 80,
@@ -94,24 +95,17 @@ type HintKey = NumberKey | "infillPattern" | "brim" | "supportType" | "ironing";
 
 /** 설정마다 무엇이 바뀌는지 짧게 알려 준다. */
 const HINTS: Record<HintKey, string> = {
-  layerHeight:
-    "한 층의 두께예요. 얇을수록 표면이 매끈하지만 오래 걸려요. 0.12 고품질, 0.2 보통, 0.28 빠름.",
-  infillDensity:
-    "속을 채우는 정도예요. 장식품은 10~15%, 튼튼해야 하면 30% 이상을 써요.",
-  wallLoops:
-    "바깥 벽을 몇 줄로 쌓을지예요. 한 줄이 약 0.4mm이고, 늘리면 단단해져요.",
-  topLayers: "윗면을 덮는 층 수예요. 너무 적으면 윗면에 속 채움 무늬가 비쳐요.",
-  bottomLayers: "바닥을 덮는 층 수예요. 0이면 바닥이 뚫린 채로 출력돼요.",
-  nozzleTemp:
-    "필라멘트를 녹이는 온도예요. 층이 잘 안 붙으면 올리고, 실이 늘어지면 내려요.",
-  bedTemp: "바닥판 온도예요. 출력물이 판에서 떨어지거나 모서리가 휘면 올려요.",
-  infillPattern:
-    "속 채움 모양이에요. 자이로이드·큐빅은 모든 방향으로 튼튼하고, 번개는 가장 빠르지만 속이 거의 비어요.",
-  brim: "바닥 둘레에 얇은 테두리를 붙여 판에 잘 붙게 해요. 출력 뒤 손으로 떼어 내요.",
-  supportType:
-    "서포트 사용을 켜야 적용돼요. 트리는 가지처럼 받쳐 떼기 쉽고, 일반은 촘촘해 넓은 면을 잘 받쳐요.",
-  ironing:
-    "윗면을 노즐로 한 번 더 훑어 매끈하게 만들어요. 시간이 조금 늘어나요.",
+  get layerHeight() { return t("한 층의 두께예요. 얇을수록 표면이 매끈하지만 오래 걸려요. 0.12 고품질, 0.2 보통, 0.28 빠름."); },
+  get infillDensity() { return t("속을 채우는 정도예요. 장식품은 10~15%, 튼튼해야 하면 30% 이상을 써요."); },
+  get wallLoops() { return t("바깥 벽을 몇 줄로 쌓을지예요. 한 줄이 약 0.4mm이고, 늘리면 단단해져요."); },
+  get topLayers() { return t("윗면을 덮는 층 수예요. 너무 적으면 윗면에 속 채움 무늬가 비쳐요."); },
+  get bottomLayers() { return t("바닥을 덮는 층 수예요. 0이면 바닥이 뚫린 채로 출력돼요."); },
+  get nozzleTemp() { return t("필라멘트를 녹이는 온도예요. 층이 잘 안 붙으면 올리고, 실이 늘어지면 내려요."); },
+  get bedTemp() { return t("바닥판 온도예요. 출력물이 판에서 떨어지거나 모서리가 휘면 올려요."); },
+  get infillPattern() { return t("속 채움 모양이에요. 자이로이드·큐빅은 모든 방향으로 튼튼하고, 번개는 가장 빠르지만 속이 거의 비어요."); },
+  get brim() { return t("바닥 둘레에 얇은 테두리를 붙여 판에 잘 붙게 해요. 출력 뒤 손으로 떼어 내요."); },
+  get supportType() { return t("서포트 사용을 켜야 적용돼요. 트리는 가지처럼 받쳐 떼기 쉽고, 일반은 촘촘해 넓은 면을 잘 받쳐요."); },
+  get ironing() { return t("윗면을 노즐로 한 번 더 훑어 매끈하게 만들어요. 시간이 조금 늘어나요."); },
 };
 
 /** 입력 칸과 그 아래 설명. 설명은 aria-describedby로 입력 칸에 연결한다. */
@@ -135,18 +129,18 @@ function Field({
 }
 
 const INFILL_PATTERNS: [string, string][] = [
-  ["grid", "격자"],
-  ["gyroid", "자이로이드"],
-  ["honeycomb", "벌집"],
-  ["cubic", "큐빅"],
-  ["triangles", "삼각형"],
-  ["line", "직선"],
-  ["zig-zag", "지그재그"],
-  ["lightning", "번개(속을 거의 비움)"],
-  ["adaptivecubic", "적응형 큐빅"],
-  ["tri-hexagon", "삼각-육각"],
-  ["concentric", "동심원"],
-  ["3dhoneycomb", "3D 벌집"],
+  ["grid", t("격자")],
+  ["gyroid", t("자이로이드")],
+  ["honeycomb", t("벌집")],
+  ["cubic", t("큐빅")],
+  ["triangles", t("삼각형")],
+  ["line", t("직선")],
+  ["zig-zag", t("지그재그")],
+  ["lightning", t("번개(속을 거의 비움)")],
+  ["adaptivecubic", t("적응형 큐빅")],
+  ["tri-hexagon", t("삼각-육각")],
+  ["concentric", t("동심원")],
+  ["3dhoneycomb", t("3D 벌집")],
 ];
 
 export type PrintSettingsDraft = Partial<Record<NumberKey, string>> &
@@ -200,13 +194,8 @@ export function PrintSettingsFields({
   const hintId = (key: HintKey) => `${id}-${key}`;
   return (
     <details className="mt-4">
-      <summary className="cursor-pointer text-sm font-semibold">
-        세부 설정
-      </summary>
-      <p className="mt-1 text-xs text-gray-500">
-        빈칸은 흐리게 보이는 기본값으로 출력해요. 층을 얇게 하거나 채움·벽을
-        늘리면 더 오래 걸려요.
-      </p>
+      <summary className="cursor-pointer text-sm font-semibold">{t("세부 설정")}</summary>
+      <p className="mt-1 text-xs text-gray-500">{t("빈칸은 흐리게 보이는 기본값으로 출력해요. 층을 얇게 하거나 채움·벽을 늘리면 더 오래 걸려요.")}</p>
       <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
         {NUMBER_FIELDS.map((field) => (
           <Field
@@ -234,9 +223,7 @@ export function PrintSettingsFields({
           </Field>
         ))}
         <Field hintId={hintId("infillPattern")} hint={HINTS.infillPattern}>
-          <label className="flex flex-col gap-1 text-xs text-gray-600">
-            채움 패턴
-            <select
+          <label className="flex flex-col gap-1 text-xs text-gray-600">{t("채움 패턴")}<select
               aria-describedby={hintId("infillPattern")}
               value={draft.infillPattern ?? ""}
               onChange={(event) =>
@@ -244,7 +231,7 @@ export function PrintSettingsFields({
               }
               className={inputClass}
             >
-              <option value="">기본(격자)</option>
+              <option value="">{t("기본(격자)")}</option>
               {INFILL_PATTERNS.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -254,9 +241,7 @@ export function PrintSettingsFields({
           </label>
         </Field>
         <Field hintId={hintId("brim")} hint={HINTS.brim}>
-          <label className="flex flex-col gap-1 text-xs text-gray-600">
-            브림(바닥 테두리)
-            <select
+          <label className="flex flex-col gap-1 text-xs text-gray-600">{t("브림(바닥 테두리)")}<select
               aria-describedby={hintId("brim")}
               value={draft.brim ?? ""}
               onChange={(event) =>
@@ -267,18 +252,16 @@ export function PrintSettingsFields({
               }
               className={inputClass}
             >
-              <option value="">기본(자동)</option>
-              <option value="none">없음</option>
-              <option value="outer">바깥쪽</option>
+              <option value="">{t("기본(자동)")}</option>
+              <option value="none">{t("없음")}</option>
+              <option value="outer">{t("바깥쪽")}</option>
             </select>
           </label>
         </Field>
         <Field hintId={hintId("supportType")} hint={HINTS.supportType}>
           <label
             className={`flex flex-col gap-1 text-xs ${support ? "text-gray-600" : "text-gray-400"}`}
-          >
-            서포트 모양
-            <select
+          >{t("서포트 모양")}<select
               aria-describedby={hintId("supportType")}
               value={draft.supportType ?? ""}
               disabled={!support}
@@ -290,8 +273,8 @@ export function PrintSettingsFields({
               }
               className={inputClass}
             >
-              <option value="">기본(트리)</option>
-              <option value="normal">일반(격자)</option>
+              <option value="">{t("기본(트리)")}</option>
+              <option value="normal">{t("일반(격자)")}</option>
             </select>
           </label>
         </Field>
@@ -302,9 +285,7 @@ export function PrintSettingsFields({
               aria-describedby={hintId("ironing")}
               checked={draft.ironing ?? false}
               onChange={(event) => set({ ironing: event.target.checked })}
-            />
-            윗면 다림질(매끈하게)
-          </label>
+            />{t("윗면 다림질(매끈하게)")}</label>
         </Field>
       </div>
     </details>

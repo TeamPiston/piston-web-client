@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import type { ChatHistoryMessage } from "./types";
 
 /** 대화 기록을 계정별로 나눠 저장할 때 쓰는 키. 사용자 id가 그대로 남지 않게 해시한다. */
@@ -125,7 +126,7 @@ export function listConversations(
   return Array.from(conversations.values())
     .filter(({ id }) => !meta?.hidden.includes(id))
     .sort((a, b) => b.latest - a.latest)
-    .map(({ id, title }) => ({ id, title: meta?.titles[id] || title || "새 채팅" }));
+    .map(({ id, title }) => ({ id, title: meta?.titles[id] || title || t("새 채팅") }));
 }
 
 export function readConversationMarkers(scope?: string): ConversationMarker[] {

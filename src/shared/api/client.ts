@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import {
   blockUnverifiedAuth, captureAuth, clearStoredAuth, ensureAuthLockAccess, hasConfirmedAuthLock, isCurrentAuth,
   isResetAuthBlocked, isToken, updateApiAccessToken, type AuthSnapshot,
@@ -158,10 +159,10 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
       await waitForAuth(ensureAuthLockAccess(), requestOptions.signal);
     requestOptions.signal?.throwIfAborted();
     if (!canUseAuthLock || snapshot.storage.status === "unavailable") {
-      throw new ApiAuthPreflightError("로그인 상태를 확인할 수 없습니다.");
+      throw new ApiAuthPreflightError(t("로그인 상태를 확인할 수 없습니다."));
     }
     if (!isCurrentAuth(snapshot)) {
-      throw new ApiAuthPreflightError("로그인 계정이 변경되었습니다.");
+      throw new ApiAuthPreflightError(t("로그인 계정이 변경되었습니다."));
     }
   }
   if (snapshot?.accessToken) headers.set("Authorization", `Bearer ${snapshot.accessToken}`);
@@ -178,7 +179,7 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
   } catch (error) {
     if (requestOptions.signal?.aborted) throw error;
     // Browsers do not distinguish a CORS rejection from other network failures.
-    throw new ApiError("서버에 연결할 수 없습니다. 네트워크 연결 및 서버 설정을 확인해 주세요.", 0, null, "network");
+    throw new ApiError(t("서버에 연결할 수 없습니다. 네트워크 연결 및 서버 설정을 확인해 주세요."), 0, null, "network");
   }
   let data: unknown;
   try {
@@ -187,14 +188,14 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
     if (requestOptions.signal?.aborted) throw error;
     // Malformed error bodies must not hide HTTP status or bypass 401 handling.
     if (response.ok) {
-      throw new ApiError("API 응답 형식이 올바르지 않습니다.", response.status, null, "response");
+      throw new ApiError(t("API 응답 형식이 올바르지 않습니다."), response.status, null, "response");
     }
     data = null;
   }
 
   requestOptions.signal?.throwIfAborted();
   if (response.status === 401 && snapshot) {
-    if (isResetAuthBlocked(snapshot)) throw new ApiError("인증이 만료되었습니다.", response.status, data);
+    if (isResetAuthBlocked(snapshot)) throw new ApiError(t("인증이 만료되었습니다."), response.status, data);
     if (!retried && snapshot.session &&
       !/^\/(?:login|reissue|logout)\/?$/.test(new URL(url, "http://localhost").pathname)) {
       const method = (options.method ?? "GET").toUpperCase();
@@ -205,7 +206,7 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
       } catch (error) {
         // 쓰기 요청은 서버가 401로 거절한 것이 확실하므로, 결과를 모르는 실패로 바꾸지 않는다.
         if (isRead || !isTemporaryFailure(error)) throw error;
-        throw new ApiError("로그인을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", response.status, data);
+        throw new ApiError(t("로그인을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."), response.status, data);
       }
       // Only reads are automatically replayed. Paid or destructive requests are never repeated.
       if (renewed && isRead) {
@@ -218,18 +219,18 @@ async function request<T = unknown>(path: string, options: ApiRequestOptions<T> 
       // Ownership and the rejected token must be checked while holding the storage lock.
       await clearStoredAuth(snapshot, { redirect: true, requireSameAccessToken: true });
     }
-    throw new ApiError("인증이 만료되었습니다.", response.status, data);
+    throw new ApiError(t("인증이 만료되었습니다."), response.status, data);
   }
 
   if (!response.ok) {
-    throw new ApiError("API 요청에 실패했습니다.", response.status, data);
+    throw new ApiError(t("API 요청에 실패했습니다."), response.status, data);
   }
 
   if (decode) {
     try {
       return decode(data, response.status);
     } catch {
-      throw new ApiError("API 응답 형식이 올바르지 않습니다.", response.status, null, "response");
+      throw new ApiError(t("API 응답 형식이 올바르지 않습니다."), response.status, null, "response");
     }
   }
 

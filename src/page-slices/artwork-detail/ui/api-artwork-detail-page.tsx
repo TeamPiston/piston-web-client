@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { ArrowLeft, Download } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -56,8 +57,8 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
           <button
             type="button"
             onClick={handleBack}
-            aria-label="이전 페이지로 돌아가기"
-            title="이전 페이지로 돌아가기"
+            aria-label={t("이전 페이지로 돌아가기")}
+            title={t("이전 페이지로 돌아가기")}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-950 shadow-sm ring-1 ring-black/[0.04] transition hover:-translate-x-0.5 hover:shadow-md sm:h-12 sm:w-12"
           >
             <ArrowLeft
@@ -71,9 +72,7 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
             <p
               role="status"
               className="py-16 text-center text-sm text-gray-600"
-            >
-              작품을 불러오는 중이에요.
-            </p>
+            >{t("작품을 불러오는 중이에요.")}</p>
           )}
 
           {state.status === "error" && (
@@ -83,16 +82,14 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
             >
               <p>
                 {state.notFound
-                  ? "공개된 작품을 찾을 수 없어요."
-                  : "작품을 불러오지 못했어요."}
+                  ? t("공개된 작품을 찾을 수 없어요.")
+                  : t("작품을 불러오지 못했어요.")}
               </p>
               {state.notFound ? (
                 <Link
                   href="/feed"
                   className="font-semibold text-[#5a7bff] hover:underline"
-                >
-                  Feed로 돌아가기
-                </Link>
+                >{t("Feed로 돌아가기")}</Link>
               ) : (
                 <button
                   type="button"
@@ -101,9 +98,7 @@ export function ApiArtworkDetailPage({ id }: { id: string }) {
                     setReloadCount((count) => count + 1);
                   }}
                   className="rounded-lg bg-[#5b7fff] px-5 py-2 font-semibold text-white hover:bg-[#4a6ee5]"
-                >
-                  다시 시도
-                </button>
+                >{t("다시 시도")}</button>
               )}
             </div>
           )}
@@ -146,7 +141,7 @@ function ArtworkDetail({ artwork, onLikeChange }: {
               {artwork.title}
             </h1>
             <p className="mt-2 text-sm text-gray-400">
-              {artwork.author}(제작자){artwork.mine && " · 내가 공개한 작품"}
+              {artwork.author}{t("(제작자)")}{artwork.mine && t(" · 내가 공개한 작품")}
             </p>
           </div>
           {artwork.like && (
@@ -179,14 +174,14 @@ function ArtworkDetail({ artwork, onLikeChange }: {
         <div className="flex items-end justify-between gap-4">
           <p className="text-xs text-gray-500">
             {artwork.colored
-              ? "컬러 출력을 지원하는 모델이에요."
-              : "단색으로 출력하는 모델이에요."}
+              ? t("컬러 출력을 지원하는 모델이에요.")
+              : t("단색으로 출력하는 모델이에요.")}
           </p>
           <a
             href={artwork.stlUrl}
             download
-            aria-label="3D 모델 다운로드"
-            title="3D 모델 다운로드"
+            aria-label={t("3D 모델 다운로드")}
+            title={t("3D 모델 다운로드")}
             className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f0f0f0] text-gray-950 transition hover:bg-[#e5e5e5]"
           >
             <Download aria-hidden="true" className="h-5 w-5" />

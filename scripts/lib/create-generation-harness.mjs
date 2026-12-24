@@ -1,3 +1,4 @@
+import { i18n } from "./i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -137,6 +138,7 @@ export function createGenerationHarness({
     const loaded = { exports: {} };
     modules.set(path, loaded);
     const requireSource = (specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (Object.hasOwn(stubs, specifier)) return stubs[specifier];
       const target = specifier.startsWith("@/")
         ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(path), specifier);

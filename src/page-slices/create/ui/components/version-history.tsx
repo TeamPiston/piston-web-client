@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import Image from "next/image";
 import { Box, Sparkles } from "lucide-react";
 import type { DesignVersion } from "../../model/types";
@@ -21,11 +22,9 @@ export function VersionHistory({
 }: VersionHistoryProps) {
   return (
     <aside className="flex min-h-[420px] min-w-0 flex-col border-l border-gray-200 bg-white px-5 py-7 xl:min-h-0">
-      <h2 className="text-sm font-bold text-gray-950">버전</h2>
+      <h2 className="text-sm font-bold text-gray-950">{t("버전")}</h2>
       {!isGenerated ? (
-        <p className="mt-4 text-xs leading-5 text-gray-400">
-          아직 기록이 없어요. 디자인을 만들면 여기에 쌓여요.
-        </p>
+        <p className="mt-4 text-xs leading-5 text-gray-400">{t("아직 기록이 없어요. 디자인을 만들면 여기에 쌓여요.")}</p>
       ) : (
         <div className="mt-4 flex min-h-0 flex-col gap-3 xl:flex-1 xl:overflow-y-auto">
           {[...versions].reverse().map((version) => {
@@ -65,9 +64,7 @@ export function VersionHistory({
       )}
       {isGenerated && showAutosave && (
         <p className="mt-6 flex shrink-0 items-center gap-2 text-xs text-gray-400">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          수정할 때마다 자동으로 저장돼요.
-        </p>
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{t("수정할 때마다 자동으로 저장돼요.")}</p>
       )}
     </aside>
   );

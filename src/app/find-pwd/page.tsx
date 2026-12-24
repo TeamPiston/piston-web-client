@@ -1,5 +1,7 @@
-import type { Metadata } from "next";
+import { localizedTitle } from "@/shared/i18n/server";
 
-export const metadata: Metadata = { title: "비밀번호 찾기" };
+export function generateMetadata() {
+  return localizedTitle("비밀번호 찾기");
+}
 
 export { default } from "@/pages/find-pwd";

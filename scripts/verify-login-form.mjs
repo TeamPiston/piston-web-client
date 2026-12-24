@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { randomUUID } from "node:crypto";
@@ -97,6 +98,7 @@ if (!process.argv.includes("--child")) {
       const loaded = { exports: {} };
       modules.set(path, loaded);
       const require = (name) => {
+        if (name === "@/shared/i18n") return i18n;
         if (name === "react") return react;
         if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
         if (name === "next/navigation") return { usePathname: () => "/", useRouter: () => ({ push: (url) => routes.push(url), replace: (url) => routes.push(url) }) };
