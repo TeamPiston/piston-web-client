@@ -90,6 +90,7 @@ function MyProfilePage() {
   const getPrintFocusFallback = useCallback(() => [printSectionHeading.current], []);
   const [printTask, setPrintTask] = useState<PrintTask | null | undefined>(undefined);
   const [selectedPrintTask, setSelectedPrintTask] = useState<PrintTask | null>(null);
+  const [staleCancelledPrintId, setStaleCancelledPrintId] = useState<number | null>(null);
   const [isRetryModalOpen, setIsRetryModalOpen] = useState(false);
   const [apiRetryTarget, setApiRetryTarget] = useState<Pick<PrintTask, "id" | "artworkName"> | null>(null);
   const isApiRetrying = useRef(false);
@@ -454,10 +455,19 @@ function MyProfilePage() {
           getFallbackFocusTargets={getPrintFocusFallback}
           modelUrl={getPrintModelUrl(selectedPrintTask)}
           filamentRemaining={selectedPrintTask.filamentRemaining ?? "정보 없음"}
+          isCancelledWithStaleStatus={selectedPrintTask.id === staleCancelledPrintId}
           onClose={() => setSelectedPrintTask(null)}
           onCancel={async () => {
             const cancelled = await cancelPrintTask(selectedPrintTask.id);
-            setPrintTask(cancelled ?? await getCurrentPrintTask());
+            let nextPrintTask: PrintTask | null;
+            try {
+              nextPrintTask = cancelled ?? await getCurrentPrintTask();
+            } catch {
+              // 취소는 끝났으므로 취소 실패로 알리지 않는다. 최신 상태는 기존 3초 조회가 다시 받아 온다.
+              setStaleCancelledPrintId(selectedPrintTask.id);
+              return;
+            }
+            setPrintTask(nextPrintTask);
             setSelectedPrintTask(null);
             setPrintLoadError(null);
           }}

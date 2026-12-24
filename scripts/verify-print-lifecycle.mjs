@@ -1153,6 +1153,8 @@ async function verifyApiRetryFlow() {
   let reads = 0;
   const timeouts = new Map();
   const intervals = new Map();
+  const cancels = [];
+  let failReads = false;
   const document = { body: { style: {} }, hidden: false, addEventListener() {}, removeEventListener() {} };
   const runtime = await loadPrintRuntime({
     baseUrl: "https://mypage-retry.invalid",
@@ -1163,9 +1165,13 @@ async function verifyApiRetryFlow() {
           posts.push({ pathname, body: options.body, authorization: options.headers.get("Authorization"), resolve, reject });
         });
       }
+      if (options.method === "DELETE") {
+        return new Promise((resolve) => { cancels.push({ pathname, resolve }); });
+      }
       assert.equal(options.method, "GET");
       if (pathname === "/api/prints/current") {
         reads += 1;
+        if (failReads) return new Response(null, { status: 503 });
         return Response.json(current);
       }
       if (pathname !== "/api/prints/7111") {
@@ -1318,6 +1324,73 @@ async function verifyApiRetryFlow() {
     await settle();
     assert.equal(Boolean(cardRetry()), visible, status + " retry visibility");
   }
+  // 취소 결과와 이어진 상태 조회 결과를 나눠 안내한다.
+  const cancelFailed = "출력을 취소하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  const cancelledButStale = "출력을 취소했지만 최신 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.";
+  const detail = () => {
+    const element = named(render(), "PrintStatusDetailModal");
+    return element && run("modal", element);
+  };
+  const cancelButton = () => buttons(detail())[0];
+  unmount("modal");
+  unmount("page");
+  current = { id: 7116, artworkName: "Cancel fixture", status: "PRINTING" };
+  render();
+  await settle();
+  card().props.onSelect();
+
+  cancelButton().props.onClick();
+  await settle();
+  assert.equal(cancels.length, 1);
+  assert.equal(cancels[0].pathname, "/api/prints/7116");
+  const readsBeforeCancel = reads;
+  cancels[0].resolve(Response.json({ message: "Fixture" }, { status: 503 }));
+  await settle();
+  assert.equal(alert(detail()), cancelFailed, "A rejected cancel must stay a cancel failure");
+  assert.equal(reads, readsBeforeCancel, "A rejected cancel must not refresh");
+  assert.equal(cancelButton().props.disabled, false, "A rejected cancel can be tried again");
+
+  cancelButton().props.onClick();
+  await settle();
+  failReads = true;
+  cancels[1].resolve(new Response(null, { status: 204 }));
+  await settle();
+  assert.equal(alert(detail()), cancelledButStale, "A failed refresh must not be reported as a failed cancel");
+  assert.equal(cancelButton().props.disabled, true, "A cancelled print must not be cancelled again");
+  assert.equal(buttons(detail())[1].props.disabled, false, "The dialog must stay closable");
+  cancelButton().props.onClick();
+  await settle();
+  assert.equal(cancels.length, 2);
+
+  // 창을 닫았다 다시 열어도 같은 출력을 다시 취소할 수 없다.
+  buttons(detail())[1].props.onClick();
+  assert.equal(detail(), undefined);
+  unmount("modal");
+  card().props.onSelect();
+  assert.equal(cancelButton().props.disabled, true, "Reopening must keep the cancelled state");
+  assert.equal(alert(detail()), cancelledButStale);
+
+  // 다음 조회가 성공하면 최신 상태로 바뀐다.
+  failReads = false;
+  current = { id: 7116, artworkName: "Cancel fixture", status: "CANCELLED" };
+  await poll();
+  assert.equal(card().props.printTask.status, "CANCELLED");
+
+  unmount("modal");
+  unmount("page");
+  current = { id: 7117, artworkName: "Cancel fixture", status: "PRINTING" };
+  render();
+  await settle();
+  card().props.onSelect();
+  cancelButton().props.onClick();
+  await settle();
+  current = null;
+  cancels[2].resolve(new Response(null, { status: 204 }));
+  await settle();
+  assert.equal(detail(), undefined, "A complete cancel must close the dialog");
+  assert.equal(card(), undefined);
+  console.log("PASS MyPage reports a cancelled print separately from a failed status refresh; fake fetch, real HTTP=0");
+
   // 서버 값이 비었거나 0일 때 카드와 상세 모달이 같은 규칙으로 안내하는지 확인한다.
   const end = "오늘 23:47 완료 예정";
   for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText] of [
@@ -1524,7 +1597,6 @@ async function verifyFrontendContracts() {
     'href="/create"',
     'href="/feed"',
     "await cancelPrintTask(selectedPrintTask.id)",
-    "setPrintTask(cancelled ?? await getCurrentPrintTask())",
     "await retryPrintTask(printTask)",
   ]) {
     assert(myPageSource.includes(statement), "MyPage: missing contract: " + statement);
