@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { X } from "lucide-react";
 import { useState, type RefObject } from "react";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
@@ -28,10 +29,10 @@ interface PrintSettingsModalProps {
 }
 
 const printChecklist = [
-  "사용할 3D 프린터가 연결되어 있는지",
-  "사용할 필라멘트가 남아 있는지",
-  "디자인이 프린터 출력 규격에 맞는지",
-  "프린터에 이전 출력물이 남아 있지 않은지",
+  t("사용할 3D 프린터가 연결되어 있는지"),
+  t("사용할 필라멘트가 남아 있는지"),
+  t("디자인이 프린터 출력 규격에 맞는지"),
+  t("프린터에 이전 출력물이 남아 있지 않은지"),
 ];
 
 export function PrintSettingsModal({
@@ -74,19 +75,17 @@ export function PrintSettingsModal({
         className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
       >
         <div className="relative shrink-0 text-center">
-          <h2 id="print-settings-title" className="text-base font-bold text-gray-950">
-            출력 전 꼭 확인해 주세요
-          </h2>
+          <h2 id="print-settings-title" className="text-base font-bold text-gray-950">{t("출력 전 꼭 확인해 주세요")}</h2>
           <p id="print-settings-description" className={`mt-3 text-xs ${isMockMode ? "font-medium break-keep text-blue-800" : "text-gray-400"}`}>
             {isMockMode
-              ? "데모 출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다."
-              : "아래 항목을 확인한 뒤 출력을 시작해 주세요."}
+              ? t("데모 출력은 시뮬레이션이에요. 실제 프린터는 작동하지 않습니다.")
+              : t("아래 항목을 확인한 뒤 출력을 시작해 주세요.")}
           </p>
           <button
             type="button"
             onClick={onClose}
-            aria-label="출력 설정 닫기"
-            title="닫기"
+            aria-label={t("출력 설정 닫기")}
+            title={t("닫기")}
             className="absolute right-0 top-0 text-gray-400 transition-colors hover:text-gray-700"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -96,45 +95,41 @@ export function PrintSettingsModal({
         {/* 낮은 화면에서는 본문만 스크롤하고 아래 버튼은 항상 보이게 한다. */}
         <div className="-mx-5 mt-7 min-h-0 space-y-5 overflow-y-auto px-5 sm:-mx-7 sm:px-7">
           <fieldset className="min-w-0">
-            <legend className="mb-2 text-xs font-bold text-gray-950">출력할 프린터</legend>
+            <legend className="mb-2 text-xs font-bold text-gray-950">{t("출력할 프린터")}</legend>
             {isPrinterConnected ? (
               <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-gray-950">{printer?.name}</p>
-                  <p className="mt-1 truncate text-xs text-gray-400">
-                    {printer?.model} · {printer?.ipAddress} · 연결됨
-                  </p>
+                  <p className="mt-1 truncate text-xs text-gray-400">{t("{0} · {1} · 연결됨", printer?.model, printer?.ipAddress)}</p>
                 </div>
               </div>
             ) : (
               <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-gray-400" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-gray-950">연결된 프린터가 없어요</p>
+                  <p className="text-sm font-bold text-gray-950">{t("연결된 프린터가 없어요")}</p>
                   <p className="mt-1 text-xs break-keep text-gray-500">
-                    {isMockMode ? "데모 프린터를 등록해 출력을 체험할 수 있어요." : "프린터를 등록하면 바로 출력할 수 있어요."}
+                    {isMockMode ? t("데모 프린터를 등록해 출력을 체험할 수 있어요.") : t("프린터를 등록하면 바로 출력할 수 있어요.")}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenPrinterManagement}
                   className="shrink-0 rounded-lg bg-[#5a7bff] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4a6ee5]"
-                >
-                  프린터 등록
-                </button>
+                >{t("프린터 등록")}</button>
               </div>
             )}
           </fieldset>
 
           <fieldset disabled={!isPrinterConnected} className={!isPrinterConnected ? "opacity-40" : undefined}>
-            <legend className="mb-2 text-xs font-bold text-gray-950">출력 색상</legend>
+            <legend className="mb-2 text-xs font-bold text-gray-950">{t("출력 색상")}</legend>
             <div className="grid grid-cols-2 gap-2">
               <ColorModeOption
                 isSelected={colorMode === "color"}
                 disabled={!isPrinterConnected}
-                label="컬러"
-                description="여러 색 필라멘트 사용"
+                label={t("컬러")}
+                description={t("여러 색 필라멘트 사용")}
                 onSelect={() => setColorMode("color")}
               >
                 <span className="flex items-center gap-1">
@@ -150,8 +145,8 @@ export function PrintSettingsModal({
               <ColorModeOption
                 isSelected={colorMode === "monochrome"}
                 disabled={!isPrinterConnected}
-                label="흑백"
-                description="흰색과 검정만 사용"
+                label={t("흑백")}
+                description={t("흰색과 검정만 사용")}
                 onSelect={() => setColorMode("monochrome")}
               >
                 <span className="flex items-center gap-1">
@@ -160,9 +155,7 @@ export function PrintSettingsModal({
                 </span>
               </ColorModeOption>
             </div>
-            <p className="mt-2 text-[11px] text-gray-400">
-              흑백으로 출력하면 필라멘트를 바꿔 끼우지 않아도 돼요.
-            </p>
+            <p className="mt-2 text-[11px] text-gray-400">{t("흑백으로 출력하면 필라멘트를 바꿔 끼우지 않아도 돼요.")}</p>
           </fieldset>
 
           <div className={[
@@ -170,11 +163,11 @@ export function PrintSettingsModal({
             !isPrinterConnected && "opacity-40",
           ].filter(Boolean).join(" ")}>
             <div>
-              <p className="text-[10px] font-medium text-gray-400">예상 출력 시간</p>
+              <p className="text-[10px] font-medium text-gray-400">{t("예상 출력 시간")}</p>
               <p className="mt-2 text-base font-semibold text-gray-950">{estimatedPrintTime}</p>
             </div>
             <div>
-              <p className="text-[10px] font-medium text-gray-400">필라멘트 사용량</p>
+              <p className="text-[10px] font-medium text-gray-400">{t("필라멘트 사용량")}</p>
               <p className="mt-2 text-base font-semibold text-gray-950">
                 {filamentUsage.length} / {filamentUsage.weight}
               </p>
@@ -200,9 +193,7 @@ export function PrintSettingsModal({
               type="button"
               onClick={onClose}
               className="h-12 rounded-lg border border-gray-200 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50"
-            >
-              취소
-            </button>
+            >{t("취소")}</button>
             <button
               type="button"
               onClick={() => {
@@ -212,13 +203,11 @@ export function PrintSettingsModal({
               aria-disabled={isSubmitting || !isPrinterConnected}
               className="h-12 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5] aria-disabled:cursor-not-allowed aria-disabled:bg-gray-300"
             >
-              {isSubmitting ? "출력 시작 중..." : "출력 시작하기"}
+              {isSubmitting ? t("출력 시작 중...") : t("출력 시작하기")}
             </button>
           </div>
           {isSubmitting && (
-            <p role="status" className="mt-3 text-center text-xs font-medium text-gray-500">
-              출력 요청을 처리하고 있어요. 창을 닫아도 전송된 요청은 계속 처리될 수 있어요.
-            </p>
+            <p role="status" className="mt-3 text-center text-xs font-medium text-gray-500">{t("출력 요청을 처리하고 있어요. 창을 닫아도 전송된 요청은 계속 처리될 수 있어요.")}</p>
           )}
           {errorMessage && (
             <p className="mt-3 text-center text-xs font-medium text-red-500" role="alert">

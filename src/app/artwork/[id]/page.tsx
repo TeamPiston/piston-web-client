@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { localizedTitle } from "@/shared/i18n/server";
 import { notFound } from "next/navigation";
 import {
   getMockArtworkDetailById,
@@ -8,7 +8,9 @@ import { ProtectedRoute } from "@/features/auth-guard";
 import ArtworkDetailPage, { ApiArtworkDetailPage, MockOwnedArtworkPage } from "@/pages/artwork-detail";
 import { isMockModeEnabled, isMockOwnedDesignId } from "@/shared/mock/mock-data";
 
-export const metadata: Metadata = { title: "작품 상세" };
+export function generateMetadata() {
+  return localizedTitle("작품 상세");
+}
 
 interface ArtworkDetailRouteProps {
   params: Promise<{ id: string }>;

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { countValidatorCharacters } from "@/shared/lib/account-password-policy";
 import { TextInput, useNativeDialog } from "@/shared/ui";
@@ -39,10 +40,10 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
   const trimmedDescription = description.trim();
   const titleLength = countValidatorCharacters(trimmedTitle);
   const descriptionLength = countValidatorCharacters(trimmedDescription);
-  const titleError = isTitleMissing ? "제목을 입력해 주세요."
-    : titleLength > MAX_TITLE_LENGTH ? `제목은 ${MAX_TITLE_LENGTH}자 이내로 입력해 주세요.` : "";
+  const titleError = isTitleMissing ? t("제목을 입력해 주세요.")
+    : titleLength > MAX_TITLE_LENGTH ? t("제목은 {0}자 이내로 입력해 주세요.", MAX_TITLE_LENGTH) : "";
   const descriptionError = descriptionLength > MAX_DESCRIPTION_LENGTH
-    ? `설명은 ${MAX_DESCRIPTION_LENGTH}자 이내로 입력해 주세요.` : "";
+    ? t("설명은 {0}자 이내로 입력해 주세요.", MAX_DESCRIPTION_LENGTH) : "";
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -66,7 +67,7 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
       await onPublish({ title: trimmedTitle, ...(trimmedDescription ? { description: trimmedDescription } : {}) });
     } catch (cause) {
       const messages = getServerMessages(cause);
-      setErrors(messages.length > 0 ? messages : ["Feed에 공개하지 못했어요. 잠시 후 다시 시도해 주세요."]);
+      setErrors(messages.length > 0 ? messages : [t("Feed에 공개하지 못했어요. 잠시 후 다시 시도해 주세요.")]);
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
@@ -80,15 +81,13 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
       aria-labelledby={`${id}-heading`}
       className="m-auto max-h-[90dvh] w-[min(92vw,28rem)] flex-col overflow-hidden rounded-2xl bg-white p-6 text-left backdrop:bg-black/40 open:flex"
     >
-      <h2 ref={headingRef} id={`${id}-heading`} tabIndex={-1} className="shrink-0 text-lg font-bold outline-none">
-        Feed에 공개
-      </h2>
+      <h2 ref={headingRef} id={`${id}-heading`} tabIndex={-1} className="shrink-0 text-lg font-bold outline-none">{t("Feed에 공개")}</h2>
       <form noValidate onSubmit={(event) => void handleSubmit(event)} aria-busy={isSubmitting} className="flex min-h-0 flex-col">
         {/* 낮은 화면에서는 본문만 스크롤하고 아래 버튼은 항상 보이게 한다. */}
         <div className="-mx-6 mt-3 min-h-0 space-y-4 overflow-y-auto px-6 py-1">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <label htmlFor={`${id}-title`} className="text-sm text-gray-700">제목 (필수)</label>
+              <label htmlFor={`${id}-title`} className="text-sm text-gray-700">{t("제목 (필수)")}</label>
               <span id={`${id}-title-error`} aria-live="polite" className={FIELD_ERROR_CLASSES}>{titleError}</span>
             </div>
             <TextInput
@@ -96,7 +95,7 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
               id={`${id}-title`}
               value={title}
               onChange={(event) => { setTitle(event.target.value); setIsTitleMissing(false); }}
-              placeholder="작품 제목을 입력해 주세요."
+              placeholder={t("작품 제목을 입력해 주세요.")}
               autoComplete="off"
               readOnly={isSubmitting}
               required
@@ -108,7 +107,7 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <label htmlFor={`${id}-description`} className="text-sm text-gray-700">설명 (선택)</label>
+              <label htmlFor={`${id}-description`} className="text-sm text-gray-700">{t("설명 (선택)")}</label>
               <span id={`${id}-description-error`} aria-live="polite" className={FIELD_ERROR_CLASSES}>{descriptionError}</span>
             </div>
             <textarea
@@ -117,7 +116,7 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
               rows={4}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="작품을 소개해 주세요."
+              placeholder={t("작품을 소개해 주세요.")}
               readOnly={isSubmitting}
               aria-invalid={Boolean(descriptionError)}
               aria-describedby={`${descriptionError ? `${id}-description-error ` : ""}${id}-description-count`}
@@ -139,12 +138,10 @@ export function PublishArtworkDialog({ onClose, onPublish }: PublishArtworkDialo
             </div>
           )}
           <div className="flex justify-end gap-3">
-            <button type="button" onClick={close} disabled={isSubmitting} className="rounded-lg border px-3 py-2 disabled:opacity-50">
-              취소
-            </button>
+            <button type="button" onClick={close} disabled={isSubmitting} className="rounded-lg border px-3 py-2 disabled:opacity-50">{t("취소")}</button>
             <button type="submit" disabled={isSubmitting}
               className="rounded-lg bg-[#5a7bff] px-3 py-2 font-semibold text-white disabled:opacity-50">
-              {isSubmitting ? "공개 중..." : "공개하기"}
+              {isSubmitting ? t("공개 중...") : t("공개하기")}
             </button>
           </div>
         </div>

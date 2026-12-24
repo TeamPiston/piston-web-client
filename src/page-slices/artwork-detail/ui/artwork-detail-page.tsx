@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { ArrowLeft, Download } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,11 +22,11 @@ export { ApiArtworkDetailPage } from "./api-artwork-detail-page";
 
 const FALLBACK_STL_URL = "/pencil-holder.stl";
 const FALLBACK_FILAMENT_COLORS: FilamentColor[] = [
-  { name: "빨강", value: "#f04444" },
-  { name: "주황", value: "#ff7855" },
-  { name: "노랑", value: "#ffd166" },
-  { name: "초록", value: "#0dcc9a" },
-  { name: "파랑", value: "#5a7bff" },
+  { get name() { return t("빨강"); }, value: "#f04444" },
+  { get name() { return t("주황"); }, value: "#ff7855" },
+  { get name() { return t("노랑"); }, value: "#ffd166" },
+  { get name() { return t("초록"); }, value: "#0dcc9a" },
+  { get name() { return t("파랑"); }, value: "#5a7bff" },
 ];
 
 const getServerDesignVisibility = () => false;
@@ -43,8 +44,8 @@ export function MockOwnedArtworkPage({ designId }: { designId: string }) {
     <>
       <Header />
       <main className="mx-auto flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-        <h1 className="text-xl font-bold text-gray-950">공개된 디자인을 찾을 수 없어요.</h1>
-        <Link href="/feed" className="text-sm font-semibold text-[#5a7bff] hover:underline">Feed로 돌아가기</Link>
+        <h1 className="text-xl font-bold text-gray-950">{t("공개된 디자인을 찾을 수 없어요.")}</h1>
+        <Link href="/feed" className="text-sm font-semibold text-[#5a7bff] hover:underline">{t("Feed로 돌아가기")}</Link>
       </main>
     </>
   );
@@ -60,7 +61,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
   const stlUrl = artwork.stlUrl ?? FALLBACK_STL_URL;
   const description =
     artwork.description ??
-    artwork.title + "에 대한 상세 설명을 확인할 수 있는 작품입니다.";
+    artwork.title + t("에 대한 상세 설명을 확인할 수 있는 작품입니다.");
   const filamentColors =
     Array.isArray(artwork.filamentColors) && artwork.filamentColors.length > 0
       ? artwork.filamentColors
@@ -69,7 +70,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
     length: "12m",
     weight: "36g",
   };
-  const estimatedPrintTime = artwork.estimatedPrintTime ?? "1시간";
+  const estimatedPrintTime = artwork.estimatedPrintTime ?? t("1시간");
   const isQueued = printStatus === "PRINTING" && printJob?.title === artwork.title && printJob.stlUrl === stlUrl;
   const canSimulatePrint = isMockModeEnabled();
   const anotherPrintIsActive = hasActivePrint && !isQueued;
@@ -111,15 +112,15 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
             >
               {isQueued ? (
                 <>
-                  <p>출력이 시작되었습니다.</p>
-                  <p>마이페이지에서 출력 상황을 확인해 주세요!</p>
+                  <p>{t("출력이 시작되었습니다.")}</p>
+                  <p>{t("마이페이지에서 출력 상황을 확인해 주세요!")}</p>
                 </>
               ) : anotherPrintIsActive ? (
-                <p>이미 다른 출력 작업이 진행 중이에요. 마이페이지에서 확인해 주세요.</p>
+                <p>{t("이미 다른 출력 작업이 진행 중이에요. 마이페이지에서 확인해 주세요.")}</p>
               ) : (
                 <>
-                  <p>출력을 실패했습니다.</p>
-                  <p>주의 사항을 확인해 주세요.</p>
+                  <p>{t("출력을 실패했습니다.")}</p>
+                  <p>{t("주의 사항을 확인해 주세요.")}</p>
                 </>
               )}
             </div>
@@ -130,8 +131,8 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
           <button
           type="button"
           onClick={handleBack}
-          aria-label="이전 페이지로 돌아가기"
-          title="이전 페이지로 돌아가기"
+          aria-label={t("이전 페이지로 돌아가기")}
+          title={t("이전 페이지로 돌아가기")}
           className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-950 shadow-sm ring-1 ring-black/[0.04] transition hover:-translate-x-0.5 hover:shadow-md sm:h-12 sm:w-12"
         >
           <ArrowLeft className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
@@ -146,9 +147,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
                 <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
                   {artwork.title}
                 </h1>
-                <p className="mt-2 text-sm text-gray-400">
-                  {artwork.author}(제작자)
-                </p>
+                <p className="mt-2 text-sm text-gray-400">{t("{0}(제작자)", artwork.author)}</p>
               </div>
 
               <LikeButton key={artwork.id} artworkId={artwork.id} className="h-10 w-10 bg-white" />
@@ -160,7 +159,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
               disabled={!canSimulatePrint || hasActivePrint}
               className="mt-6 h-11 w-full rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition hover:bg-[#4a6ee5] active:scale-[0.99] disabled:cursor-default disabled:hover:bg-[#5a7bff]"
             >
-              {!canSimulatePrint ? "작품 출력 연동 준비 중" : hasActivePrint ? "출력 대기 중" : "출력하기"}
+              {!canSimulatePrint ? t("작품 출력 연동 준비 중") : hasActivePrint ? t("출력 대기 중") : t("출력하기")}
             </button>
           </div>
 
@@ -173,7 +172,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
 
             <div className="flex flex-col gap-3.5">
               <div className="flex flex-col gap-3">
-                <p className="text-xs font-medium text-gray-950">필요한 필라멘트 색상</p>
+                <p className="text-xs font-medium text-gray-950">{t("필요한 필라멘트 색상")}</p>
                 <div className="flex flex-wrap items-center gap-3">
                   {filamentColors.map((color) => (
                     <span
@@ -188,7 +187,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
               </div>
 
               <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-gray-950">필요한 필라멘트 사용량</p>
+                <p className="text-xs font-medium text-gray-950">{t("필요한 필라멘트 사용량")}</p>
                 <p className="text-lg font-bold tracking-normal text-gray-950">
                   {filamentUsage.length}
                   <span className="px-2 text-gray-300">|</span>
@@ -198,7 +197,7 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
 
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
                 <div className="flex flex-col gap-2">
-                  <p className="text-xs font-medium text-gray-950">예상 출력 시간</p>
+                  <p className="text-xs font-medium text-gray-950">{t("예상 출력 시간")}</p>
                   <p className="text-lg font-bold text-gray-950">
                     {estimatedPrintTime}
                   </p>
@@ -207,8 +206,8 @@ export default function ArtworkDetailPage({ artwork }: ArtworkDetailPageProps) {
                 <a
                   href={stlUrl}
                   download
-                  aria-label="3D 모델 다운로드"
-                  title="3D 모델 다운로드"
+                  aria-label={t("3D 모델 다운로드")}
+                  title={t("3D 모델 다운로드")}
                   className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f0f0f0] text-gray-950 transition hover:bg-[#e5e5e5]"
                 >
                   <Download aria-hidden="true" className="h-5 w-5" />

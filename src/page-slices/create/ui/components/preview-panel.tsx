@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Download, Minus, Move3d, Plus, RotateCw } from "lucide-react";
 import { Component, lazy, memo, Suspense, useState, type ReactNode, type RefObject } from "react";
 import type { ModelPaint } from "@/features/stl-viewer";
@@ -42,14 +43,12 @@ class ViewerChunkBoundary extends Component<
 
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-[28px] bg-[#f5f5f5] px-4 text-center text-sm text-gray-600">
-        <p role="alert">3D 뷰어를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.</p>
+        <p role="alert">{t("3D 뷰어를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.")}</p>
         <button
           type="button"
           onClick={this.props.onRetry}
           className="rounded-lg border border-gray-300 bg-white px-4 py-2 font-medium text-gray-950 hover:bg-gray-50"
-        >
-          다시 시도
-        </button>
+        >{t("다시 시도")}</button>
       </div>
     );
   }
@@ -88,9 +87,7 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
   return (
     <ViewerChunkBoundary key={attempt} onRetry={retryViewer}>
       <Suspense fallback={
-        <div role="status" className="grid h-full w-full place-items-center rounded-[28px] bg-[#f5f5f5] text-sm text-gray-600">
-          3D 미리보기를 준비하고 있어요.
-        </div>
+        <div role="status" className="grid h-full w-full place-items-center rounded-[28px] bg-[#f5f5f5] text-sm text-gray-600">{t("3D 미리보기를 준비하고 있어요.")}</div>
       }>
         <Viewer
           cameraDistance={cameraDistance}
@@ -136,10 +133,8 @@ export const PreviewPanel = memo(function PreviewPanel({
               printSuccessPhase === "fading" ? "opacity-0" : "opacity-100",
             ].join(" ")}
           >
-            <p className="font-semibold text-blue-600">출력이 시작되었습니다.</p>
-            <p className="font-semibold text-blue-600">
-              마이페이지에서 출력 상황을 확인해 주세요!
-            </p>
+            <p className="font-semibold text-blue-600">{t("출력이 시작되었습니다.")}</p>
+            <p className="font-semibold text-blue-600">{t("마이페이지에서 출력 상황을 확인해 주세요!")}</p>
           </div>
         )}
         {isGenerated ? (
@@ -149,15 +144,13 @@ export const PreviewPanel = memo(function PreviewPanel({
             recoverPreviewErrors={recoverPreviewErrors}
           >
             <div className="absolute left-1/2 bottom-4 flex whitespace-nowrap -translate-x-1/2 items-center gap-2 rounded-full bg-white px-4 py-2 text-xs text-gray-500 shadow-md ring-1 ring-black/[0.04]">
-              <Move3d className="h-4 w-4 text-gray-950" aria-hidden="true" />
-              드래그해서 돌려보세요
-            </div>
+              <Move3d className="h-4 w-4 text-gray-950" aria-hidden="true" />{t("드래그해서 돌려보세요")}</div>
             <div className="absolute bottom-4 right-4 flex flex-col overflow-hidden rounded-2xl bg-white shadow-md ring-1 ring-black/[0.06]">
               <button
                 type="button"
                 onClick={() => onZoom("in")}
-                aria-label="확대"
-                title="확대"
+                aria-label={t("확대")}
+                title={t("확대")}
                 className="flex h-10 w-10 items-center justify-center text-gray-950 transition-colors hover:bg-gray-50"
               >
                 <Plus className="h-5 w-5" aria-hidden="true" />
@@ -165,8 +158,8 @@ export const PreviewPanel = memo(function PreviewPanel({
               <button
                 type="button"
                 onClick={() => onZoom("out")}
-                aria-label="축소"
-                title="축소"
+                aria-label={t("축소")}
+                title={t("축소")}
                 className="flex h-10 w-10 items-center justify-center border-t border-gray-100 text-gray-950 transition-colors hover:bg-gray-50"
               >
                 <Minus className="h-5 w-5" aria-hidden="true" />
@@ -188,14 +181,14 @@ export const PreviewPanel = memo(function PreviewPanel({
           disabled={!onPrint || !isGenerated || isPrintBlocked || isPrintCheckFailed || isPrintStatusChecking}
           className="h-12 rounded-lg bg-[#5a7bff] text-sm font-semibold text-white transition-colors hover:bg-[#4a6ee5] disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-white"
         >
-          {isPrintStatusChecking ? "프린터 상태 확인 중..." : isGenerated ? (onPrint ? "출력하기" : "미리보기 전용") : "디자인을 생성해 주세요."}
+          {isPrintStatusChecking ? t("프린터 상태 확인 중...") : isGenerated ? (onPrint ? t("출력하기") : t("미리보기 전용")) : t("디자인을 생성해 주세요.")}
         </button>}
         {isGenerated ? (
           <a
             href={modelParams.stlUrl}
             download
-            aria-label="3D 모델 다운로드"
-            title="3D 모델 다운로드"
+            aria-label={t("3D 모델 다운로드")}
+            title={t("3D 모델 다운로드")}
             className="flex h-12 w-12 items-center justify-center rounded-lg border border-gray-200 text-[#5a7bff] transition-colors hover:bg-gray-50"
           >
             <Download className="h-5 w-5" aria-hidden="true" />
@@ -204,8 +197,8 @@ export const PreviewPanel = memo(function PreviewPanel({
           <button
             type="button"
             disabled
-            aria-label="3D 모델 다운로드 비활성화"
-            title="디자인 생성 후 다운로드할 수 있어요"
+            aria-label={t("3D 모델 다운로드 비활성화")}
+            title={t("디자인 생성 후 다운로드할 수 있어요")}
             className="flex h-12 w-12 items-center justify-center rounded-lg bg-gray-300 text-white"
           >
             <Download className="h-5 w-5" aria-hidden="true" />
@@ -214,29 +207,21 @@ export const PreviewPanel = memo(function PreviewPanel({
       </div>
       {isGenerated && isPrintCheckFailed && (
         <div className="mt-4 w-full max-w-[432px] text-center">
-          <p role="alert" className="text-sm leading-6 text-red-600">
-            현재 프린터 상태를 확인할 수 없어 출력을 시작할 수 없습니다
-          </p>
+          <p role="alert" className="text-sm leading-6 text-red-600">{t("현재 프린터 상태를 확인할 수 없어 출력을 시작할 수 없습니다")}</p>
           <button
             type="button"
             onClick={onRetryPrintCheck}
             disabled={isPrintBlocked || isPrintStatusChecking}
             className="mt-3 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-950 transition-colors hover:bg-gray-50"
           >
-            <RotateCw className={`h-4 w-4${isPrintStatusChecking ? " animate-spin" : ""}`} aria-hidden="true" />
-            다시 시도
-          </button>
+            <RotateCw className={`h-4 w-4${isPrintStatusChecking ? " animate-spin" : ""}`} aria-hidden="true" />{t("다시 시도")}</button>
         </div>
       )}
       <p className="mt-4 max-w-[432px] text-center text-xs leading-5 text-gray-400">
         {onPrint ? (
-          <>
-            생성한 디자인은 기본으로 비공개예요.
-            <br />
-            Feed에 올리려면 마이페이지에서 공개로 바꿔 주세요.
-          </>
-        ) : printAction ? "출력하기를 누르면 학교 3D 프린터에서 바로 출력돼요."
-          : !isGenerated ? "모델을 만들면 출력하거나 Feed에 공개할 수 있어요." : "이 화면에서는 미리보기와 다운로드만 제공해요."}
+          <>{t("생성한 디자인은 기본으로 비공개예요.")}<br />{t("Feed에 올리려면 마이페이지에서 공개로 바꿔 주세요.")}</>
+        ) : printAction ? t("출력하기를 누르면 학교 3D 프린터에서 바로 출력돼요.")
+          : !isGenerated ? t("모델을 만들면 출력하거나 Feed에 공개할 수 있어요.") : t("이 화면에서는 미리보기와 다운로드만 제공해요.")}
       </p>
     </section>
   );

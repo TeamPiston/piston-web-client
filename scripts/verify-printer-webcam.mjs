@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -46,7 +47,7 @@ function mountWebcam(props = {}) {
   new Script(outputText).runInNewContext({
     exports, AbortController, Date: FakeDate, document: { hidden: false },
     URL: { createObjectURL: () => "blob:" + ++blobs, revokeObjectURL: (url) => revoked.push(url) },
-    require: (name) => modules[name] ?? assert.fail("Unexpected import: " + name),
+    require: (name) => name === "@/shared/i18n" ? i18n : modules[name] ?? assert.fail("Unexpected import: " + name),
     setTimeout: (callback, delay) => { timer = { callback, delay }; return timer; },
     clearTimeout: () => { timer = undefined; },
   });

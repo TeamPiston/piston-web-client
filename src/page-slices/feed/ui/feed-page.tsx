@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useState } from "react";
 import { ArtworkCard, ArtworkCardSkeleton, listArtworks, type Artwork, type ArtworkLike } from "@/entities/artwork";
 import { EmptyResult, FeedSearchInput, useFeedSearch } from "@/features/feed-search";
@@ -65,7 +66,7 @@ export default function FeedPage() {
 
           {hasLoadError && (
             <div role="alert" className="py-12 text-center text-sm text-gray-600">
-              <p>작품을 불러오지 못했어요.</p>
+              <p>{t("작품을 불러오지 못했어요.")}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -74,14 +75,12 @@ export default function FeedPage() {
                   setReloadCount((count) => count + 1);
                 }}
                 className="mt-4 rounded-lg bg-[#5b7fff] px-5 py-2 font-semibold text-white hover:bg-[#4a6ee5]"
-              >
-                다시 시도
-              </button>
+              >{t("다시 시도")}</button>
             </div>
           )}
 
           {hasNoArtworks && (
-            <p role="status" className="py-12 text-center text-sm text-gray-600">아직 등록된 작품이 없어요.</p>
+            <p role="status" className="py-12 text-center text-sm text-gray-600">{t("아직 등록된 작품이 없어요.")}</p>
           )}
 
           {!hasLoadError && !hasNoArtworks && !hasEmptyResults && (

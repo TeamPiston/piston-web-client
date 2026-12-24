@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useState } from "react";
 import { listArtworks, publishArtwork, unpublishArtwork } from "@/entities/artwork";
 import { getServerMessages } from "../model/server-messages";
@@ -35,12 +36,12 @@ function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
   }, [meshyTaskId, reloadCount]);
 
   if (state.status === "loading") {
-    return <p role="status" className="mt-2 text-center text-xs text-gray-500">Feed 공개 상태를 확인하는 중이에요.</p>;
+    return <p role="status" className="mt-2 text-center text-xs text-gray-500">{t("Feed 공개 상태를 확인하는 중이에요.")}</p>;
   }
   if (state.status === "error") {
     return (
       <div className="mt-2 text-center">
-        <p role="alert" className="text-xs text-gray-500">Feed 공개 상태를 확인하지 못했어요.</p>
+        <p role="alert" className="text-xs text-gray-500">{t("Feed 공개 상태를 확인하지 못했어요.")}</p>
         <button
           type="button"
           onClick={() => {
@@ -48,9 +49,7 @@ function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
             setReloadCount((count) => count + 1);
           }}
           className="mt-2 h-10 w-full rounded-lg border border-[#5a7bff] text-sm font-semibold text-[#5a7bff] transition-colors hover:bg-[#5a7bff]/10 disabled:opacity-50"
-        >
-          다시 시도
-        </button>
+        >{t("다시 시도")}</button>
       </div>
     );
   }
@@ -67,16 +66,16 @@ function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
     setState({ ...ready, busy: true, message: undefined });
     try {
       await unpublishArtwork(ready.artworkId);
-      setState({ status: "ready", artworkId: null, busy: false, message: "Feed에서 내렸어요." });
+      setState({ status: "ready", artworkId: null, busy: false, message: t("Feed에서 내렸어요.") });
     } catch (cause) {
-      setState({ ...ready, busy: false, message: getServerMessages(cause).join(" ") || "Feed 공개 상태를 바꾸지 못했어요." });
+      setState({ ...ready, busy: false, message: getServerMessages(cause).join(" ") || t("Feed 공개 상태를 바꾸지 못했어요.") });
     }
   }
 
   /** 실패하면 창이 오류를 보여주도록 그대로 던진다. */
   async function publish(input: { title: string; description?: string }) {
     const artwork = await publishArtwork({ meshyTaskId, ...input });
-    setState({ status: "ready", artworkId: artwork.id, busy: false, message: "Feed에 공개했어요." });
+    setState({ status: "ready", artworkId: artwork.id, busy: false, message: t("Feed에 공개했어요.") });
     setIsDialogOpen(false);
   }
 
@@ -89,7 +88,7 @@ function PublishArtworkControls({ meshyTaskId }: { meshyTaskId: string }) {
         aria-pressed={published}
         className="h-10 w-full rounded-lg border border-[#5a7bff] text-sm font-semibold text-[#5a7bff] transition-colors hover:bg-[#5a7bff]/10 disabled:opacity-50"
       >
-        {published ? "Feed 공개 취소" : "Feed에 공개"}
+        {published ? t("Feed 공개 취소") : t("Feed에 공개")}
       </button>
       {ready.message && (
         <p role="status" className="mt-1 text-xs text-gray-600">

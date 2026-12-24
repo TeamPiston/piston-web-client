@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api";
 import type { ChatHistoryMessage, ChatHistoryOptions, ChatHistoryPage } from "@/entities/chat";
@@ -56,8 +57,8 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
     } catch (cause) {
       if (inFlight.current !== controller) return;
       errorMessage = cause instanceof ApiError && cause.status === 401
-        ? "로그인 상태를 확인한 뒤 채팅 기록을 다시 불러와 주세요."
-        : "채팅 기록을 불러오지 못했어요.";
+        ? t("로그인 상태를 확인한 뒤 채팅 기록을 다시 불러와 주세요.")
+        : t("채팅 기록을 불러오지 못했어요.");
     } finally {
       if (inFlight.current === controller) {
         inFlight.current = null;

@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 import { getChatHistory, getCreateAccountScope, type ChatHistoryOptions } from "@/entities/chat";
 import { generateImageTo3D, generateTextTo3D, getMeshyTaskStatus, listMeshyModels } from "@/features/generate-3d-model";
 import { sendChatMessage } from "@/features/send-chat-message";
@@ -22,10 +23,10 @@ export function bindCreateApi(sessionId: string, accountScope: string) {
   async function request<T>(signal: AbortSignal | undefined, send: (authSnapshot: AuthSnapshot) => Promise<T>) {
     signal?.throwIfAborted();
     const authSnapshot = captureSession(sessionId);
-    if (!authSnapshot) throw new ApiAuthPreflightError("로그인 세션을 확인할 수 없습니다.");
+    if (!authSnapshot) throw new ApiAuthPreflightError(t("로그인 세션을 확인할 수 없습니다."));
     const result = await send(authSnapshot);
     signal?.throwIfAborted();
-    if (!captureSession(sessionId)) throw new ApiError("로그인 세션이 변경되었습니다.", 401, null);
+    if (!captureSession(sessionId)) throw new ApiError(t("로그인 세션이 변경되었습니다."), 401, null);
     return result;
   }
 

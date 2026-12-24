@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -92,7 +93,7 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
         <Link
           ref={previewBoundsRef}
           href={detailHref}
-          aria-label={artwork.title + " 작품 상세 보기"}
+          aria-label={artwork.title + t(" 작품 상세 보기")}
           className="absolute inset-0 z-10 focus-visible:-outline-offset-2"
         />
         {thumbnailUrl ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useRouter } from "next/navigation";
 import { useCallback, useSyncExternalStore } from "react";
 import { useAuth } from "@/entities/session";
@@ -31,7 +32,7 @@ export default function CreatePage() {
 
   if (!isMock) {
     if (!isMounted || isRestoring) {
-      return <><Header /><p role="status" className="mx-auto py-10 text-sm text-gray-600">로그인 상태를 확인하는 중이에요.</p></>;
+      return <><Header /><p role="status" className="mx-auto py-10 text-sm text-gray-600">{t("로그인 상태를 확인하는 중이에요.")}</p></>;
     }
     if (isLoggedIn && user?.userId && apiSessionId) {
       return <AuthenticatedApiCreateWorkspace key={JSON.stringify([apiSessionId, user.userId])} userId={user.userId} sessionId={apiSessionId} startWithNewChat />;

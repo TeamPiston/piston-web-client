@@ -1,3 +1,4 @@
+import { t } from "@/shared/i18n";
 const EMAIL_PATTERN = /^[a-z0-9._%+-]+@(?:gsm\.hs\.kr|gmail\.com)$/i;
 const ID_PATTERN = /^[a-zA-Z0-9]+$/;
 
@@ -13,8 +14,8 @@ export function isValidEmail(email: string) {
 
 export function getIdRules(id: string) {
   return [
-    { label: "영문·숫자만", met: ID_PATTERN.test(id) },
-    { label: "4~12자", met: id.length >= 4 && id.length <= 12 },
+    { label: t("영문·숫자만"), met: ID_PATTERN.test(id) },
+    { label: t("4~12자"), met: id.length >= 4 && id.length <= 12 },
   ];
 }
 

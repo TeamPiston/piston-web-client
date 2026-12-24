@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useRef, useState, type RefObject } from "react";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
 import { PrinterWebcam } from "@/features/printer-webcam";
@@ -61,7 +62,7 @@ export function PrintStatusDetailModal({
     try {
       await onCancel();
     } catch {
-      setCancelError("출력을 취소하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setCancelError(t("출력을 취소하지 못했어요. 잠시 후 다시 시도해 주세요."));
     } finally {
       cancelling.current = false;
       setIsCancelling(false);
@@ -69,12 +70,12 @@ export function PrintStatusDetailModal({
   };
 
   const cancelMessage = isCancelledWithStaleStatus
-    ? "출력을 취소했지만 최신 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요."
+    ? t("출력을 취소했지만 최신 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.")
     : cancelError;
   const timeText = getPrintTimeText(printTask);
   const timeSummary = timeText.detail
     ? `${timeText.summary} (${timeText.detail})`
-    : timeText.summary || "출력이 완료됐어요.";
+    : timeText.summary || t("출력이 완료됐어요.");
 
   return (
     <dialog
@@ -92,7 +93,7 @@ export function PrintStatusDetailModal({
     >
       <section className="max-h-full w-full max-w-[480px] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
         <DemoNotice isVisible={isMock} className="mb-3">
-          <p>화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.</p>
+          <p>{t("화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.")}</p>
         </DemoNotice>
         <div className="relative flex h-[220px] items-center justify-center rounded-2xl bg-[#F7F7F8] p-5">
           {showLiveCamera ? (
@@ -122,7 +123,7 @@ export function PrintStatusDetailModal({
               ].join(" ")}
               aria-hidden="true"
             />
-            {isPrinting ? "출력 중" : "출력 완료"}
+            {isPrinting ? t("출력 중") : t("출력 완료")}
           </span>
         </div>
 
@@ -131,10 +132,10 @@ export function PrintStatusDetailModal({
             {printTask.artworkName}
           </h2>
           {printTask.modelVersion && (
-            <p className="mt-1 text-xs text-gray-500">모델 버전 {printTask.modelVersion.id}</p>
+            <p className="mt-1 text-xs text-gray-500">{t("모델 버전 {0}", printTask.modelVersion.id)}</p>
           )}
           <p id="print-status-detail-description" className="mt-1 text-xs text-gray-400">
-            {isPrinting ? `${progress}% 진행됨` : "출력이 완료됐어요."}
+            {isPrinting ? t("{0}% 진행됨", progress) : t("출력이 완료됐어요.")}
           </p>
         </div>
 
@@ -149,19 +150,19 @@ export function PrintStatusDetailModal({
 
         <dl className="mt-5 space-y-3 rounded-2xl bg-[#F7F7F8] p-4 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-gray-500">프린터 이름</dt>
+            <dt className="text-gray-500">{t("프린터 이름")}</dt>
             <dd className="text-right font-semibold text-gray-900">
-              {printTask.printerName || (isMock ? MOCK_ACCOUNT_SETTINGS.printerName : "정보 없음")}
+              {printTask.printerName || (isMock ? MOCK_ACCOUNT_SETTINGS.printerName : t("정보 없음"))}
             </dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-gray-500">출력 방식</dt>
+            <dt className="text-gray-500">{t("출력 방식")}</dt>
             <dd className="text-right font-semibold text-gray-900">
-              {printTask.printingMethod || (isMock ? "FDM" : "정보 없음")}
+              {printTask.printingMethod || (isMock ? "FDM" : t("정보 없음"))}
             </dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-gray-500">필라멘트 잔여량</dt>
+            <dt className="text-gray-500">{t("필라멘트 잔여량")}</dt>
             <dd className="text-right font-semibold text-gray-900">{filamentRemaining}</dd>
           </div>
         </dl>
@@ -180,7 +181,7 @@ export function PrintStatusDetailModal({
               disabled={!isPrinting || isCancelling || isCancelledWithStaleStatus}
               className="h-12 rounded-xl border border-red-200 bg-white text-sm font-medium text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isCancelling ? "취소 중..." : "출력 취소"}
+              {isCancelling ? t("취소 중...") : t("출력 취소")}
             </button>
           )}
           <button
@@ -189,9 +190,7 @@ export function PrintStatusDetailModal({
             onClick={handleClose}
             disabled={isCancelling}
             className="h-12 rounded-xl bg-[#5C7CFF] text-sm font-bold text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            확인
-          </button>
+          >{t("확인")}</button>
         </div>
       </section>
     </dialog>

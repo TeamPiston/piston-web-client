@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { randomUUID } from "node:crypto";
@@ -50,6 +51,7 @@ function load(relative) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const require = (name) => {
+    if (name === "@/shared/i18n") return i18n;
     if (name === "react") return { useRef(initial) {
       const index = cursor++;
       if (!(index in cells)) cells[index] = { current: initial };

@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -62,6 +63,7 @@ function modalHarness({ print = false, myPage = null } = {}) {
       fileName: modulePath,
     }).outputText;
     new Script(compiled, { filename: modulePath }).runInNewContext({ ...globals, exports, require(specifier) {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "@/shared/mock/mock-data") return { isMockModeEnabled: () => true };
       if (specifier === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
       if (specifier === "@/shared/ui/demo-notice") return { DemoNotice: "DemoNotice" };

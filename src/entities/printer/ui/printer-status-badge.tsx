@@ -1,3 +1,6 @@
+"use client";
+
+import { t } from "@/shared/i18n";
 import type { PrinterConnectionStatus } from "../model/printer";
 
 export function PrinterStatusBadge({ status }: { status: PrinterConnectionStatus }) {
@@ -12,8 +15,8 @@ export function PrinterStatusBadge({ status }: { status: PrinterConnectionStatus
     >
       <span aria-hidden="true">●</span>
       {status === "connected"
-        ? "연결됨"
-        : "연결 끊김"}
+        ? t("연결됨")
+        : t("연결 끊김")}
     </span>
   );
 }

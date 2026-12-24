@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMountedRef } from "@/shared/lib";
 import {
@@ -75,7 +76,7 @@ export function useCreateGeneration() {
     const hasCopyrightIssue = COPYRIGHT_KEYWORDS.some((keyword) =>
       normalizedPrompt.includes(keyword),
     );
-    const hasPrintIssue = !hasCopyrightIssue && ["얇게", "최대한 얇게", "얇은"].some(
+    const hasPrintIssue = !hasCopyrightIssue && [t("얇게"), t("최대한 얇게"), t("얇은")].some(
       (keyword) => prompt.includes(keyword),
     );
     const assistantMessageId = crypto.randomUUID();
@@ -99,7 +100,7 @@ export function useCreateGeneration() {
             id: assistantMessageId,
             role: "assistant",
             content:
-              "육각형 연필꽂이를 생성했어요. 높이와 바닥 지름을 조정하면서 원하는 형태로 다듬어 보세요.",
+              t("육각형 연필꽂이를 생성했어요. 높이와 바닥 지름을 조정하면서 원하는 형태로 다듬어 보세요."),
           };
 
     const userMessage: ChatMessage = {
@@ -161,7 +162,7 @@ export function useCreateGeneration() {
     autoFixedMessageIdsRef.current.add(messageId);
     const correction = createPrintCorrection(warningMessage.printWarning);
     const correctionMessages: ChatMessage[] = [
-      { id: crypto.randomUUID(), role: "user", content: "규격에 맞게 자동 수정" },
+      { id: crypto.randomUUID(), role: "user", content: t("규격에 맞게 자동 수정") },
       {
         id: crypto.randomUUID(),
         role: "assistant",

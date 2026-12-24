@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Center, OrbitControls, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
@@ -281,8 +282,8 @@ export function ArtworkModelPreview({
         <button
           type="button"
           onClick={handleFullscreen}
-          aria-label={isFullscreen ? "전체화면 닫기" : "전체화면으로 보기"}
-          title={isFullscreen ? "전체화면 닫기" : "전체화면으로 보기"}
+          aria-label={isFullscreen ? t("전체화면 닫기") : t("전체화면으로 보기")}
+          title={isFullscreen ? t("전체화면 닫기") : t("전체화면으로 보기")}
           className={[
             "absolute right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-gray-900 shadow-sm transition hover:bg-white",
             fullscreenButtonPosition === "top-right" ? "top-4" : "bottom-4",

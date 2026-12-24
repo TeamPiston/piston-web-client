@@ -1,7 +1,8 @@
+import { t } from "@/shared/i18n";
 const MIN_ACCOUNT_PASSWORD_LENGTH = 8;
 export const MAX_ACCOUNT_PASSWORD_LENGTH = 20;
 const MAX_ACCOUNT_PASSWORD_INPUT_LENGTH = 32;
-export const ACCOUNT_PASSWORD_GUIDANCE = `비밀번호는 ${MIN_ACCOUNT_PASSWORD_LENGTH}~${MAX_ACCOUNT_PASSWORD_LENGTH}자이며 특수문자를 1개 이상 포함해야 합니다.`;
+export const ACCOUNT_PASSWORD_GUIDANCE = t("비밀번호는 {0}~{1}자이며 특수문자를 1개 이상 포함해야 합니다.", MIN_ACCOUNT_PASSWORD_LENGTH, MAX_ACCOUNT_PASSWORD_LENGTH);
 
 const PASSWORD_SPECIAL_CHARACTERS = "{}[]/?.,;:|)*~`!^-_+<>@#$%&\\=('\"";
 
@@ -24,11 +25,11 @@ export function getAccountPasswordRules(value: string) {
   const length = countValidatorCharacters(value);
   return [
     {
-      label: `${MIN_ACCOUNT_PASSWORD_LENGTH}~${MAX_ACCOUNT_PASSWORD_LENGTH}자`,
+      label: t("{0}~{1}자", MIN_ACCOUNT_PASSWORD_LENGTH, MAX_ACCOUNT_PASSWORD_LENGTH),
       met: length >= MIN_ACCOUNT_PASSWORD_LENGTH && length <= MAX_ACCOUNT_PASSWORD_LENGTH,
     },
     {
-      label: "특수문자 1개 이상",
+      label: t("특수문자 1개 이상"),
       met: Array.from(value).some((character) => PASSWORD_SPECIAL_CHARACTERS.includes(character)),
     },
   ];

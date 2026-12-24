@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -148,7 +149,7 @@ export default function CreateWorkspace() {
 
     const imageNames = attachedImages.map((image) => image.name).join(", ");
     const userContent = imageNames
-      ? `${prompt || "참고 이미지를 바탕으로 디자인을 만들어 주세요."}\n참고 이미지: ${imageNames}`
+      ? t("{0}\n참고 이미지: {1}", prompt || t("참고 이미지를 바탕으로 디자인을 만들어 주세요."), imageNames)
       : prompt;
 
     if (!startGeneration({ prompt, userContent, images: attachedImages.map(({ file, name }) => ({ file, name })) })) {

@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { randomUUID, webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -279,6 +280,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
       clearTimeout(id) { timers.delete(id); },
     });
     entry((specifier) => {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "@/entities/chat") return {
         ...load(aliases["@/entities/chat"]), ...load("src/entities/chat/api/chat-history.ts"),
         ...load("src/entities/chat/model/conversations.ts"),

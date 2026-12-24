@@ -1,20 +1,21 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/entities/session";
 import { ApiError } from "@/shared/api";
 import { isMockModeEnabled, MOCK_LOGIN_CREDENTIALS, MOCK_USER_PROFILE } from "@/shared/mock/mock-data";
 
-const INVALID_CREDENTIALS = "아이디 또는 비밀번호가 올바르지 않습니다.";
-const RATE_LIMITED = "요청이 많아요. 잠시 후 다시 시도해 주세요.";
+const INVALID_CREDENTIALS = t("아이디 또는 비밀번호가 올바르지 않습니다.");
+const RATE_LIMITED = t("요청이 많아요. 잠시 후 다시 시도해 주세요.");
 
 function getLoginError(failure: unknown) {
   if (failure instanceof ApiError && failure.status === 401) return INVALID_CREDENTIALS;
   // 로그인 직후의 사용자 확인 실패는 원래 오류를 cause로 전달한다.
   const reason = failure instanceof Error && failure.cause instanceof ApiError ? failure.cause : failure;
   if (reason instanceof ApiError && reason.status === 429) return RATE_LIMITED;
-  return "로그인을 완료할 수 없습니다. 연결 상태를 확인하고 다시 시도해 주세요.";
+  return t("로그인을 완료할 수 없습니다. 연결 상태를 확인하고 다시 시도해 주세요.");
 }
 
 export function useLoginForm() {

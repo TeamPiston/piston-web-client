@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMountedRef } from "@/shared/lib";
 import { createPrintTask, getCurrentPrintTask, PRINT_ARTWORK_NAME, type PrintModelVersion, type PrintTask } from "@/entities/print";
@@ -171,7 +172,7 @@ export function useCreatePrintFlow({
       return;
     }
     if (printStartNeedsRecheckRef.current) {
-      setPrintStartError("이전 출력 요청의 처리 여부를 확인해야 해요. 요청 처리 후 창을 닫고 출력하기를 다시 눌러 주세요.");
+      setPrintStartError(t("이전 출력 요청의 처리 여부를 확인해야 해요. 요청 처리 후 창을 닫고 출력하기를 다시 눌러 주세요."));
       return;
     }
 
@@ -194,7 +195,7 @@ export function useCreatePrintFlow({
           return;
         }
 
-        setPrintStartError("출력 시작에 실패했어요. 잠시 후 다시 시도해 주세요.");
+        setPrintStartError(t("출력 시작에 실패했어요. 잠시 후 다시 시도해 주세요."));
       } finally {
         printStartInFlightEpochRef.current = null;
         if (isCurrentResponse(requestEpoch)) {

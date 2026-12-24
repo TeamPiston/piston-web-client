@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { createAuthLocks } from "./test-auth-locks.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -54,6 +55,7 @@ function harness(respond = async () => assert.fail("Unexpected fetch")) {
       fileName: file,
     }).outputText;
     const require = (name) => {
+      if (name === "@/shared/i18n") return i18n;
       assert.ok(name.startsWith("@/") || name.startsWith("."), "Unexpected import: " + name);
       const dependency = name.startsWith("@/") ? resolve(root, "src", name.slice(2)) : resolve(dirname(file), name);
       return load(dependency);

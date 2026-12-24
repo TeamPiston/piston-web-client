@@ -1,3 +1,4 @@
+import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,7 @@ function loadReactModule(relative, react) {
   }).outputText;
   const exports = {};
   new Script(compiled, { filename: modulePath }).runInNewContext({ exports, require(name) {
+    if (name === "@/shared/i18n") return i18n;
     assert.equal(name, "react");
     return react;
   } });
@@ -43,6 +45,7 @@ function renderPrintModal(isSubmitting, { isMockMode = false, isPrinterConnected
   new Script(modalSource, { filename: modalPath }).runInNewContext({
     exports,
     require(name) {
+      if (name === "@/shared/i18n") return i18n;
       if (name === "react") return react;
       if (name === "@/shared/mock/mock-data") return { isMockModeEnabled: () => isMockMode };
       if (name === "@/shared/ui") return loadReactModule("../src/shared/ui/use-native-dialog.ts", react);
@@ -251,6 +254,7 @@ function createHarness(context, initialOptions = {}) {
   new Script(source, { filename: path }).runInNewContext({
     exports,
     require(specifier) {
+      if (specifier === "@/shared/i18n") return i18n;
       if (specifier === "react") return react;
       if (specifier === "@/shared/lib") return loadReactModule("../src/shared/lib/use-mounted-ref.ts", react);
       assert.equal(specifier, "@/entities/print");

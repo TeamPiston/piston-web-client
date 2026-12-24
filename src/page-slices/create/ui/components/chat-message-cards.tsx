@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CopyrightWarning, PrintCorrection, PrintWarning } from "../../model/types";
@@ -24,8 +25,8 @@ export function AiLoadingCard() {
   return (
     <div className="flex justify-start">
       <CreateStatusCard busy>
-        <p className="font-semibold" role="status">3D 모델을 생성하고 있어요</p>
-        <p className="text-xs text-gray-400">데모 모델을 준비하고 있어요.</p>
+        <p className="font-semibold" role="status">{t("3D 모델을 생성하고 있어요")}</p>
+        <p className="text-xs text-gray-400">{t("데모 모델을 준비하고 있어요.")}</p>
       </CreateStatusCard>
     </div>
   );
@@ -67,9 +68,7 @@ export function PrintWarningCard({ isDisabled, onAutoFix, warning }: PrintWarnin
         onClick={onAutoFix}
         disabled={isDisabled}
         className="mt-3 h-11 w-full rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-950 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400"
-      >
-        규격에 맞게 자동 수정
-      </button>
+      >{t("규격에 맞게 자동 수정")}</button>
     </div>
   );
 }

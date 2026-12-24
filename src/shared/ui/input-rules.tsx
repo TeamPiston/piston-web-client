@@ -1,3 +1,6 @@
+"use client";
+
+import { t } from "@/shared/i18n";
 import { Check, Circle } from "lucide-react";
 
 export interface InputRule {
@@ -19,7 +22,7 @@ export function InputRules({ rules }: { rules: InputRule[] }) {
             ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={3} />
             : <Circle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           {label}
-          <span className="sr-only">{met ? " 충족" : " 미충족"}</span>
+          <span className="sr-only">{met ? t(" 충족") : t(" 미충족")}</span>
         </li>
       ))}
     </ul>

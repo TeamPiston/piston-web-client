@@ -1,3 +1,6 @@
+"use client";
+
+import { t } from "@/shared/i18n";
 import styles from "./print-illustration.module.css";
 
 // PISTON 로고(36×36)를 6배로 키워 출력판(y=330) 위에 올린다.
@@ -9,7 +12,7 @@ export function PrintIllustration() {
     <svg
       viewBox="0 0 480 400"
       role="img"
-      aria-label="3D 프린터가 PISTON 로고를 아래부터 채워 가는 그림"
+      aria-label={t("3D 프린터가 PISTON 로고를 아래부터 채워 가는 그림")}
       className="h-auto w-full"
     >
       <defs>

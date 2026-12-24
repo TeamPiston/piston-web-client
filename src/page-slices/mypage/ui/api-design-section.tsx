@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/shared/i18n";
 import { Box, ChevronLeft, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -26,7 +27,7 @@ export interface ApiDesign extends MeshyModel {
 export function toApiDesigns(models: MeshyModel[], artworks: PublishedArtwork[] | null): ApiDesign[] {
   return models.map((model, index) => {
     const artwork = artworks?.find(({ meshyTaskId }) => meshyTaskId === model.taskId);
-    return { ...model, title: artwork?.title || `버전 ${index + 1}`, published: artworks ? Boolean(artwork) : null };
+    return { ...model, title: artwork?.title || t("버전 {0}", index + 1), published: artworks ? Boolean(artwork) : null };
   }).reverse();
 }
 
@@ -40,7 +41,7 @@ function groupByChat(
       ...group,
       designs: group.designs.map((design, index) => ({
         ...design,
-        title: artworks?.find(({ meshyTaskId }) => meshyTaskId === design.taskId)?.title || `버전 ${index + 1}`,
+        title: artworks?.find(({ meshyTaskId }) => meshyTaskId === design.taskId)?.title || t("버전 {0}", index + 1),
       })),
     }));
 }
@@ -117,11 +118,11 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
 
   return (
     <section className="mt-14 pb-12">
-      <h2 className="text-xl font-bold text-gray-950">내가 만든 디자인</h2>
-      {state.status === "loading" && <p role="status" className="mt-6 text-sm text-gray-500">디자인을 불러오는 중이에요.</p>}
+      <h2 className="text-xl font-bold text-gray-950">{t("내가 만든 디자인")}</h2>
+      {state.status === "loading" && <p role="status" className="mt-6 text-sm text-gray-500">{t("디자인을 불러오는 중이에요.")}</p>}
       {state.status === "error" && (
         <div role="alert" className="mt-6 text-sm text-gray-600">
-          <p>디자인을 불러오지 못했어요.</p>
+          <p>{t("디자인을 불러오지 못했어요.")}</p>
           <button
             type="button"
             onClick={() => {
@@ -129,15 +130,12 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
               setReloadCount((count) => count + 1);
             }}
             className="mt-3 rounded-lg border border-gray-300 bg-white px-5 py-2 font-medium hover:bg-gray-50"
-          >
-            다시 시도
-          </button>
+          >{t("다시 시도")}</button>
         </div>
       )}
       {state.status === "ready" && allDesigns.length === 0 && (
-        <p className="mt-6 rounded-2xl border border-gray-300 bg-white px-5 py-4 text-sm text-gray-500">
-          아직 만든 디자인이 없어요.{" "}
-          <Link href="/create" className="font-semibold text-[#5a7bff]">새 디자인 만들기</Link>
+        <p className="mt-6 rounded-2xl border border-gray-300 bg-white px-5 py-4 text-sm text-gray-500">{t("아직 만든 디자인이 없어요.")}{" "}
+          <Link href="/create" className="font-semibold text-[#5a7bff]">{t("새 디자인 만들기")}</Link>
         </p>
       )}
       {openGroup && (
@@ -147,8 +145,7 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
             onClick={() => setGroupId(null)}
             className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white py-2 pl-2 pr-4 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />전체 채팅
-          </button>
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />{t("전체 채팅")}</button>
           <p className="min-w-0 truncate text-sm font-semibold text-gray-950">{openGroup.title}</p>
         </div>
       )}
@@ -163,8 +160,8 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
                   design={cover}
                   live={withoutThumbnail.includes(cover)}
                   title={group.title}
-                  label={`${group.title} 버전 보기`}
-                  badge={`버전 ${group.designs.length}개`}
+                  label={t("{0} 버전 보기", group.title)}
+                  badge={t("버전 {0}개", group.designs.length)}
                   highlighted={publishedCount > 0}
                   onClick={() => setGroupId(group.id)}
                 />
@@ -181,8 +178,8 @@ export function ApiDesignSection({ onPrintClose }: { onPrintClose: () => void })
                 design={design}
                 live={withoutThumbnail.includes(design)}
                 title={design.title}
-                label={`${design.title} 상세 보기`}
-                badge={design.published === null ? null : design.published ? "Feed 공개" : "비공개"}
+                label={t("{0} 상세 보기", design.title)}
+                badge={design.published === null ? null : design.published ? t("Feed 공개") : t("비공개")}
                 highlighted={design.published === true}
                 onClick={() => setSelectedId(design.taskId)}
               />
@@ -259,7 +256,7 @@ function ApiDesignDialog({ design, onClose }: { design: ApiDesign; onClose: () =
     >
       <div className="flex items-center justify-between gap-4">
         <h2 id={titleId} className="min-w-0 truncate text-lg font-bold text-gray-950">{design.title}</h2>
-        <button ref={closeButton} type="button" onClick={onClose} aria-label="닫기" className="shrink-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100">
+        <button ref={closeButton} type="button" onClick={onClose} aria-label={t("닫기")} className="shrink-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100">
           <X aria-hidden="true" className="h-5 w-5" />
         </button>
       </div>
