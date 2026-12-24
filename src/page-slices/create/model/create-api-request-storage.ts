@@ -16,7 +16,8 @@ interface RequestIdentity {
 }
 
 export type SavedCreateRequest = RequestIdentity & (
-  | { status: "uncertain" }
+  /** lastChatId: 보내기 직전에 받아 둔 마지막 채팅 id. 기록이 비어 있었으면 빈 문자열이다. */
+  | { status: "uncertain"; lastChatId?: string }
   | { status: SavedTaskStatus; taskId: string; authSessionId?: string }
 );
 
@@ -32,7 +33,10 @@ function isSavedCreateRequest(value: unknown): value is SavedCreateRequest {
     value.startedAt < 0 || !("status" in value)
   ) return false;
 
-  if (value.status === "uncertain") return Object.keys(value).length === 5;
+  if (value.status === "uncertain") {
+    if (!("lastChatId" in value)) return Object.keys(value).length === 5;
+    return Object.keys(value).length === 6 && value.kind === "chat" && typeof value.lastChatId === "string";
+  }
   const hasAuthSession = "authSessionId" in value;
   if (hasAuthSession && (
     (value.status !== "reauth-required" && value.status !== "reauth-required-conflict") ||
