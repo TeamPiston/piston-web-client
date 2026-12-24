@@ -3281,6 +3281,79 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   h.unmount();
 });
 
+test("a model stays out of every conversation until older history identifies its request", async () => {
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  // 첫 대화 → other 대화 → 다시 연 첫 대화 순서다. 모델의 요청은 아직 불러오지 않은 other 대화에 있다.
+  const saveMarkers = (localStorage) => localStorage.setItem("piston:create:conversations:v1:" + scope,
+    JSON.stringify([{ after: at(5), id: "other" }, { after: at(20), id: "first" }]));
+  const unknown = "older-model", confirmed = "first-model";
+  const { h, bound, localStorage } = apiHarness((address) => Response.json(address.searchParams.has("cursor")
+    ? { hasNext: false, nextCursor: null, chats: [
+      generationRow(1, "USER", "첫 질문", null), generationRow(2, "USER", "첫 모델", confirmed),
+      generationRow(6, "USER", "다른 모델", unknown)] }
+    : { hasNext: true, nextCursor: "21", chats: [generationRow(21, "USER", "최근 질문", null)] }),
+  undefined, () => Response.json([confirmed, unknown].map((id) => ({ taskId: id, modelUrl: url + "?id=" + id }))));
+  saveMarkers(localStorage);
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  let tree = render();
+  assert.equal(h.memoProps("PreviewPanel").isGenerated, false, "an unidentified model is not a first-conversation version");
+  assert(find(tree, ({ props }) => /아직 확인하지 못한 모델이 있어요/.test(props.children)));
+  button(tree, moreHistoryLabel).onClick();
+  await tick();
+  tree = render();
+  const labels = () => {
+    const found = [];
+    find(render(), ({ type, props }) => { if (type === "span" && /^버전 \d/.test(props.children)) found.push(props.children); });
+    return found;
+  };
+  assert.deepEqual(labels(), ["버전 1"]);
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url + "?id=" + confirmed);
+  assert.equal(h.memoProps("PreviewPanel").printAction.props.model.id, confirmed, "an identified model can be printed as before");
+  h.unmount();
+});
+
+test("a model identified after reopening its conversation keeps its print action", async () => {
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  const { h, bound, localStorage } = apiHarness((address) => Response.json(address.searchParams.has("cursor")
+    ? { hasNext: false, nextCursor: null, chats: [generationRow(6, "USER", "다른 모델", "older-model")] }
+    : { hasNext: true, nextCursor: "7", chats: [generationRow(7, "USER", "다른 질문", null), generationRow(21, "USER", "최근 질문", null)] }),
+  undefined, () => Response.json([{ taskId: "older-model", modelUrl: url }]));
+  localStorage.setItem("piston:create:conversations:v1:" + scope,
+    JSON.stringify([{ after: at(5), id: "other" }, { after: at(20), id: "newest" }]));
+  function FixtureModelAction() { return null; }
+  const render = () => h.renderBoundWorkspace(bound, scope, "session-a", FixtureModelAction);
+  render();
+  await tick();
+  assert.equal(find(render(), ({ props }) => /아직 확인하지 못한 모델/.test(props.children)), undefined,
+    "a conversation whose start is loaded cannot own the model");
+  find(render(), ({ props }) => props["aria-label"] === "대화 메뉴 열기").props.onClick();
+  find(render(), ({ type, props }) => type === "button" && props.children === "다른 질문").props.onClick();
+  assert(find(render(), ({ props }) => /아직 확인하지 못한 모델/.test(props.children)));
+  assert.equal(h.memoProps("PreviewPanel").printAction, undefined);
+  button(render(), moreHistoryLabel).onClick();
+  await tick();
+  render();
+  assert.equal(h.memoProps("PreviewPanel").modelParams.stlUrl, url);
+  assert.equal(h.memoProps("PreviewPanel").printAction.props.model.id, "older-model");
+  h.unmount();
+});
+
+test("an unloaded request belongs to the first conversation only when all older history does", () => {
+  const { conversationOfModel, draftConversation } = harness().conversations();
+  const meta = { titles: {}, hidden: [], requests: {}, models: {} };
+  const chats = [generationRow(10, "USER", "질문", null)];
+  const at = (second) => Date.parse(generationRow(second, "USER", "").createdAt);
+  assert.equal(conversationOfModel("m", chats, [], meta, false), "first");
+  assert.equal(conversationOfModel("m", chats, [{ after: at(10), id: "later" }], meta, false), "first");
+  assert.equal(conversationOfModel("m", chats, [{ after: at(9), id: "earlier" }], meta, false), null);
+  assert.equal(conversationOfModel("m", chats, [{ after: at(9), id: "earlier" }], meta, true), "first");
+  assert.equal(conversationOfModel("m", [], [draftConversation()], meta, false), "first");
+  assert.equal(conversationOfModel("m", [], [{ after: 0, id: "earlier" }], meta, false), null);
+});
+
 test("a delayed saved-model list cannot reauthorize an action after a new workspace task or unmount", async () => {
   let finish;
   const { h, bound, modelListRequests } = apiHarness(() => Response.json({
