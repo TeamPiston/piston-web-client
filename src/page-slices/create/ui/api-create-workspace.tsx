@@ -25,7 +25,7 @@ import { mergeCreateChatMessages } from "../model/create-chat-messages";
 import {
   conversationOfModel, currentConversation, groupChatsByConversation, listConversations, moveBoundary, openConversation,
   readConversationMarkers, readConversationMeta, saveConversationMarkers, saveConversationMeta, type ConversationMeta,
-  DRAFT_AFTER, draftConversation,
+  DRAFT_AFTER, draftConversation, FIRST_CONVERSATION,
 } from "@/entities/chat";
 import { readCreateIntent } from "../model/create-intent";
 import type { ChatMessage, DesignVersion, ResolvedArtworkModelParams } from "../model/types";
@@ -318,6 +318,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   // 불러온 것 중 가장 오래된 메시지가 지금 대화라면, 이 대화의 앞부분이 더 있을 수 있다.
   const oldestIsVisible = history.chats.length === 0 || visibleChats[0] === history.chats[0];
   const hasHistoryAction = Boolean(history.error) || (history.hasMore && oldestIsVisible);
+  const isHistoryComplete = !getHistory || history.isComplete;
   const [meta, setMeta] = useState(() => readConversationMeta(requestScope));
   const updateMeta = useCallback((change: (current: ConversationMeta) => ConversationMeta) => {
     setMeta((current) => {
@@ -373,9 +374,15 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
   const versions = useMemo(() => models
     .filter(({ id }) => id === recoveredModel ||
-      conversationOfModel(id, history.chats, markers, meta) === conversationId)
+      conversationOfModel(id, history.chats, markers, meta, isHistoryComplete) === conversationId)
     .map((version, index) => ({ ...version, label: "버전 " + (index + 1) })),
-  [models, history.chats, markers, meta, conversationId, recoveredModel]);
+  [models, history.chats, markers, meta, isHistoryComplete, conversationId, recoveredModel]);
+  // 이 대화의 앞부분을 아직 안 불러왔다면, 어느 대화인지 모르는 모델이 이 대화의 것일 수 있다.
+  const oldestLoaded = history.chats[0] ? Date.parse(history.chats[0].createdAt) : DRAFT_AFTER;
+  const mayHaveOlderChats = conversationId === FIRST_CONVERSATION ||
+    markers.some(({ after, id }) => id === conversationId && after < oldestLoaded);
+  const hasUnknownModel = mayHaveOlderChats && models.some(({ id }) => id !== recoveredModel &&
+    conversationOfModel(id, history.chats, markers, meta, isHistoryComplete) === null);
   const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
   const activeModelId = model?.id ?? "";
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
@@ -695,9 +702,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     saveConversationMarkers(requestScope, next);
     setMarkers(next);
     handleLeaveChat();
-    // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다.
-    const owned = models.map((item) => item.id)
-      .filter((taskId) => conversationOfModel(taskId, history.chats, next, meta) === id);
+    // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다. 아직 모르는 모델은 이 대화의 버전으로 밝혀진 뒤에만 보인다.
+    const owned = models.map((item) => item.id).filter((taskId) =>
+      [id, null].includes(conversationOfModel(taskId, history.chats, next, meta, isHistoryComplete)));
     if (owned.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
       for (const taskId of owned) previousConversationTasks.current.delete(taskId);
       modelActionReady.current = true;
@@ -1000,6 +1007,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
           selectedVersionId={activeModelId}
           onSelectVersion={selectPreviewModel}
           versions={versions}
+          emptyMessage={hasUnknownModel
+            ? "어느 채팅에서 만들었는지 아직 확인하지 못한 모델이 있어요. 이전 채팅 기록을 불러오면 확인할 수 있어요."
+            : undefined}
           showAutosave={false}
         />
       )}

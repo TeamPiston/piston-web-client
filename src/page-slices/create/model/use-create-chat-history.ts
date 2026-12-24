@@ -13,9 +13,10 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
     chats: ChatHistoryMessage[];
     pendingReplies: ChatMessage[];
     submittedInputs: SubmittedInput[];
-    nextCursor: string | null;
+    /** null이면 가장 오래된 기록까지 받았고, undefined면 아직 한 번도 받지 못했다. */
+    nextCursor: string | null | undefined;
     olderPageRevision: number;
-  }>({ chats: [], pendingReplies: [], submittedInputs: [], nextCursor: null, olderPageRevision: 0 });
+  }>({ chats: [], pendingReplies: [], submittedInputs: [], nextCursor: undefined, olderPageRevision: 0 });
   const [{ loading, error, isOlderPage }, setRequest] = useState({ loading: !!getHistory, error: "", isOlderPage: false });
   const inFlight = useRef<AbortController | null>(null);
   const requestedCursor = useRef<string | undefined>(undefined);
@@ -134,9 +135,9 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
   }
 
   return {
-    chats, pendingReplies, submittedInputs, appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
+    chats, pendingReplies, submittedInputs, appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, loading, error, hasMore: Boolean(nextCursor), isComplete: nextCursor === null, olderPageRevision, refreshLatest,
     olderPageNotice: isOlderPage ? (loading ? "" : error) : null,
-    loadMore: () => { if (nextCursor !== null) loadPage(nextCursor); },
+    loadMore: () => { if (nextCursor) loadPage(nextCursor); },
     retry: () => { loadPage(requestedCursor.current); },
   };
 }

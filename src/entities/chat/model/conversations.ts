@@ -52,13 +52,19 @@ export interface ConversationMeta {
 
 const META_PREFIX = "piston:create:conversation-meta:v1:";
 
-/** 만든 기록이 없으면 그 요청 메시지가 있는 대화, 그것도 없으면(불러오지 않은 옛 기록) 첫 대화로 본다. */
+/**
+ * 만든 기록이 없으면 그 요청 메시지가 있는 대화로 본다. 요청 메시지도 없으면 아직 불러오지 않은 옛 기록에 있을 수 있어,
+ * 그 옛 기록이 모두 첫 대화일 때만 첫 대화로 보고 아니면 null(아직 모름)을 돌려준다.
+ */
 export function conversationOfModel(
   taskId: string, chats: ChatHistoryMessage[], markers: ConversationMarker[], meta: ConversationMeta,
+  isHistoryComplete = true,
 ) {
   if (meta.models[taskId]) return meta.models[taskId];
   const request = chats.find((chat) => chat.role === "USER" && chat.jobId === taskId);
-  return request ? conversationOf(markers, request.createdAt) : FIRST_CONVERSATION;
+  if (request) return conversationOf(markers, request.createdAt);
+  const oldest = chats.reduce((time, chat) => Math.min(time, Date.parse(chat.createdAt)), DRAFT_AFTER);
+  return isHistoryComplete || markers.every((marker) => marker.after >= oldest) ? FIRST_CONVERSATION : null;
 }
 
 export function readConversationMeta(scope?: string): ConversationMeta {
