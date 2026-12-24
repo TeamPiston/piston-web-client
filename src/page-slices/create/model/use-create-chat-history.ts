@@ -105,6 +105,15 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
     }));
   }, []);
 
+  /** 접수 여부를 몰랐던 입력이 서버 기록에 있으면 그 메시지로 바꾼다. */
+  const confirmInput = useCallback((inputId: string, chatId: string) => {
+    setHistory((previous) => ({
+      ...previous,
+      submittedInputs: reconcileSubmittedInputs(previous.submittedInputs.map((input) =>
+        input.message.id === inputId ? { ...input, canonicalId: chatId } : input), previous.chats),
+    }));
+  }, []);
+
   const markInput = useCallback((inputId: string, deliveryNote: string) => {
     setHistory((previous) => ({
       ...previous,
@@ -134,7 +143,7 @@ export function useCreateChatHistory(getHistory?: GetCreateHistory) {
   }
 
   return {
-    chats, pendingReplies, submittedInputs, appendInput, appendReply, acknowledgeModel, markInput, clearLocalInputs, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
+    chats, pendingReplies, submittedInputs, appendInput, appendReply, acknowledgeModel, confirmInput, markInput, clearLocalInputs, loading, error, hasMore: nextCursor !== null, olderPageRevision, refreshLatest,
     olderPageNotice: isOlderPage ? (loading ? "" : error) : null,
     loadMore: () => { if (nextCursor !== null) loadPage(nextCursor); },
     retry: () => { loadPage(requestedCursor.current); },

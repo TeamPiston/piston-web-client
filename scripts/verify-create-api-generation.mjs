@@ -1449,7 +1449,7 @@ test("remount restores a still-unconfirmed chat and blocks a duplicate POST in t
   assert.match(role(tree, "status").children, /이전 요청 상태를 확인/);
   assert.equal(element(tree, "textarea").disabled, true);
   tree = h.renderWorkspace();
-  assert.match(role(tree, "alert").children, /중복을 방지하기 위해 새 요청을 제한/);
+  assert.match(role(tree, "alert").children, /접수됐는지 확인할 수 없습니다.*중복될 수 있어요/);
   element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "Another chat" } });
   element(h.renderWorkspace(), "form").onSubmit(formEvent());
   assert.equal(JSON.parse(h.storage.getItem(chatStorageKey)).kind, "chat");
@@ -2225,6 +2225,110 @@ test("a failed fetch retains the paid chat lock across remount without resending
   h.advance(30000);
   assert.equal(requests.filter(({ options }) => options.method === "POST").length, 1);
   assert.equal(h.storage.getItem(chatStorageKey), lock);
+});
+
+// 채팅 POST는 답하지 않고, 저장 여부는 rows로만 드러난다.
+function unansweredChatServer() {
+  const server = { rows: [historyRow(1), historyRow(2)], posts: 0 };
+  const { h, render } = apiHarness((_, options) => {
+    if (options.method === "GET") return historyPage([...server.rows]);
+    server.posts++;
+    return new Promise(() => {});
+  });
+  Object.assign(server, {
+    h, render,
+    async settle() { render(); await tick(); render(); await tick(); render(); },
+    async send(message) {
+      element(render(), "textarea").onChange({ currentTarget: { value: message } });
+      element(render(), "form").onSubmit(formEvent());
+      await server.settle();
+    },
+    lock: () => h.storage.getItem(chatStorageKey),
+    contents: () => { render(); return Array.from(h.memoProps("ChatMessageList").messages, ({ content }) => content); },
+    warned: () => !!find(render(), ({ props }) => /전송을 한 번 더 눌러/.test(props.children)),
+  });
+  return server;
+}
+
+test("returning after leaving an unanswered chat unlocks once history shows the saved message", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("답변 전에 떠난 질문");
+  assert.equal(server.posts, 1);
+  assert.doesNotMatch(server.lock(), /답변 전에/, "the message text is never stored");
+  server.h.unmount();
+  server.rows.push({ ...historyRow(3), message: "답변 전에 떠난 질문" });
+  await server.settle();
+  assert.equal(server.lock(), null);
+  assert.equal(role(server.render(), "alert"), undefined);
+  assert.deepEqual(server.contents(), ["History 1", "History 2", "답변 전에 떠난 질문"]);
+  await server.send("다음 질문");
+  assert.equal(server.posts, 2);
+});
+
+test("stopping an unanswered chat that was saved unlocks and keeps one bubble", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("중단할 질문");
+  server.rows.push({ ...historyRow(3), message: "중단할 질문" });
+  button(server.render(), "대기 중단").onClick();
+  await server.settle();
+  assert.equal(server.lock(), null);
+  assert.deepEqual(server.contents(), ["History 1", "History 2", "중단할 질문"]);
+});
+
+test("an unconfirmed chat is sent again only after the duplicate warning and a second submission", async () => {
+  const server = unansweredChatServer();
+  await server.settle();
+  await server.send("사라진 질문");
+  server.h.unmount();
+  server.rows.push({ ...historyRow(3), jobId: "other-task" }, historyRow(4));
+  await server.settle();
+  const lock = server.lock();
+  assert.equal(JSON.parse(lock).status, "uncertain", "a generation request does not confirm the chat");
+  assert.match(role(server.render(), "alert").children, /중복될 수 있어요/);
+  assert.equal(server.warned(), false);
+
+  await server.send("다시 보낼 질문");
+  element(server.render(), "form").onSubmit(formEvent());
+  assert.equal(server.posts, 1, "an accidental double press is not a confirmation");
+  assert.equal(server.warned(), true);
+  assert.equal(server.lock(), lock);
+  assert.equal(element(server.render(), "textarea").value, "다시 보낼 질문");
+  server.h.advance(1000);
+  element(server.render(), "form").onSubmit(formEvent());
+  await server.settle();
+  assert.equal(server.posts, 2);
+  assert.equal(server.warned(), false);
+  assert.notEqual(JSON.parse(server.lock()).id, JSON.parse(lock).id);
+});
+
+test("an older saved chat lock without a baseline can still be released by the user", async () => {
+  const server = unansweredChatServer();
+  server.h.storage.setItem(chatStorageKey,
+    JSON.stringify({ version: 1, id: "old-lock", kind: "chat", startedAt: 0, status: "uncertain" }));
+  await server.settle();
+  assert(server.lock());
+  await server.send("새 질문");
+  server.h.advance(1000);
+  element(server.render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(server.posts, 1);
+});
+
+test("releasing a chat never releases an uncertain 3D generation", () => {
+  const h = harness();
+  const flow = h.flow();
+  flow.submit(textAction, "1");
+  flow.stop();
+  const lock = h.storage.getItem(storageKey);
+  assert.equal(JSON.parse(lock).status, "uncertain");
+  assert.equal(Object.hasOwn(JSON.parse(lock), "lastChatId"), false);
+  assert.equal(flow.unconfirmedChat(), null);
+  assert.equal(flow.releaseChat(), false);
+  assert.equal(flow.submit(textAction), false);
+  assert.equal(h.storage.getItem(storageKey), lock);
+  assert.equal(h.calls.length, 1);
 });
 
 test("a regular Meshy 404 leaves a GET recovery action and permits a separate paid chat", async () => {

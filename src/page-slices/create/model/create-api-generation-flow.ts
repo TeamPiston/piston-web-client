@@ -368,6 +368,17 @@ export function createApiGenerationFlow(
     }
   }
 
+  /** 접수 여부를 모르는 채팅만 돌려준다. 3D 생성의 잠금은 중복 과금을 막기 위해 여기서 다루지 않는다. */
+  function unconfirmedChat() {
+    if (active || state.phase !== "uncertain") return null;
+    try {
+      const request = storage.read();
+      return request?.kind === "chat" && request.status === "uncertain" ? request : null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     setAccountVerifier(verifier?: GetVerifiedCreateAccountScope) {
       getVerifiedAccountScope = verifier;
@@ -378,7 +389,14 @@ export function createApiGenerationFlow(
       return () => { listeners.delete(listener); };
     },
     restore,
-    submit(action: CreateApiAction) {
+    unconfirmedChat,
+    releaseChat() {
+      const request = unconfirmedChat();
+      if (!request || !persist(request.id, null)) return false;
+      publish({ phase: "idle" });
+      return true;
+    },
+    submit(action: CreateApiAction, lastChatId?: string) {
       if (!transport || active || (channel && requestChannel(action.kind) !== channel) ||
         !canSubmitCreateApiAction(state) || !hasVerifiedAccount()) return false;
       let request: SavedCreateRequest;
@@ -388,7 +406,10 @@ export function createApiGenerationFlow(
           publish(restoredState(previous));
           return false;
         }
-        request = { version: 1, id: crypto.randomUUID(), kind: action.kind, startedAt: Date.now(), status: "uncertain" };
+        request = {
+          version: 1, id: crypto.randomUUID(), kind: action.kind, startedAt: Date.now(), status: "uncertain",
+          ...(action.kind === "chat" && lastChatId !== undefined ? { lastChatId } : {}),
+        };
       } catch {
         storageUnavailable();
         return false;
