@@ -22,7 +22,8 @@ interface PrintModelButtonProps extends ModelContext {
   source?: "meshy" | "artwork";
 }
 
-type PrintRequestState = "idle" | "pending" | "accepted" | "failed";
+/** uncertain은 서버가 출력을 시작했을 수도 있는 상태라, 중복 출력을 막기 위해 다시 보내지 않는다. */
+type PrintRequestState = "idle" | "pending" | "accepted" | "failed" | "uncertain";
 /** 예상 시간 계산 상태. key는 계산할 때의 설정이라, 설정이 바뀌면 이전 결과를 보여주지 않는다. */
 type EstimateState =
   | { status: "idle" }
@@ -41,6 +42,9 @@ const usableForColor = (slot: BoxSlot) => slot.inserted && slot.material === "PL
 const MIN_SIZE_MM = 20;
 const MAX_SIZE_MM = 340;
 const DEFAULT_SIZE_MM = 80;
+
+const UNCERTAIN_MESSAGE =
+  "출력이 시작됐는지 확인하지 못했어요. 중복 출력을 막기 위해 다시 보내지 않았어요. 마이페이지에서 현재 출력 상태를 먼저 확인해 주세요.";
 
 /** MIN_SIZE_MM~MAX_SIZE_MM 사이의 정수만 받는다. 아니면 null. */
 function parseSizeMm(text: string) {
@@ -77,6 +81,8 @@ export function PrintModelButton({
   const close = () => {
     if (submitting.current) return;
     estimating.current?.abort();
+    // 멈춘 계산은 결과가 오지 않으므로, 다시 열었을 때 새로 계산할 수 있게 되돌린다.
+    setEstimate((current) => current.status === "loading" ? { status: "idle" } : current);
     setOpen(false);
   };
   const { dialogRef, onCancel } = useNativeDialog({
@@ -124,7 +130,9 @@ export function PrintModelButton({
     const key = estimateKey;
     setEstimate({ status: "loading", key });
     try {
-      setEstimate({ key, ...(await estimatePrint(estimateTarget, { signal: controller.signal })) });
+      const result = await estimatePrint(estimateTarget, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setEstimate({ key, ...result });
     } catch (cause) {
       if (controller.signal.aborted) return;
       setEstimate({ key, status: "failed", message: serverMessage(cause) ?? "예상 시간을 계산하지 못했어요." });
@@ -162,7 +170,7 @@ export function PrintModelButton({
 
   async function submit() {
     // 다이얼로그를 연 뒤 다른 모델로 바뀌었으면 보내지 않는다.
-    if (submitting.current || !canSubmit || sizeMm === null || settings === null || getCurrent()?.model.id !== model.id) return;
+    if (submitting.current || state === "uncertain" || !canSubmit || sizeMm === null || settings === null || getCurrent()?.model.id !== model.id) return;
     submitting.current = true;
     setState("pending");
     setError("");
@@ -177,6 +185,11 @@ export function PrintModelButton({
       });
       setState("accepted");
     } catch (cause) {
+      if (!isRejected(cause)) {
+        setState("uncertain");
+        setError(UNCERTAIN_MESSAGE);
+        return;
+      }
       setState("failed");
       // 400·503처럼 서버가 보낸 문구가 있으면 그대로 보여준다.
       setError(
@@ -398,7 +411,7 @@ export function PrintModelButton({
                 출력 요청이 접수됐어요. 마이페이지에서 진행 상황을 볼 수 있어요.
               </p>
             )}
-            {state === "failed" && (
+            {(state === "failed" || state === "uncertain") && (
               <p role="alert" className="mb-3 text-sm text-red-700">
                 {error}
               </p>
@@ -416,7 +429,7 @@ export function PrintModelButton({
               <button
                 type="button"
                 onClick={() => void submit()}
-                disabled={state === "pending" || state === "accepted" || !canSubmit}
+                disabled={state === "pending" || state === "accepted" || state === "uncertain" || !canSubmit}
                 className="rounded-lg bg-[#5a7bff] px-3 py-2 font-semibold text-white disabled:opacity-50"
               >
                 출력하기
@@ -436,6 +449,12 @@ function SlotChip({ slot, showLabel = false }: { slot: BoxSlot; showLabel?: bool
       {showLabel && `${slot.slot + 1}번 ${slot.material}${slot.inserted ? "" : " (비어 있음)"}`}
     </span>
   );
+}
+
+/** 출력 작업이 만들어지지 않은 것이 확실한 실패인지. 4xx(전송 전 인증 차단 포함)와 서버가 이유를 밝힌 503만 해당한다. */
+function isRejected(cause: unknown) {
+  if (!(cause instanceof ApiError) || cause.kind !== "http") return false;
+  return cause.status < 500 || (cause.status === 503 && Boolean(serverMessage(cause)?.trim()));
 }
 
 /** 서버가 보낸 오류 문구(예: Box에 PLA가 부족함)를 그대로 보여준다. */

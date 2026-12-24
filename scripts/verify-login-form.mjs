@@ -144,10 +144,11 @@ if (!process.argv.includes("--child")) {
         slots.delete("provider");
         return provider();
       },
-      protectedRoute() {
+      protectedRoute(isMounted = true) {
         provider();
         const { ProtectedRoute } = load(resolve(root, "src/features/auth-guard/ui/protected-route.tsx"));
-        return render("protected", () => ProtectedRoute({ children: "protected-content" }));
+        mounted = isMounted;
+        try { return render("protected", () => ProtectedRoute({ children: "protected-content" })); } finally { mounted = true; }
       },
       notice() {
         provider();
@@ -193,6 +194,10 @@ if (!process.argv.includes("--child")) {
   const UNCONFIRMED = { login: false, placeholder: true, mypage: false, notice: false, blocked: false, modal: false };
   const SIGNED_OUT = { login: true, placeholder: false, mypage: false, notice: false, blocked: true, modal: true };
   const SIGNED_IN = { login: false, placeholder: false, mypage: true, notice: false, blocked: false, modal: false };
+  function assertCheckingSession(tree) {
+    assert.equal(tree?.props?.role, "status");
+    assert.equal(tree.props.children, "로그인 상태를 확인하는 중이에요.");
+  }
   function assertNoTransport(h) { assert.equal(h.httpCount(), 0); assert.deepEqual(h.logs, []); }
   test("stored Mock profile restores only in explicit Mock mode without rewriting data", () => {
     const h = harness();
@@ -327,7 +332,8 @@ if (!process.argv.includes("--child")) {
       const h = harness(null, { apiSession: { ...tokens, id: "existing" },
         respond: () => new Promise((resolve) => { resolveProfile = resolve; }) });
       assert.equal(h.provider().isRestoring, true);
-      assert.equal(h.protectedRoute(), null);
+      assertCheckingSession(h.protectedRoute(false));
+      assertCheckingSession(h.protectedRoute());
       assert.deepEqual(h.routes, []);
       h.remountProvider();
       await tick();
@@ -498,7 +504,7 @@ if (!process.argv.includes("--child")) {
         if (completeOldFirst) {
           finishOld(oldResponse);
           await tick();
-          assert.equal(h.protectedRoute(), null);
+          assertCheckingSession(h.protectedRoute());
           assert.deepEqual(h.routes, []);
         }
         finishNew(Response.json(nextProfile));

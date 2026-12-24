@@ -90,6 +90,7 @@ function MyProfilePage() {
   const getPrintFocusFallback = useCallback(() => [printSectionHeading.current], []);
   const [printTask, setPrintTask] = useState<PrintTask | null | undefined>(undefined);
   const [selectedPrintTask, setSelectedPrintTask] = useState<PrintTask | null>(null);
+  const [staleCancelledPrintId, setStaleCancelledPrintId] = useState<number | null>(null);
   const [isRetryModalOpen, setIsRetryModalOpen] = useState(false);
   const [apiRetryTarget, setApiRetryTarget] = useState<Pick<PrintTask, "id" | "artworkName"> | null>(null);
   const isApiRetrying = useRef(false);
@@ -106,7 +107,7 @@ function MyProfilePage() {
 
   const closeDesignModal = useCallback(() => setSelectedDesign(null), []);
   const { notice: printFinishNotice, observe: observePrintFinish, dismiss: dismissPrintFinish } =
-    usePrintFinishNotice(apiSessionId);
+    usePrintFinishNotice(apiSessionId, userId);
 
   useEffect(() => {
     if (!isMock) return;
@@ -454,10 +455,19 @@ function MyProfilePage() {
           getFallbackFocusTargets={getPrintFocusFallback}
           modelUrl={getPrintModelUrl(selectedPrintTask)}
           filamentRemaining={selectedPrintTask.filamentRemaining ?? "정보 없음"}
+          isCancelledWithStaleStatus={selectedPrintTask.id === staleCancelledPrintId}
           onClose={() => setSelectedPrintTask(null)}
           onCancel={async () => {
             const cancelled = await cancelPrintTask(selectedPrintTask.id);
-            setPrintTask(cancelled ?? await getCurrentPrintTask());
+            let nextPrintTask: PrintTask | null;
+            try {
+              nextPrintTask = cancelled ?? await getCurrentPrintTask();
+            } catch {
+              // 취소는 끝났으므로 취소 실패로 알리지 않는다. 최신 상태는 기존 3초 조회가 다시 받아 온다.
+              setStaleCancelledPrintId(selectedPrintTask.id);
+              return;
+            }
+            setPrintTask(nextPrintTask);
             setSelectedPrintTask(null);
             setPrintLoadError(null);
           }}
@@ -511,8 +521,8 @@ function PrintStatusSection({
 }) {
   const isFailed = isFailedPrint(printTask.status);
   const isCompleted = printTask.status === "COMPLETED";
-  // 실제 프린터로 출력 중일 때는 모델 그림 대신 프린터 카메라를 보여준다.
-  const showLiveCamera = !isMockModeEnabled() && printTask.status === "PRINTING";
+  // 실제 프린터로 출력 중이거나 실패했을 때는 모델 그림 대신 프린터 카메라를 보여준다(실패 원인을 눈으로 확인).
+  const showLiveCamera = !isMockModeEnabled() && (printTask.status === "PRINTING" || printTask.status === "FAILED");
   const progress = Math.min(100, Math.max(0, printTask.progress));
   const timeText = getPrintTimeText(printTask);
   const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
@@ -767,7 +777,7 @@ function CreatedDesignSection({
 function EmptyPrintState() {
   return (
     <section className="mt-24 flex min-h-[315px] flex-col items-center justify-center rounded-2xl bg-[#f6f6f6] px-6 text-center">
-      <h2 className="text-xl font-bold text-gray-950">아직 출력한 디자인이 없어요</h2>
+      <h2 className="text-xl font-bold text-gray-950">진행 중인 출력이 없어요</h2>
       <p className="mt-3 text-sm text-gray-500">
         직접 만들어도 되고, Feed에서 다른 사람이 만든 디자인을 골라도 돼요.
       </p>

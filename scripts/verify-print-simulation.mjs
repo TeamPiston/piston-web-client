@@ -249,3 +249,112 @@ test("real fixture controls and dialog preserve validation and submission state 
   submit(reopened(node.props));
   assert.deepEqual(calls, [{ artworkName: model.name, meshyTaskId: model.id, printerId: printer.id }]);
 });
+
+// 출력 창(PrintModelButton)의 예상 시간 계산. 계산 함수는 가짜이고 출력 요청은 보내지 않는다.
+function mountEstimate() {
+  const source = readFileSync(new URL("../src/features/print-artwork/ui/print-model-button.tsx", import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const slots = [];
+  const calls = [];
+  let cursor = 0;
+  let cancel;
+  const jsx = (type, props) => ({ type, props });
+  const modules = {
+    react: {
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = initial;
+        return [slots[index], next => { slots[index] = typeof next === "function" ? next(slots[index]) : next; }];
+      },
+      useRef(current) { return slots[cursor++] ??= { current }; },
+      useId: () => "id",
+      useEffect(setup, dependencies) {
+        const index = cursor++;
+        if (slots[index]?.every((value, i) => Object.is(value, dependencies[i]))) return;
+        slots[index] = dependencies;
+        setup();
+      },
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
+    "@/shared/api": { ApiError: class extends Error {} },
+    "@/shared/ui": { useNativeDialog({ onClose }) { cancel = onClose; return { dialogRef: {}, onCancel: onClose }; } },
+    "@/entities/print": {
+      createPrintTask: () => assert.fail("Unexpected print request"),
+      estimatePrint: (_target, { signal }) => new Promise((resolve, reject) => {
+        calls.push({ signal, resolve });
+        signal.addEventListener("abort", () => { if (!calls.ignoreAbort) reject(signal.reason); });
+      }),
+      formatPrintDuration: seconds => seconds + "초",
+    },
+    "../api/box": { getBoxSlots: async () => [{ slot: 0, color: "#000000", material: "PLA", inserted: true }] },
+    "../api/color-preview": { getColorPreview: () => assert.fail("Unexpected color preview") },
+    "./print-settings-fields": { PrintSettingsFields: "PrintSettingsFields", toPrintSettings: () => ({}) },
+  };
+  const exports = {};
+  new Script(outputText).runInNewContext({ exports, AbortController, require(name) {
+    assert(Object.hasOwn(modules, name), "Unexpected import: " + name);
+    return modules[name];
+  } });
+
+  const text = node => Array.isArray(node) ? node.map(text).join("")
+    : node && typeof node === "object" ? text(node.props?.children)
+      : typeof node === "string" || typeof node === "number" ? String(node) : "";
+  const find = (node, matches) => Array.isArray(node) ? node.flatMap(child => find(child, matches))
+    : node && typeof node === "object" ? [...(matches(node) ? [node] : []), ...find(node.props?.children, matches)] : [];
+  const render = () => {
+    cursor = 0;
+    return exports.PrintModelButton({ sessionId: "", model, getCurrent: () => ({ sessionId: "", model }), preview: null });
+  };
+  const button = label => find(render(), node => node.type === "button" && text(node) === label)[0]?.props;
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return {
+    calls, button, settle,
+    async open() { button("출력하기").onClick(); render(); await settle(); },
+    escape() { render(); cancel(); },
+    status: () => text(find(render(), node => node.props?.role === "status")),
+  };
+}
+
+for (const [name, close] of [["닫기", view => view.button("닫기").onClick()], ["Esc", view => view.escape()]]) {
+  test("closing the dialog while estimating lets the next opening estimate again: " + name, async () => {
+    const view = mountEstimate();
+    await view.open();
+    view.button("계산하기").onClick();
+    assert.equal(view.button("계산 중...").disabled, true);
+    close(view);
+    assert.equal(view.calls[0].signal.aborted, true);
+    await view.settle();
+
+    await view.open();
+    assert.equal(view.button("계산하기")?.disabled, false);
+    view.button("계산하기").onClick();
+    assert.equal(view.calls.length, 2);
+    view.calls[1].resolve({ status: "done", estimatedSeconds: 60, filamentGrams: 1 });
+    await view.settle();
+    assert.match(view.status(), /약 60초/);
+
+    // 끝난 계산 결과는 창을 닫았다 열어도 그대로 둔다.
+    close(view);
+    await view.open();
+    assert.match(view.status(), /약 60초/);
+    assert.equal(view.calls.length, 2);
+  });
+}
+
+test("a cancelled estimate that still answers never replaces the new one", async () => {
+  const view = mountEstimate();
+  view.calls.ignoreAbort = true;
+  await view.open();
+  view.button("계산하기").onClick();
+  view.button("닫기").onClick();
+  await view.open();
+  view.button("계산하기").onClick();
+  view.calls[0].resolve({ status: "done", estimatedSeconds: 1, filamentGrams: 1 });
+  await view.settle();
+  assert.equal(view.button("계산 중...")?.disabled, true);
+  view.calls[1].resolve({ status: "done", estimatedSeconds: 60, filamentGrams: 1 });
+  await view.settle();
+  assert.match(view.status(), /약 60초/);
+});

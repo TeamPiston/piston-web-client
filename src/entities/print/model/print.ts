@@ -147,6 +147,38 @@ export function getPrinterDisconnectedText(task: Pick<PrintTask, "status" | "pri
   return `프린터와 연결이 끊겼어요. 진행률과 남은 시간은 ${when} 상태예요. 출력은 프린터에서 계속되고 있을 수 있어요.`;
 }
 
+const LAST_PRINT_KEY = "piston:last-print:v1:";
+
+/** 끝난 뒤에도 결과를 조회할 수 있게 계정별 마지막 출력 id만 저장한다. 저장소를 못 써도 출력에는 영향이 없다. */
+function rememberLastPrint({ id, userId }: PrintTask) {
+  // 응답에 계정 정보가 없으면 누구의 출력인지 알 수 없으므로 저장하지 않는다.
+  if (userId === PRINT_USER_ID) return;
+  try {
+    if (readLastPrintId(userId) !== id) window.localStorage.setItem(LAST_PRINT_KEY + userId, String(id));
+  } catch {
+    // 결과 안내는 부가 기능이라 저장 실패를 알리지 않는다.
+  }
+}
+
+export function readLastPrintId(userId: string): number | null {
+  try {
+    const id = Number(window.localStorage.getItem(LAST_PRINT_KEY + userId));
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 그사이 새 출력을 시작했다면 새 출력의 id는 지우지 않는다. */
+export function forgetLastPrint(userId: string, printTaskId: number) {
+  if (readLastPrintId(userId) !== printTaskId) return;
+  try {
+    window.localStorage.removeItem(LAST_PRINT_KEY + userId);
+  } catch {
+    // 지우지 못하면 다음 방문에 결과가 한 번 더 보일 뿐이다.
+  }
+}
+
 /** 세부 출력 설정. 생략한 값은 서버가 QIDI 기본값(0.20mm Standard·PLA)을 쓴다. */
 export interface PrintSettings {
   layerHeight?: number;
@@ -263,6 +295,7 @@ export async function createPrintTask(
   if (!task) {
     throw new Error("출력 요청 응답 형식이 올바르지 않습니다.");
   }
+  rememberLastPrint(task);
   return task;
 }
 
@@ -278,6 +311,7 @@ export async function getCurrentPrintTask(signal?: AbortSignal, authSnapshot?: A
       if (!task) {
         throw new Error("출력 상태 응답 형식이 올바르지 않습니다.");
       }
+      if (task.status === "PRINTING") rememberLastPrint(task);
       return task;
     },
     fetchMockPrintStatus,
@@ -288,6 +322,7 @@ export type PrintFinishStatus = "COMPLETED" | "FAILED" | "CANCELLED";
 
 export interface PrintFinishResult {
   status: PrintFinishStatus;
+  artworkName?: string;
   failureReason?: string;
   stoppedAt?: string;
 }
@@ -318,6 +353,7 @@ export async function getPrintFinishResult(
 
   return {
     status,
+    artworkName: optionalString(candidate.artworkName)?.trim() || undefined,
     failureReason: optionalString(candidate.failureReason)?.trim() || undefined,
     stoppedAt: optionalString(candidate.stoppedAt),
   };
@@ -344,5 +380,6 @@ export async function retryPrintTask(printTask: Pick<PrintTask, "id">, authSnaps
   if (!task) {
     throw new Error("재출력 요청 응답 형식이 올바르지 않습니다.");
   }
+  rememberLastPrint(task);
   return task;
 }
