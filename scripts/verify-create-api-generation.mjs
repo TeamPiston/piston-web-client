@@ -1397,6 +1397,22 @@ test("UI announces successful generation and renders STL preview without enablin
   assert.deepEqual(h.calls.map(({ method }) => method), ["generateTextTo3D", "getMeshyTaskStatus"]);
 });
 
+test("the empty preview says what a generated model can do, and a preview-only model keeps its own notice", async () => {
+  const h = harness();
+  const shown = (pattern) => !!find(h.renderWorkspace(), ({ props }) => typeof props.children === "string" && pattern.test(props.children));
+  assert.equal(shown(/^모델을 만들면 출력하거나 Feed에 공개할 수 있어요\.$/), true);
+  assert.equal(shown(/미리보기와 다운로드만 제공해요/), false);
+  chooseText(h);
+  element(h.renderWorkspace(), "form").onSubmit(formEvent());
+  h.calls[0].resolve({ taskId });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId, status: "SUCCEEDED", modelUrl: url });
+  await tick();
+  assert.equal(shown(/모델을 만들면 출력하거나/), false);
+  assert.equal(shown(/미리보기와 다운로드만 제공해요/), true);
+});
+
 test("UI distinguishes terminal failure, uncertainty, and a recoverable stopped lookup", async () => {
   for (const outcome of ["failed", "uncertain", "stopped"]) {
     const h = harness();
