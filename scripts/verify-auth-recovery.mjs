@@ -247,7 +247,7 @@ test("email validation and HTTP, malformed success, or network errors never show
 
     for (const [respond, message] of [
       [() => Response.json({ account: "private-fixture" }, { status: 400 }), /메일 요청을 완료하지 못했어요/],
-      [() => new Response(null, { status: 404 }), /메일 요청을 완료하지 못했어요/],
+      [() => new Response(null, { status: 404 }), /가입된 계정이 없어요/],
       [() => new Response(null, { status: 429 }), /요청이 너무 많아요/],
       [() => Response.json({ status: "ok" }), /메일 요청을 완료하지 못했어요/],
       [() => { throw new TypeError("private-fixture"); }, /서버에 연결할 수 없어요/],
@@ -259,7 +259,7 @@ test("email validation and HTTP, malformed success, or network errors never show
       assert.equal(h.requests.length, 1);
       assert.equal(status(h, kind), "");
       assert.match(alert(h, kind), message);
-      assert.doesNotMatch(alert(h, kind), /private-fixture|가입된 계정이 없/);
+      assert.doesNotMatch(alert(h, kind), /private-fixture/);
       assert.equal(find(h.render(kind), (node) => node.type === "button").props.disabled, false);
       assert.deepEqual(h.logs, []);
     }

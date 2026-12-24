@@ -7,6 +7,7 @@ function getErrorMessage(error: unknown, reset: boolean) {
   if (error instanceof ApiError) {
     if (error.status === 429) return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
     if (error.kind === "network") return "서버에 연결할 수 없어요. 연결 상태를 확인하고 다시 시도해 주세요.";
+    if (!reset && error.status === 404) return "입력한 이메일로 가입된 계정이 없어요.";
     if (reset && error.status === 400) {
       return "코드가 올바르지 않거나 만료되었어요. 코드를 확인하거나 새 코드를 요청해 주세요.";
     }
