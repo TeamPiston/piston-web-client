@@ -10,6 +10,8 @@ import { DemoNotice } from "@/shared/ui/demo-notice";
 
 interface PrintStatusDetailModalProps {
   filamentRemaining: string;
+  /** 취소는 됐지만 이어진 상태 조회가 실패해 화면의 출력 정보가 취소 전 상태일 때 true. */
+  isCancelledWithStaleStatus?: boolean;
   modelUrl?: string;
   onCancel?: () => Promise<void>;
   onClose: () => void;
@@ -20,6 +22,7 @@ interface PrintStatusDetailModalProps {
 
 export function PrintStatusDetailModal({
   filamentRemaining,
+  isCancelledWithStaleStatus = false,
   modelUrl,
   onCancel,
   onClose,
@@ -46,7 +49,7 @@ export function PrintStatusDetailModal({
   });
 
   const handleCancel = async () => {
-    if (!onCancel || cancelling.current || !isPrinting) {
+    if (!onCancel || cancelling.current || !isPrinting || isCancelledWithStaleStatus) {
       return;
     }
 
@@ -65,6 +68,9 @@ export function PrintStatusDetailModal({
     }
   };
 
+  const cancelMessage = isCancelledWithStaleStatus
+    ? "출력을 취소했지만 최신 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요."
+    : cancelError;
   const timeText = getPrintTimeText(printTask);
   const timeSummary = timeText.detail
     ? `${timeText.summary} (${timeText.detail})`
@@ -160,9 +166,9 @@ export function PrintStatusDetailModal({
           </div>
         </dl>
 
-        {cancelError && (
+        {cancelMessage && (
           <p className="mt-3 text-xs text-red-500" role="alert">
-            {cancelError}
+            {cancelMessage}
           </p>
         )}
 
@@ -171,7 +177,7 @@ export function PrintStatusDetailModal({
             <button
               type="button"
               onClick={() => void handleCancel()}
-              disabled={!isPrinting || isCancelling}
+              disabled={!isPrinting || isCancelling || isCancelledWithStaleStatus}
               className="h-12 rounded-xl border border-red-200 bg-white text-sm font-medium text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isCancelling ? "취소 중..." : "출력 취소"}

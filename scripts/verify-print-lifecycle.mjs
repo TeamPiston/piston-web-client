@@ -1148,9 +1148,13 @@ async function verifyApiRetryFlow() {
   let storedSession = credentials("session-a");
   let current = { id: 7110, artworkName: "Retry fixture", status: "FAILED" };
   const posts = [];
+  const resultReads = [];
+  let finishedPrint = null;
   let reads = 0;
   const timeouts = new Map();
   const intervals = new Map();
+  const cancels = [];
+  let failReads = false;
   const document = { body: { style: {} }, hidden: false, addEventListener() {}, removeEventListener() {} };
   const runtime = await loadPrintRuntime({
     baseUrl: "https://mypage-retry.invalid",
@@ -1161,12 +1165,19 @@ async function verifyApiRetryFlow() {
           posts.push({ pathname, body: options.body, authorization: options.headers.get("Authorization"), resolve, reject });
         });
       }
+      if (options.method === "DELETE") {
+        return new Promise((resolve) => { cancels.push({ pathname, resolve }); });
+      }
       assert.equal(options.method, "GET");
       if (pathname === "/api/prints/current") {
         reads += 1;
+        if (failReads) return new Response(null, { status: 503 });
         return Response.json(current);
       }
-      assert.equal(pathname, "/api/prints/7111");
+      if (pathname !== "/api/prints/7111") {
+        resultReads.push(pathname);
+        return finishedPrint ? Response.json(finishedPrint) : new Response(null, { status: 404 });
+      }
       return Response.json({ id: 7111, status: "FAILED", failureReason: "노즐 막힘", stoppedAt: null });
     },
     ui: {
@@ -1313,6 +1324,73 @@ async function verifyApiRetryFlow() {
     await settle();
     assert.equal(Boolean(cardRetry()), visible, status + " retry visibility");
   }
+  // 취소 결과와 이어진 상태 조회 결과를 나눠 안내한다.
+  const cancelFailed = "출력을 취소하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  const cancelledButStale = "출력을 취소했지만 최신 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.";
+  const detail = () => {
+    const element = named(render(), "PrintStatusDetailModal");
+    return element && run("modal", element);
+  };
+  const cancelButton = () => buttons(detail())[0];
+  unmount("modal");
+  unmount("page");
+  current = { id: 7116, artworkName: "Cancel fixture", status: "PRINTING" };
+  render();
+  await settle();
+  card().props.onSelect();
+
+  cancelButton().props.onClick();
+  await settle();
+  assert.equal(cancels.length, 1);
+  assert.equal(cancels[0].pathname, "/api/prints/7116");
+  const readsBeforeCancel = reads;
+  cancels[0].resolve(Response.json({ message: "Fixture" }, { status: 503 }));
+  await settle();
+  assert.equal(alert(detail()), cancelFailed, "A rejected cancel must stay a cancel failure");
+  assert.equal(reads, readsBeforeCancel, "A rejected cancel must not refresh");
+  assert.equal(cancelButton().props.disabled, false, "A rejected cancel can be tried again");
+
+  cancelButton().props.onClick();
+  await settle();
+  failReads = true;
+  cancels[1].resolve(new Response(null, { status: 204 }));
+  await settle();
+  assert.equal(alert(detail()), cancelledButStale, "A failed refresh must not be reported as a failed cancel");
+  assert.equal(cancelButton().props.disabled, true, "A cancelled print must not be cancelled again");
+  assert.equal(buttons(detail())[1].props.disabled, false, "The dialog must stay closable");
+  cancelButton().props.onClick();
+  await settle();
+  assert.equal(cancels.length, 2);
+
+  // 창을 닫았다 다시 열어도 같은 출력을 다시 취소할 수 없다.
+  buttons(detail())[1].props.onClick();
+  assert.equal(detail(), undefined);
+  unmount("modal");
+  card().props.onSelect();
+  assert.equal(cancelButton().props.disabled, true, "Reopening must keep the cancelled state");
+  assert.equal(alert(detail()), cancelledButStale);
+
+  // 다음 조회가 성공하면 최신 상태로 바뀐다.
+  failReads = false;
+  current = { id: 7116, artworkName: "Cancel fixture", status: "CANCELLED" };
+  await poll();
+  assert.equal(card().props.printTask.status, "CANCELLED");
+
+  unmount("modal");
+  unmount("page");
+  current = { id: 7117, artworkName: "Cancel fixture", status: "PRINTING" };
+  render();
+  await settle();
+  card().props.onSelect();
+  cancelButton().props.onClick();
+  await settle();
+  current = null;
+  cancels[2].resolve(new Response(null, { status: 204 }));
+  await settle();
+  assert.equal(detail(), undefined, "A complete cancel must close the dialog");
+  assert.equal(card(), undefined);
+  console.log("PASS MyPage reports a cancelled print separately from a failed status refresh; fake fetch, real HTTP=0");
+
   // 서버 값이 비었거나 0일 때 카드와 상세 모달이 같은 규칙으로 안내하는지 확인한다.
   const end = "오늘 23:47 완료 예정";
   for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText] of [
@@ -1356,6 +1434,88 @@ async function verifyApiRetryFlow() {
   unmount("modal");
   console.log("PASS Create in-progress modal shows the task printer name or a generic label");
   console.log("PASS MyPage card, detail modal and Create in-progress modal share remaining-time and completion wording");
+
+  // 마이페이지를 벗어난 사이 끝난 출력도 다시 들어오면 결과를 알려준다.
+  const saved = new Map();
+  Object.assign(runtime.window.localStorage, {
+    getItem: (key) => key === "piston-api-session" ? JSON.stringify(storedSession) : saved.get(key) ?? null,
+    setItem(key, value) { saved.set(key, value); },
+    removeItem(key) { saved.delete(key); },
+  });
+  const revisit = async () => {
+    unmount("modal");
+    unmount("page");
+    render();
+    await settle();
+    return named(render(), "PrintFinishNoticeBanner");
+  };
+  const emptyTitle = () => {
+    const empty = named(render(), "EmptyPrintState");
+    return findElement(empty.type(empty.props), ({ type }) => type === "h2").props.children;
+  };
+  current = null;
+  assert.equal(await revisit(), undefined, "An account without a known print has no result to show");
+  assert.equal(resultReads.length, 0, "Do not guess a print id");
+  assert.equal(emptyTitle(), "진행 중인 출력이 없어요", "No active print must not be described as never printed");
+
+  const created = runtime.print.createPrintTask("Away fixture");
+  await settle();
+  posts.at(-1).resolve(Response.json({ id: 7120, userId: "a", artworkName: "Away fixture", status: "PRINTING" }, { status: 201 }));
+  await created;
+  assert(![...saved.values()].some((value) => value.includes("token-") || value.includes("Away fixture")), "Remember only the print id");
+  finishedPrint = { id: 7120, userId: "a", artworkName: "Away fixture", status: "FAILED", failureReason: "필라멘트 걸림", stoppedAt: null };
+  for (const visit of ["first visit", "reload"]) {
+    const away = await revisit();
+    assert.equal(away?.props.notice.printTaskId, 7120, visit);
+    assert.equal(away.props.notice.artworkName, "Away fixture", visit);
+    assert.equal(away.props.notice.failureReason, "필라멘트 걸림", visit);
+    assert.equal(typeof away.props.onRetry, "function", visit + " must offer retry");
+  }
+
+  // 다른 계정에는 보이지 않고, 원래 계정으로 돌아오면 다시 보인다.
+  const readsBeforeSwitch = resultReads.length;
+  auth.user = { id: "b", userId: "b", name: "B" };
+  assert.equal(await revisit(), undefined, "Another account must not see the result");
+  assert.equal(resultReads.length, readsBeforeSwitch, "Another account must not request the print");
+  auth.user = { id: "a", userId: "a", name: "A" };
+  (await revisit()).props.onDismiss();
+  assert.equal(named(render(), "PrintFinishNoticeBanner"), undefined);
+  assert.equal(await revisit(), undefined, "A dismissed result must stay dismissed");
+
+  // 다른 화면·기기에서 시작해 현재 출력 조회로만 알게 된 출력과, 다시 출력한 새 작업도 기억한다.
+  current = { id: 7121, userId: "a", artworkName: "Seen fixture", status: "PRINTING" };
+  await revisit();
+  current = null;
+  finishedPrint = { id: 7121, userId: "a", artworkName: "Seen fixture", status: "FAILED" };
+  const seen = await revisit();
+  assert.equal(seen.props.notice.printTaskId, 7121);
+  seen.props.onRetry();
+  buttons(modal())[1].props.onClick();
+  await settle();
+  current = { id: 7122, userId: "a", artworkName: "Seen fixture", status: "PRINTING" };
+  posts.at(-1).resolve(Response.json(current, { status: 201 }));
+  await settle();
+  current = null;
+  finishedPrint = { id: 7122, userId: "a", artworkName: "Seen fixture", status: "COMPLETED" };
+  const retried = await revisit();
+  assert.equal(retried.props.notice.printTaskId, 7122, "Closing the old notice must not forget the retried print");
+  assert.equal(retried.props.onRetry, undefined);
+
+  // 서버에 없는 작업은 잊어 방문마다 다시 묻지 않는다.
+  finishedPrint = null;
+  assert.equal(await revisit(), undefined);
+  const readsAfterMissing = resultReads.length;
+  await revisit();
+  assert.equal(resultReads.length, readsAfterMissing, "A missing print must be forgotten");
+
+  // 저장소를 쓸 수 없어도 출력 요청과 화면은 그대로 동작한다.
+  runtime.window.localStorage.setItem = () => { throw new Error("Fixture storage denied"); };
+  const unsaved = runtime.print.createPrintTask("Unsaved fixture");
+  await settle();
+  posts.at(-1).resolve(Response.json({ id: 7123, userId: "a", artworkName: "Unsaved fixture", status: "PRINTING" }, { status: 201 }));
+  assert.equal((await unsaved).id, 7123);
+  assert.equal(await revisit(), undefined);
+  console.log("PASS MyPage shows the last finished print per account after leaving or reloading; fake fetch, real HTTP=0");
 
   unmount("page");
   assert.equal(intervals.size, 0);
@@ -1437,7 +1597,6 @@ async function verifyFrontendContracts() {
     'href="/create"',
     'href="/feed"',
     "await cancelPrintTask(selectedPrintTask.id)",
-    "setPrintTask(cancelled ?? await getCurrentPrintTask())",
     "await retryPrintTask(printTask)",
   ]) {
     assert(myPageSource.includes(statement), "MyPage: missing contract: " + statement);

@@ -235,7 +235,8 @@ export const PreviewPanel = memo(function PreviewPanel({
             <br />
             Feed에 올리려면 마이페이지에서 공개로 바꿔 주세요.
           </>
-        ) : printAction ? "출력하기를 누르면 학교 3D 프린터에서 바로 출력돼요." : "이 화면에서는 미리보기와 다운로드만 제공해요."}
+        ) : printAction ? "출력하기를 누르면 학교 3D 프린터에서 바로 출력돼요."
+          : !isGenerated ? "모델을 만들면 출력하거나 Feed에 공개할 수 있어요." : "이 화면에서는 미리보기와 다운로드만 제공해요."}
       </p>
     </section>
   );
