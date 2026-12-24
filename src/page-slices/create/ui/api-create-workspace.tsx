@@ -325,7 +325,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [meta, setMeta] = useState(() => readConversationMeta(requestScope));
   const updateMeta = useCallback((change: (current: ConversationMeta) => ConversationMeta) => {
     setMeta((current) => {
-      const next = change(current);
+      // 다른 탭이 그사이 남긴 생성 요청 기록을 덮어쓰지 않는다.
+      const requests = { ...readConversationMeta(requestScope).requests, ...current.requests };
+      const next = change({ ...current, requests });
       saveConversationMeta(requestScope, next);
       return next;
     });
@@ -336,7 +338,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const { resetAttachments, restoreImage } = attachments;
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
-  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; text: string; image?: File }>>>({});
+  const pendingInputs = useRef<Partial<Record<"chat" | "meshy", { id: string; text: string; image?: File; conversationId: string }>>>({});
   const unconfirmedInput = useRef<{ id: string; text: string } | null>(null);
   const [resendWarning, setResendWarning] = useState<{ requestId: string; shownAt: number } | null>(null);
   const scrollToSubmission = useRef(false);
@@ -352,7 +354,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [models, setModels] = useState<DesignVersion[]>([]);
   const [savedModelsRevision, setSavedModelsRevision] = useState(0);
   // 이 대화의 요청에 서버가 기존 작업으로 답하면, 다른 대화에서 만든 모델이어도 지금 보여 준다.
-  const [recoveredModel, setRecoveredModel] = useState("");
+  const [recoveredModel, setRecoveredModel] = useState<{ id: string; fromConflict: boolean } | null>(null);
   const [selectedModel, setSelectedModel] = useState("");
   const [cameraDistance, setCameraDistance] = useState(42);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -370,8 +372,6 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const chatFeedback = describeState(chatState, "chat");
   const meshyFeedback = describeState(meshyState, "meshy");
   const chatUnconfirmed = chatState.phase === "uncertain";
-  const feedback = [chatFeedback, chatUnconfirmed && resendWarning && !historyLoading
-    ? { role: "alert", text: "그래도 새 메시지를 보내려면 전송을 한 번 더 눌러 주세요." } : null, meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback];
   const busy = chatState.phase === "submitting" || meshyState.phase === "submitting" ||
     meshyState.phase === "pending" || meshyState.phase === "waiting-to-resume";
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
@@ -380,12 +380,21 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
   // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
   const versions = useMemo(() => models
-    .filter(({ id }) => id === recoveredModel ||
+    .filter(({ id }) => id === recoveredModel?.id ||
       conversationOfModel(id, history.chats, markers, meta) === conversationId)
     .map((version, index) => ({ ...version, label: "버전 " + (index + 1) })),
   [models, history.chats, markers, meta, conversationId, recoveredModel]);
   const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
   const activeModelId = model?.id ?? "";
+  const showsOtherRequestModel = !!recoveredModel && recoveredModel.id === activeModelId && (recoveredModel.fromConflict ||
+    conversationOfModel(activeModelId, history.chats, markers, meta) !== conversationId);
+  const feedback = [
+    chatFeedback,
+    chatUnconfirmed && resendWarning && !historyLoading
+      ? { role: "alert", text: "그래도 새 메시지를 보내려면 전송을 한 번 더 눌러 주세요." } : null,
+    meshyFeedback?.text === chatFeedback?.text ? null : meshyFeedback,
+    showsOtherRequestModel ? { role: "status", text: "지금 보이는 모델은 이전에 보낸 다른 요청으로 만든 모델이에요." } : null,
+  ];
   const modelActionContext = useMemo<CompletedModelContext | null>(() =>
     ModelAction && sessionId && modelActionEnabled && model?.stlUrl && actionModelIds.includes(model.id)
       ? { sessionId, model: { id: model.id, name: model.label, status: "SUCCEEDED", colored: Boolean(model.glbUrl) } }
@@ -567,10 +576,15 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     let startedTask = "";
     const unsubscribeMeshy = meshyFlow.subscribe(() => {
       const next = meshyFlow.getSnapshot();
+      const requestedIn = pendingInputs.current.meshy?.conversationId;
       const inputId = updateInput("meshy", next);
       // 상태 조회마다 pending이 다시 오므로 시작 답변은 작업마다 한 번만 조회한다.
       if (next.phase === "pending" && next.origin === "created" && inputId && startedTask !== next.taskId) {
-        startedTask = next.taskId;
+        const { taskId } = next;
+        startedTask = taskId;
+        // 완료될 때는 다른 대화나 탭이 열려 있을 수 있어, 접수되자마자 요청한 대화를 남긴다.
+        if (requestedIn) updateMeta((current) => current.requests[taskId]
+          ? current : { ...current, requests: { ...current.requests, [taskId]: requestedIn } });
         acknowledgeModel(inputId, next.taskId);
         setGenerationReply({ taskId: next.taskId, checksLeft: 0 });
         refreshLatest();
@@ -593,10 +607,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       setModels((previous) => previous.some(({ id }) => id === taskId) ? previous : [...previous, {
         id: taskId, label: "버전 " + (previous.length + 1), description: "생성된 STL 모델", meta: "", stlUrl: modelUrl,
       }]);
-      const owner = currentConversation(readConversationMarkers(requestScope));
-      updateMeta((current) => current.models[taskId]
-        ? current : { ...current, models: { ...current.models, [taskId]: owner } });
-      if (!("origin" in next && next.origin === "created")) setRecoveredModel(taskId);
+      // 복구한 작업은 지금 대화에서 요청한 것인지 알 수 없으므로 이 대화의 모델로 저장하지 않는다.
+      if (!("origin" in next && next.origin === "created")) setRecoveredModel({ id: taskId, fromConflict: !!inputId && startedTask !== taskId });
       selectPreviewModel(taskId);
       setCameraDistance(42);
       setSavedModelsRevision((revision) => revision + 1);
@@ -709,7 +721,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     const lastChatId = getHistory && !historyLoading && !history.error ? history.chats.at(-1)?.chatId ?? "" : undefined;
     if (!flow.submit(action, lastChatId)) return;
     if (kind === "chat") setResendWarning(null);
-    pendingInputs.current[channel] = { id: submittedMessage.id, text, image };
+    pendingInputs.current[channel] = { id: submittedMessage.id, text, image, conversationId };
     // 답변을 기다리지 않고 보내는 즉시 입력란을 비운다.
     resetComposer();
     scrollToSubmission.current = true;
@@ -806,7 +818,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     chatFlow.reset();
     meshyFlow.reset();
     resetComposer();
-    setRecoveredModel("");
+    setRecoveredModel(null);
     selectPreviewModel("");
     setShowHistory(null);
   }
