@@ -139,6 +139,10 @@ for (const [name, failure] of [
 
 for (const [name, failure, message] of [
   ["400", new ApiError("Synthetic failure", 400, { message: "Box에 PLA가 없습니다." }), "Box에 PLA가 없습니다."],
+  ["403", new ApiError("Synthetic failure", 403, { message: "출력 권한이 없습니다. 관리자에게 출력 권한을 요청해 주세요." }), "출력 권한이 없습니다. 관리자에게 출력 권한을 요청해 주세요."],
+  ["409", new ApiError("Synthetic failure", 409, { message: "이미 진행 중인 출력이 있습니다. 끝나거나 취소한 뒤 다시 요청해 주세요." }), "이미 진행 중인 출력이 있습니다. 끝나거나 취소한 뒤 다시 요청해 주세요."],
+  ["429", new ApiError("Synthetic failure", 429, { message: "출력은 하루 3번까지 요청할 수 있습니다." }), "출력은 하루 3번까지 요청할 수 있습니다."],
+  ["409 with an empty message", new ApiError("API 요청에 실패했습니다.", 409, { message: " " }), "API 요청에 실패했습니다."],
   ["429 without a body", new ApiError("API 요청에 실패했습니다.", 429, null), "API 요청에 실패했습니다."],
   ["503 with a reason", new ApiError("Synthetic failure", 503, { message: "프린터에 연결할 수 없습니다." }), "프린터에 연결할 수 없습니다."],
   ["request blocked before sending", new ApiAuthPreflightError("로그인 계정이 변경되었습니다."), "로그인 계정이 변경되었습니다."],

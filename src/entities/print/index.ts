@@ -1,5 +1,6 @@
 export {
   cancelPrintTask,
+  confirmPrintBedCleared,
   createPrintTask,
   estimatePrint,
   forgetLastPrint,
@@ -22,4 +23,5 @@ export type {
   PrintStatus,
   PrintTarget,
   PrintTask,
+  PrintWaitingReason,
 } from "./model/print";

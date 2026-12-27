@@ -192,7 +192,7 @@ export function PrintModelButton({
         return;
       }
       setState("failed");
-      // 400·503처럼 서버가 보낸 문구가 있으면 그대로 보여준다.
+      // 400·403·409·429·503처럼 서버가 보낸 문구가 있으면 그대로 보여준다.
       setError(
         serverMessage(cause) ?? (cause instanceof Error ? cause.message : t("출력 요청에 실패했어요.")),
       );
@@ -426,12 +426,12 @@ function SlotChip({ slot, showLabel = false }: { slot: BoxSlot; showLabel?: bool
 /** 출력 작업이 만들어지지 않은 것이 확실한 실패인지. 4xx(전송 전 인증 차단 포함)와 서버가 이유를 밝힌 503만 해당한다. */
 function isRejected(cause: unknown) {
   if (!(cause instanceof ApiError) || cause.kind !== "http") return false;
-  return cause.status < 500 || (cause.status === 503 && Boolean(serverMessage(cause)?.trim()));
+  return cause.status < 500 || (cause.status === 503 && serverMessage(cause) !== null);
 }
 
 /** 서버가 보낸 오류 문구(예: Box에 PLA가 부족함)를 그대로 보여준다. */
 function serverMessage(cause: unknown) {
   if (!(cause instanceof ApiError) || typeof cause.data !== "object" || cause.data === null) return null;
   const { message } = cause.data as { message?: unknown };
-  return typeof message === "string" ? message : null;
+  return typeof message === "string" && message.trim() ? message : null;
 }

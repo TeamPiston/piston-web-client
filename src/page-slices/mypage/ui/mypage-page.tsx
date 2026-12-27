@@ -31,6 +31,7 @@ import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { usePrintFinishNotice } from "../model/use-print-finish-notice";
 import { ApiDesignSection } from "./api-design-section";
+import { BedClearedButton } from "./bed-cleared-button";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
 import { PrintFinishNoticeBanner } from "./print-finish-notice";
@@ -366,6 +367,7 @@ function MyProfilePage() {
 
         {printFinishNotice && (
           <PrintFinishNoticeBanner
+            key={printFinishNotice.printTaskId}
             notice={printFinishNotice}
             onDismiss={dismissPrintFinish}
             onRetry={canRetryApiPrint(printFinishNotice.status) && printTask !== undefined && printTask?.status !== "PRINTING"
@@ -499,6 +501,9 @@ function MyProfilePage() {
   );
 }
 
+const CARD_BUTTON_CLASS =
+  "rounded-xl border border-gray-300 px-4 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50";
+
 function PrintStatusSection({
   detailsButtonRef,
   headingRef,
@@ -516,6 +521,8 @@ function PrintStatusSection({
 }) {
   const isFailed = isFailedPrint(printTask.status);
   const isCompleted = printTask.status === "COMPLETED";
+  // 끝난 출력물을 치웠다고 확인해야 서버가 다음 출력을 시작한다. Mock에는 실제 프린터가 없다.
+  const canConfirmBedCleared = !isMockModeEnabled() && (isFailed || isCompleted);
   // 실제 프린터로 출력 중이거나 실패했을 때는 모델 그림 대신 프린터 카메라를 보여준다(실패 원인을 눈으로 확인).
   const showLiveCamera = !isMockModeEnabled() && (printTask.status === "PRINTING" || printTask.status === "FAILED");
   const progress = Math.min(100, Math.max(0, printTask.progress));
@@ -572,13 +579,12 @@ function PrintStatusSection({
             {content}
           </button>
         )}
-        {isFailed && onRetry && (
-          <div className="flex shrink-0 flex-col items-start sm:items-end">
-            <button
-              type="button"
-              onClick={onRetry}
-              className="rounded-xl border border-gray-300 px-4 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50"
-            >{t("다시 출력하기")}</button>
+        {(canConfirmBedCleared || (isFailed && onRetry)) && (
+          <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+            {canConfirmBedCleared && <BedClearedButton key={printTask.id} printTaskId={printTask.id} className={CARD_BUTTON_CLASS} />}
+            {isFailed && onRetry && (
+              <button type="button" onClick={onRetry} className={CARD_BUTTON_CLASS}>{t("다시 출력하기")}</button>
+            )}
           </div>
         )}
       </article>
