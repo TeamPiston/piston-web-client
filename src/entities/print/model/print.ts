@@ -53,7 +53,12 @@ export interface PrintTask {
   syncedAt?: string;
   /** 프린터로 보내기 전에 기다리는 이유. 기다리지 않거나 모르는 값이면 null. */
   waitingReason?: PrintWaitingReason | null;
+  /** 출력한 원본 모델. 서버가 글로 만든 모델이거나 Mock이면 없다. */
+  source?: PrintSource;
 }
+
+/** 내 Meshy 작업 id와 Feed 공개 작품 id 중 하나만 있다. */
+export type PrintSource = { meshyTaskId: string } | { artworkId: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -69,6 +74,15 @@ function unwrapResponse(value: unknown) {
   }
 
   return value.data;
+}
+
+/** 처음 요청한 출력 옵션(requestOptions)에서 어떤 모델을 출력했는지 읽는다. */
+function parsePrintSource(options: unknown): PrintSource | undefined {
+  if (!isRecord(options)) return undefined;
+  const { artworkId, meshyTaskId } = options;
+  if (typeof artworkId === "string" && artworkId) return { artworkId };
+  if (typeof meshyTaskId === "string" && meshyTaskId) return { meshyTaskId };
+  return undefined;
 }
 
 function parseWaitingReason(value: unknown): PrintWaitingReason | null {
@@ -146,6 +160,7 @@ function normalizePrintTask(value: unknown): PrintTask | null {
     printerReachable: typeof candidate.printerReachable === "boolean" ? candidate.printerReachable : null,
     syncedAt: optionalString(candidate.syncedAt),
     waitingReason: parseWaitingReason(candidate.waitingReason),
+    source: parsePrintSource(candidate.requestOptions),
   };
 }
 

@@ -517,6 +517,7 @@
   "화면에 표시된 출력 상태는 데모 데이터예요. 실제 프린터는 작동하지 않습니다.": "The print status shown is demo data. No real printer runs.",
   "프린터 상태를 실시간으로 보여줘요.": "Shows printer status in real time.",
   "{0} 출력 현황 상세 보기": "View print status for {0}",
+  "3D로 보기": "View in 3D",
   "다시 출력하기": "Print again",
   "출력물을 치웠어요": "I removed the print",
   "출력물을 치웠다고 확인했어요.": "Confirmed that the print was removed.",

@@ -29,6 +29,8 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
       "src/page-slices/mypage/ui/print-retry-api-modal.tsx",
       "src/page-slices/mypage/ui/bed-cleared-button.tsx",
+      "src/page-slices/mypage/ui/print-model-preview.tsx",
+      "src/page-slices/mypage/model/use-print-thumbnail.ts",
       "src/page-slices/mypage/ui/print-finish-notice.tsx",
       "src/page-slices/mypage/model/server-message.ts",
       "src/page-slices/mypage/model/use-print-finish-notice.ts",
@@ -105,6 +107,8 @@ function findElement(tree, match) {
 }
 
 async function verifyMyPageSafety(mock = false, designRestore) {
+  const listModels = () => assert.fail("Unexpected model list request");
+  const readArtwork = () => assert.fail("Unexpected artwork request");
   const jsx = (type, props, key) => ({ type, props, key });
   const auth = {
     user: { id: "a", userId: "a", name: "Account A" },
@@ -219,10 +223,13 @@ async function verifyMyPageSafety(mock = false, designRestore) {
           useSearchParams: () => new URLSearchParams(),
         },
         "next/link": { default: "Link" },
-        "lucide-react": { CircleUserRound: "CircleUserRound" },
+        "lucide-react": { CircleUserRound: "CircleUserRound", Box: "Box" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
         "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
+        "@/features/generate-3d-model": { listMeshyModels: async () => listModels() },
+        "@/entities/artwork": { getArtwork: async (id) => readArtwork(id) },
+        "next/image": { default: "Image" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
@@ -367,7 +374,9 @@ async function verifyMyPageSafety(mock = false, designRestore) {
       assert(findElement(cardContent.type(cardContent.props), ({ props }) =>
         props.children === `모델 버전 ${id}`));
       const assertPreview = (tree) => {
-        const preview = named(tree, "ArtworkModelPreview");
+        const holder = named(tree, "PrintModelPreview");
+        index = 1000;
+        const preview = named(holder.type(holder.props), "ArtworkModelPreview");
         assert(preview);
         assert.equal(preview.props.stlUrl, stlUrl);
         assert.deepEqual(preview.props.scale, scale);
@@ -1164,7 +1173,9 @@ async function verifyApiRetryAdapter() {
 // 실제 마이페이지와 확인 모달 컴포넌트를 VM에서 실행해 재출력 흐름을 확인한다. 브라우저 렌더링은 아니다.
 async function verifyApiRetryFlow() {
   const jsx = (type, props, key) => ({ type, props, key });
-  const stores = Object.fromEntries(["page", "modal", "bed"].map((name) => [name, { hooks: [], effects: new Map() }]));
+  let listModels = () => assert.fail("Unexpected model list request");
+  let readArtwork = () => assert.fail("Unexpected artwork request");
+  const stores = Object.fromEntries(["page", "modal", "bed", "preview"].map((name) => [name, { hooks: [], effects: new Map() }]));
   let store;
   let index = 0;
   const changed = (deps, previous) => !previous || deps.some((dep, i) => dep !== previous.deps[i]);
@@ -1256,10 +1267,13 @@ async function verifyApiRetryFlow() {
         "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
         "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
         "next/link": { default: "Link" },
-        "lucide-react": { CircleUserRound: "CircleUserRound" },
+        "lucide-react": { CircleUserRound: "CircleUserRound", Box: "Box" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
         "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
+        "@/features/generate-3d-model": { listMeshyModels: async () => listModels() },
+        "@/entities/artwork": { getArtwork: async (id) => readArtwork(id) },
+        "next/image": { default: "Image" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/shared/ui/use-native-dialog": { useNativeDialog: () => ({ dialogRef: { current: null }, onCancel() {} }) },
         "@/widgets/header": { Header: "Header" },
@@ -1299,6 +1313,80 @@ async function verifyApiRetryFlow() {
   };
   const alert = (tree) => findElement(tree, ({ props }) => props.role === "alert")?.props.children;
   const reject = (status, message) => posts.at(-1).resolve(Response.json({ message }, { status }));
+
+  // 카드와 상세 창은 썸네일을 먼저 보여주고, STL은 버튼을 누를 때만 뷰어에 넘긴다.
+  async function verifyThumbnailFirst() {
+    const modelUrl = "https://files.invalid/models/a.stl";
+    const lookups = [];
+    listModels = () => { lookups.push("models"); return [{ taskId: "other", thumbnailUrl: "other.png" }, { taskId: "m1", thumbnailUrl: "m1.png" }, { taskId: "m2" }]; };
+    readArtwork = (id) => {
+      lookups.push("artwork:" + id);
+      if (id === "gone") throw new Error("Fixture 404");
+      return { thumbnailUrl: "feed.png" };
+    };
+    const open = async (task) => {
+      for (const name of ["modal", "preview", "page"]) unmount(name);
+      lookups.length = 0;
+      current = { id: 7140, artworkName: "Preview fixture", modelUrl, ...task };
+      render();
+      await settle();
+      render();
+      await settle();
+    };
+    const cardPreview = () => { const element = card(); return named(element.type(element.props), "PrintModelPreview"); };
+    const view = (element) => {
+      const tree = run("preview", element);
+      return {
+        image: named(tree, "Image"), icon: named(tree, "Box"), viewer: named(tree, "ArtworkModelPreview"),
+        button: findElement(tree, ({ type }) => type === "button"),
+      };
+    };
+    for (const [requestOptions, image, lookup] of [
+      [{ meshyTaskId: "m1" }, "m1.png", ["models"]],
+      [{ artworkId: "w1" }, "feed.png", ["artwork:w1"]],
+      [{ meshyTaskId: "m2" }, undefined, ["models"]],
+      [{ meshyTaskId: "missing" }, undefined, ["models"]],
+      [{ artworkId: "gone" }, undefined, ["artwork:gone"]],
+      [{}, undefined, []],
+      [null, undefined, []],
+    ]) {
+      await open({ status: "COMPLETED", requestOptions });
+      const label = JSON.stringify(requestOptions);
+      const preview = view(cardPreview());
+      assert.equal(preview.viewer, undefined, label + " must not load the STL by itself");
+      assert.equal(preview.image?.props.src, image, label);
+      assert.equal(Boolean(preview.icon), !image, label);
+      assert.deepEqual(lookups, lookup, label);
+      if (image) {
+        preview.image.props.onError();
+        const broken = view(cardPreview());
+        assert(broken.icon && !broken.image && !broken.viewer, "A broken thumbnail must not load the STL");
+      }
+      view(cardPreview()).button.props.onClick();
+      const loaded = view(cardPreview());
+      assert.equal(loaded.viewer.props.stlUrl, modelUrl);
+      assert.equal(loaded.viewer.props.static, true);
+      assert.equal(loaded.button, undefined);
+
+      unmount("preview");
+      card().props.onSelect();
+      const dialog = named(detail(), "PrintModelPreview");
+      assert.equal(view(dialog).viewer, undefined, "The detail dialog must not load the STL by itself");
+      assert.equal(view(dialog).image?.props.src, image);
+      view(dialog).button.props.onClick();
+      assert.equal(view(dialog).viewer.props.stlUrl, modelUrl);
+      assert.equal(view(dialog).viewer.props.static, false);
+      assert.deepEqual(lookups, lookup, "The dialog must reuse the thumbnail found for the card");
+    }
+    await open({ status: "COMPLETED", modelUrl: null, requestOptions: { meshyTaskId: "m1" } });
+    assert.equal(view(cardPreview()).button, undefined, "Without a model file there is nothing to open in 3D");
+    await open({ status: "PRINTING", requestOptions: { meshyTaskId: "m1" } });
+    assert.equal(cardPreview(), undefined);
+    assert.deepEqual(lookups, [], "The camera view needs no thumbnail");
+    for (const name of ["modal", "preview", "page"]) unmount(name);
+    listModels = () => assert.fail("Unexpected model list request");
+    console.log("PASS MyPage shows a thumbnail or an icon first and loads the STL only on request; fake fetch, real HTTP=0");
+  }
 
   // 끝난 출력 카드와 끝난 뒤 안내에서 출력물을 치웠다고 알리는 흐름. 요청은 가짜 fetch로만 받는다.
   async function verifyBedCleared() {
@@ -1541,6 +1629,7 @@ async function verifyApiRetryFlow() {
     }
   }
   await verifyBedCleared();
+  await verifyThumbnailFirst();
   // Create 안내는 실제 프린터 이름을 쓰고, 이름이 없으면 일반 문구를 쓴다.
   for (const [printerName, expected] of [["작업실 프린터", "작업실 프린터"], [undefined, "프린터"], ["", "프린터"], ["  ", "프린터"]]) {
     unmount("modal");

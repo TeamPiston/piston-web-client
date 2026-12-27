@@ -30,11 +30,13 @@ import { PrinterWebcam } from "@/features/printer-webcam";
 import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { Header } from "@/widgets/header";
 import { usePrintFinishNotice } from "../model/use-print-finish-notice";
+import { usePrintThumbnail } from "../model/use-print-thumbnail";
 import { ApiDesignSection } from "./api-design-section";
 import { BedClearedButton } from "./bed-cleared-button";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { DesignDetailModal, type MyDesign } from "./design-detail-modal";
 import { PrintFinishNoticeBanner } from "./print-finish-notice";
+import { PrintModelPreview } from "./print-model-preview";
 import { PrintRetryApiModal } from "./print-retry-api-modal";
 import { PrintRetryConfirmModal } from "./print-retry-confirm-modal";
 import { ApiPrinterManagementPage, PrinterManagementPage } from "./printer-management-page";
@@ -346,6 +348,8 @@ function MyProfilePage() {
     }
   };
 
+  // 카메라를 보여주는 동안에는 썸네일이 필요 없다.
+  const thumbnailUrl = usePrintThumbnail(printTask && !showsLiveCamera(printTask.status) ? printTask.source : undefined);
   const displayProfile = isMock && (!user || user.id === "admin") ? MOCK_ACCOUNT_PROFILE : user;
   const getPrintModelUrl = (task: PrintTask) => {
     if (!isMock || task.modelUrl) return task.modelUrl;
@@ -423,6 +427,7 @@ function MyProfilePage() {
         {printTask && printTask.status !== "EMPTY" && (
           <PrintStatusSection
             modelUrl={getPrintModelUrl(printTask)}
+            thumbnailUrl={thumbnailUrl}
             printTask={printTask}
             headingRef={printSectionHeading}
             detailsButtonRef={printDetailsButton}
@@ -478,6 +483,7 @@ function MyProfilePage() {
           returnFocusRef={printDetailsButton}
           getFallbackFocusTargets={getPrintFocusFallback}
           modelUrl={getPrintModelUrl(selectedPrintTask)}
+          thumbnailUrl={thumbnailUrl}
           filamentRemaining={selectedPrintTask.filamentRemaining ?? t("정보 없음")}
           isCancelledWithStaleStatus={selectedPrintTask.id === staleCancelledPrintId}
           onClose={() => setSelectedPrintTask(null)}
@@ -528,6 +534,11 @@ function MyProfilePage() {
   );
 }
 
+/** 실제 프린터로 출력 중이거나 실패했을 때는 모델 그림 대신 프린터 카메라를 보여준다(실패 원인을 눈으로 확인). */
+function showsLiveCamera(status: PrintTask["status"]) {
+  return !isMockModeEnabled() && (status === "PRINTING" || status === "FAILED");
+}
+
 const CARD_BUTTON_CLASS =
   "rounded-xl border border-gray-300 px-4 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50";
 
@@ -538,6 +549,7 @@ function PrintStatusSection({
   onSelect,
   onRetry,
   printTask,
+  thumbnailUrl,
 }: {
   detailsButtonRef: React.RefObject<HTMLButtonElement | null>;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
@@ -545,13 +557,12 @@ function PrintStatusSection({
   onSelect: () => void;
   onRetry?: () => void;
   printTask: PrintTask;
+  thumbnailUrl?: string;
 }) {
   const isFailed = isFailedPrint(printTask.status);
   const isCompleted = printTask.status === "COMPLETED";
   // 끝난 출력물을 치웠다고 확인해야 서버가 다음 출력을 시작한다. Mock에는 실제 프린터가 없다.
   const canConfirmBedCleared = !isMockModeEnabled() && (isFailed || isCompleted);
-  // 실제 프린터로 출력 중이거나 실패했을 때는 모델 그림 대신 프린터 카메라를 보여준다(실패 원인을 눈으로 확인).
-  const showLiveCamera = !isMockModeEnabled() && (printTask.status === "PRINTING" || printTask.status === "FAILED");
   const progress = Math.min(100, Math.max(0, printTask.progress));
   const timeText = getPrintTimeText(printTask);
   const remainingText = timeText.detail ? `${timeText.summary} · ${timeText.detail}` : timeText.summary;
@@ -579,19 +590,16 @@ function PrintStatusSection({
         </p>
       )}
       <article className="mt-6 flex w-full flex-col gap-6 rounded-2xl border border-gray-300 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
-        {showLiveCamera ? (
+        {showsLiveCamera(printTask.status) ? (
           <PrinterWebcam className="aspect-video w-full shrink-0 sm:w-[480px]" />
-        ) : <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl bg-[#f6f6f6] sm:w-40" aria-hidden="true">
-          {modelUrl && (
-            <ArtworkModelPreview
-              stlUrl={modelUrl}
-              color={printTask.modelVersion?.color}
-              scale={printTask.modelVersion?.scale}
-              variant="detail-compact"
-              showFullscreenControl={false}
-              static
-            />
-          )}
+        ) : <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl bg-[#f6f6f6] sm:w-40">
+          <PrintModelPreview
+            key={printTask.id}
+            modelUrl={modelUrl}
+            modelVersion={printTask.modelVersion}
+            thumbnailUrl={thumbnailUrl}
+            static
+          />
         </div>}
         {isFailed ? (
           <div className="min-w-0 flex-1">{content}</div>

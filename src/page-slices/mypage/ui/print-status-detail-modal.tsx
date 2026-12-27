@@ -4,10 +4,10 @@ import { t } from "@/shared/i18n";
 import { useRef, useState, type RefObject } from "react";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
 import { PrinterWebcam } from "@/features/printer-webcam";
-import { ArtworkModelPreview } from "@/features/stl-viewer";
 import { getPrintTimeText, type PrintTask } from "@/entities/print";
 import { isMockModeEnabled, MOCK_ACCOUNT_SETTINGS } from "@/shared/mock/mock-data";
 import { DemoNotice } from "@/shared/ui/demo-notice";
+import { PrintModelPreview } from "./print-model-preview";
 
 interface PrintStatusDetailModalProps {
   filamentRemaining: string;
@@ -17,6 +17,7 @@ interface PrintStatusDetailModalProps {
   onCancel?: () => Promise<void>;
   onClose: () => void;
   printTask: PrintTask;
+  thumbnailUrl?: string;
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
   getFallbackFocusTargets?: () => readonly (HTMLElement | null)[];
 }
@@ -28,6 +29,7 @@ export function PrintStatusDetailModal({
   onCancel,
   onClose,
   printTask,
+  thumbnailUrl,
   returnFocusRef,
   getFallbackFocusTargets,
 }: PrintStatusDetailModalProps) {
@@ -101,13 +103,12 @@ export function PrintStatusDetailModal({
             <div className="absolute inset-0 overflow-hidden rounded-2xl">
               <PrinterWebcam className="h-full w-full rounded-none" />
             </div>
-          ) : modelUrl && (
-            <ArtworkModelPreview
-              stlUrl={modelUrl}
-              color={printTask.modelVersion?.color}
-              scale={printTask.modelVersion?.scale}
-              variant="detail-compact"
-              showFullscreenControl={false}
+          ) : (
+            <PrintModelPreview
+              key={printTask.id}
+              modelUrl={modelUrl}
+              modelVersion={printTask.modelVersion}
+              thumbnailUrl={thumbnailUrl}
             />
           )}
           <span
