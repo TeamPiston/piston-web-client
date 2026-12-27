@@ -66,7 +66,7 @@ test("API 출처가 아닌 이미지는 최적화 서버로 보내지 않는다"
     image.props.onError();
     assert.equal(failures, 1);
   }
-  for (const baseUrl of [undefined, ""]) assert.equal(mount({ src: thumbnail, fill: true }, baseUrl)().props.unoptimized, true);
+  for (const baseUrl of ["", "not-a-url"]) assert.equal(mount({ src: thumbnail, fill: true }, baseUrl)().props.unoptimized, true);
 });
 
 test("next.config는 컴포넌트와 같은 API 출처만 허용한다", () => {
