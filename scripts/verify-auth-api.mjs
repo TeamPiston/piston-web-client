@@ -183,7 +183,25 @@ assert.deepEqual(await Promise.all([apiClient.get(protectedPath), apiClient.get(
 assert.equal(requests.filter((request) => pathOf(request) === "/reissue").length, 1);
 assert.equal(requests.filter((request) => request.headers.get("Authorization") === "Bearer renewed-access").length, 2);
 assert.equal(readApiSession().accessToken, "renewed-access");
-assert.equal(readApiSession().refreshToken, fixtureTokens.refreshToken);
+assert.equal(readApiSession().refreshToken, fixtureTokens.refreshToken, "Keep the refresh token when /reissue returns none");
+
+// 서버가 리프레시 토큰을 교체하면 새 토큰을 저장하고 다음 재발급에 쓴다.
+let rotation = 0;
+await startSession((request) => {
+  if (pathOf(request) === "/reissue") {
+    rotation++;
+    assert.equal(request.headers.get("Authorization"), rotation === 1 ? "Bearer fixture-refresh" : "Bearer rotated-refresh-1");
+    return Response.json({ accessToken: "rotated-access-" + rotation, refreshToken: "rotated-refresh-" + rotation });
+  }
+  return request.headers.get("Authorization") === "Bearer rotated-access-" + rotation
+    ? Response.json({ ok: true }) : respond401();
+});
+await apiClient.get(protectedPath);
+assert.deepEqual([readApiSession().accessToken, readApiSession().refreshToken], ["rotated-access-1", "rotated-refresh-1"]);
+storage.set("piston-api-session", JSON.stringify({ ...readApiSession(), accessToken: "expired-again" }));
+await apiClient.get(protectedPath);
+assert.equal(rotation, 2);
+assert.deepEqual([readApiSession().accessToken, readApiSession().refreshToken], ["rotated-access-2", "rotated-refresh-2"]);
 
 let finishLateRead;
 await startSession((request) => {
@@ -331,4 +349,14 @@ for (const lateRefresh of [respond401, refreshed]) {
   assert.deepEqual(requests.map(pathOf), [protectedPath, "/reissue"]);
 }
 
-console.log("PASS refresh authorization, single-flight, stale and cancelled requests, one read retry and paid/destructive request isolation");
+// 다른 탭이 액세스 토큰만 바꾼 사이 교체된 리프레시 토큰이 오면, 보낸 토큰은 곧 무효이므로 새 토큰을 저장한다.
+await startSession((request) => pathOf(request) === "/reissue"
+  ? new Promise((done) => { finishRefresh = done; }) : respond401());
+const rotatedLate = assert.rejects(apiClient.post(protectedPath, {}), (error) => error.status === 401);
+await tick();
+storage.set("piston-api-session", JSON.stringify({ ...readApiSession(), accessToken: "newer-cross-tab-access" }));
+finishRefresh(Response.json({ accessToken: "late-access", refreshToken: "late-rotated-refresh" }));
+await rotatedLate;
+assert.equal(readApiSession().refreshToken, "late-rotated-refresh");
+
+console.log("PASS refresh authorization, refresh token rotation, single-flight, stale and cancelled requests, one read retry and paid/destructive request isolation");
