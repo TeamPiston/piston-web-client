@@ -561,7 +561,7 @@ function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = 
     },
     "next/image": { default: "Image" },
     "next/link": { default: "Link" },
-    "@/shared/ui/stl-preview": { StlViewer: "StlViewer" },
+    "./artwork-card-viewer": { ArtworkCardViewer: "StlViewer" },
   }, undefined, {
     window: supportsIntersectionObserver ? { IntersectionObserver: Observer } : {},
     IntersectionObserver: Observer,
@@ -724,6 +724,61 @@ test("Feed falls back to 3D when a thumbnail fails and retries the next artwork'
   assert.equal(card.image().src, "https://files.invalid/second.png");
   assert.equal(card.viewer(), undefined);
   assert.deepEqual([...card.effectDeps], imageDeps);
+});
+
+test("Feed card downloads three.js only when its 3D preview mounts and can retry a failed download", async () => {
+  let state = [];
+  let index = 0;
+  let effect;
+  const imports = [];
+  let fail = true;
+  const { ArtworkCardViewer } = load("../src/entities/artwork/ui/artwork-card-viewer.tsx", {
+    react: {
+      useState: initial => {
+        const slot = index++;
+        state[slot] ??= initial;
+        return [state[slot], value => { state[slot] = typeof value === "function" ? value(state[slot]) : value; }];
+      },
+      useEffect: setup => { effect = setup; },
+    },
+    get "@/shared/ui/stl-preview"() {
+      imports.push(fail);
+      if (fail) throw new Error("ChunkLoadError");
+      return { StlViewer: "StlViewer" };
+    },
+  });
+  const render = (paused = false) => { index = 0; return ArtworkCardViewer({ url: "/feed.stl", paused }); };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  assert.match(render().props.className, /bg-\[#f6f6f6\]/);
+  assert.equal(imports.length, 0, "Rendering alone must not request the viewer");
+  effect();
+  await settle();
+  assert.equal(find(render(), "p").props.role, "alert");
+  assert.equal(effect(), undefined, "A failed download waits for the user");
+  assert.equal(imports.length, 1);
+
+  find(render(), "button").props.onClick();
+  fail = false;
+  assert.equal(find(render(), "button"), undefined);
+  effect();
+  await settle();
+  assert.equal(imports.length, 2);
+  assert.deepEqual({ ...find(render(true), "StlViewer").props }, {
+    url: "/feed.stl", compact: true, autoRotate: true, interactive: false, paused: true,
+  });
+
+  state = [];
+  render();
+  effect()();
+  await settle();
+  assert.deepEqual(state, [null, false], "An unmounted card ignores a late download");
+});
+
+test("Feed's first load does not include the 3D viewer", () => {
+  const read = name => readFileSync(new URL("../src/entities/artwork/ui/" + name, import.meta.url), "utf8");
+  assert.doesNotMatch(read("artwork-card.tsx"), /stl-preview|@react-three|from "three/);
+  assert.doesNotMatch(read("artwork-card-viewer.tsx"), /^import .*(stl-preview|@react-three|"three)/m);
 });
 
 test("STL viewer switches frame policy without changing the Canvas or retry boundary identity", () => {

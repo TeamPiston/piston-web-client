@@ -4,8 +4,8 @@ import { t } from "@/shared/i18n";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { StlViewer } from "@/shared/ui/stl-preview";
 import type { Artwork } from "../model/artwork";
+import { ArtworkCardViewer } from "./artwork-card-viewer";
 
 interface ArtworkCardProps {
   artwork: Artwork;
@@ -107,13 +107,7 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
             className="object-contain"
           />
         ) : shouldRenderViewer ? (
-          <StlViewer
-            url={artwork.stlUrl}
-            compact
-            autoRotate
-            interactive={false}
-            paused={!isViewerVisible}
-          />
+          <ArtworkCardViewer url={artwork.stlUrl} paused={!isViewerVisible} />
         ) : (
           <div className="h-full w-full rounded-[18px] bg-[#f6f6f6]" />
         )}
