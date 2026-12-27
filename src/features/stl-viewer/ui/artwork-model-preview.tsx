@@ -1,13 +1,14 @@
 "use client";
 
 import { t } from "@/shared/i18n";
-import { Center, OrbitControls, useGLTF } from "@react-three/drei";
+import { Center, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Box3, BufferAttribute, Color, MathUtils, Mesh, MeshStandardMaterial, Vector3 } from "three";
-import { StlPreviewBoundary, type StlModelLoader } from "@/shared/ui/stl-preview";
+import { StlLoading, StlPreviewBoundary, type StlModelLoader } from "@/shared/ui/stl-preview";
 import type { ArtworkModelScale } from "../model/artwork-model";
+import { clearFailedGlbModel, useGlbModel } from "../model/use-glb-model";
 import { useStlModel } from "../model/use-stl-model";
 
 interface StlMeshProps {
@@ -15,13 +16,15 @@ interface StlMeshProps {
   scale: ArtworkModelScale;
   stlUrl: string;
   loader?: StlModelLoader;
+  onReady: (url: string) => void;
 }
 
 const MODEL_FIT_SIZE = 30;
 const STL_UP_TO_SCREEN_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
-function StlMesh({ color, scale, stlUrl, loader }: StlMeshProps) {
+function StlMesh({ color, scale, stlUrl, loader, onReady }: StlMeshProps) {
   const geometry = useStlModel(stlUrl, loader);
+  useEffect(() => onReady(stlUrl), [onReady, stlUrl]);
   // 생성 모델은 단위가 제각각(예: Meshy 약 1900)이라 가장 긴 변을 기본 모델(30)에 맞춰 카메라 안에 들어오게 한다.
   const fit = useMemo(() => {
     geometry.computeBoundingBox();
@@ -72,8 +75,9 @@ function applyPaint(model: { traverse: (fn: (object: unknown) => void) => void }
   });
 }
 
-function GlbModel({ url, paint }: { url: string; paint?: ModelPaint }) {
-  const { scene } = useGLTF(url);
+function GlbModel({ url, paint, onReady }: { url: string; paint?: ModelPaint; onReady: (url: string) => void }) {
+  const { scene } = useGlbModel(url);
+  useEffect(() => onReady(url), [onReady, url]);
   // 같은 모델을 미리보기와 출력 확인창 두 캔버스에 그리므로 복제해서 쓴다.
   const { model, fit } = useMemo(() => {
     const model = scene.clone();
@@ -191,6 +195,8 @@ interface ArtworkModelPreviewProps {
   stlUrl: string;
   /** 있으면 STL 대신 색 있는 GLB로 보여준다. */
   glbUrl?: string;
+  /** 있으면 모델을 받는 동안 먼저 보여준다. */
+  thumbnailUrl?: string;
   /** GLB를 원래 텍스처 대신 이 색으로 칠해 보여준다(컬러 출력 미리보기). */
   paint?: ModelPaint;
   variant?: "detail" | "detail-compact" | "create";
@@ -206,11 +212,14 @@ export function ArtworkModelPreview({
   static: isStatic = false,
   stlUrl,
   glbUrl,
+  thumbnailUrl,
   paint,
   variant = "detail",
 }: ArtworkModelPreviewProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [readyUrl, setReadyUrl] = useState<string>();
+  const modelUrl = glbUrl || stlUrl;
   const [initialCamera] = useState(() => ({
     fov: 52,
     near: 0.1,
@@ -245,16 +254,21 @@ export function ArtworkModelPreview({
   };
 
   const renderCanvas = (loader?: StlModelLoader) => (
-    <Canvas camera={initialCamera} frameloop="demand" shadows>
-      <ambientLight intensity={0.75} />
-      <directionalLight position={[10, 15, 8]} intensity={1.1} />
-      <Suspense fallback={null}>
-        <Center>
-          {glbUrl ? <GlbModel url={glbUrl} paint={paint} /> : <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} />}
-        </Center>
-      </Suspense>
-      {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}
-    </Canvas>
+    <>
+      <Canvas camera={initialCamera} frameloop="demand" shadows>
+        <ambientLight intensity={0.75} />
+        <directionalLight position={[10, 15, 8]} intensity={1.1} />
+        <Suspense fallback={null}>
+          <Center>
+            {glbUrl
+              ? <GlbModel url={glbUrl} paint={paint} onReady={setReadyUrl} />
+              : <StlMesh color={color} scale={scale} stlUrl={stlUrl} loader={loader} onReady={setReadyUrl} />}
+          </Center>
+        </Suspense>
+        {!isStatic && <PreviewOrbitControls cameraDistance={cameraDistance} />}
+      </Canvas>
+      {!isStatic && readyUrl !== modelUrl && <StlLoading key={modelUrl} url={modelUrl} thumbnailUrl={thumbnailUrl} />}
+    </>
   );
 
   return (
@@ -273,7 +287,8 @@ export function ArtworkModelPreview({
       ].join(" ")}
     >
       {recoverOnError ? (
-        <StlPreviewBoundary key={stlUrl} url={stlUrl} canRetry={!isStatic}>
+        <StlPreviewBoundary key={stlUrl} url={stlUrl} canRetry={!isStatic}
+          onRetry={() => { if (glbUrl) clearFailedGlbModel(glbUrl); }}>
           {renderCanvas}
         </StlPreviewBoundary>
       ) : renderCanvas()}
