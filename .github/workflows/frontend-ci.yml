@@ -35,6 +35,7 @@ jobs:
           node node_modules/typescript/bin/tsc --noEmit
           npm run lint -- --max-warnings 0
           npm run test:public-environment
+          npm run test:i18n
           npm run test:login-form
           npm run test:auth-api
           npm run test:register-form
