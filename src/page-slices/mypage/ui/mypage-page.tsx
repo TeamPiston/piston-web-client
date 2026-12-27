@@ -46,7 +46,19 @@ type PrintReads = {
   pending: AbortController | null;
   resume: PrintResume;
   isPrinting: boolean | null;
+  /** 진행 중인 출력을 다시 조회할 간격(ms). 변화가 없으면 늘어난다. */
+  pollDelay: number;
+  /** 마지막으로 확인한 진행 상태 */
+  progressKey: string | null;
 };
+
+const MIN_POLL_MS = 3000;
+const MAX_POLL_MS = 10_000;
+
+/** 남은 시간·완료 시각은 조회할 때마다 다시 계산돼 진행이 없어도 바뀌므로 비교에서 뺀다. */
+function getProgressKey(task: PrintTask | null) {
+  return task && JSON.stringify([task.id, task.status, task.progress, task.waitingReason, task.printerReachable]);
+}
 
 export default function MyPage() {
   return <Suspense fallback={null}><MyPageContent /></Suspense>;
@@ -193,6 +205,10 @@ function MyProfilePage() {
     const hidden = !isMock && document.hidden;
     const wasPrinting = reads.isPrinting;
     if ("task" in result) reads.isPrinting = result.task?.status === "PRINTING";
+    // 진행 상태가 그대로거나 조회에 실패하면 3초에서 10초까지 늦추고, 바뀌면 3초로 되돌린다.
+    const progressKey = "task" in result ? getProgressKey(result.task) : reads.progressKey;
+    reads.pollDelay = progressKey === reads.progressKey ? Math.min(MAX_POLL_MS, reads.pollDelay * 1.5) : MIN_POLL_MS;
+    reads.progressKey = progressKey;
 
     if (hidden && (resume !== "none" || wasPrinting || reads.isPrinting)) {
       // A read settling while hidden cannot satisfy the next foreground refresh.
@@ -232,7 +248,9 @@ function MyProfilePage() {
   const refreshPrint = useCallback(() => void loadCurrentPrint(), [loadCurrentPrint]);
 
   useEffect(() => {
-    const reads: PrintReads = { pending: null, resume: "none", isPrinting: null };
+    const reads: PrintReads = {
+      pending: null, resume: "none", isPrinting: null, pollDelay: MIN_POLL_MS, progressKey: null,
+    };
     printReads.current = reads;
     const initialLoadId = window.setTimeout(() => {
       void loadCurrentPrint();
@@ -261,13 +279,22 @@ function MyProfilePage() {
       window.clearInterval(pollingId);
       pollingId = null;
     };
-    const startPolling = () => {
-      if (!active || pollingId !== null) return;
+    const schedulePolling = (delay: number) => {
       const id = window.setInterval(() => {
         if (pollingId !== id || (!isMock && (document.hidden || !isPrinting()))) return;
-        void loadCurrentPrint();
-      }, 3000);
+        void loadCurrentPrint().then(() => {
+          // Mock의 가상 진행률은 서버 요청이 없으므로 3초를 유지한다.
+          if (isMock || pollingId !== id || reads.pollDelay === delay) return;
+          stopPolling();
+          schedulePolling(reads.pollDelay);
+        });
+      }, delay);
       pollingId = id;
+    };
+    const startPolling = () => {
+      if (!active || pollingId !== null) return;
+      reads.pollDelay = MIN_POLL_MS;
+      schedulePolling(MIN_POLL_MS);
     };
     const handleVisibilityChange = () => {
       if (!active || printReads.current !== reads) return;
@@ -460,7 +487,7 @@ function MyProfilePage() {
             try {
               nextPrintTask = cancelled ?? await getCurrentPrintTask();
             } catch {
-              // 취소는 끝났으므로 취소 실패로 알리지 않는다. 최신 상태는 기존 3초 조회가 다시 받아 온다.
+              // 취소는 끝났으므로 취소 실패로 알리지 않는다. 최신 상태는 기존 주기 조회가 다시 받아 온다.
               setStaleCancelledPrintId(selectedPrintTask.id);
               return;
             }

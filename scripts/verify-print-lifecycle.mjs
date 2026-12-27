@@ -121,6 +121,8 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   let profileKey;
   const timeouts = new Map();
   const intervals = new Map();
+  let clock = 0;
+  const pollAt = new Map();
   const visibilityListeners = new Set();
   const document = {
     body: { style: {} }, hidden: false,
@@ -138,6 +140,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   const printRequests = [];
   const refreshRequests = [];
   let responseStatus = "PRINTING";
+  let responseFields = () => ({});
   let nextReadStatus;
   let holdNextRead = false;
   let finishRead;
@@ -163,7 +166,9 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         holdNextRead = false;
         return new Promise((resolve) => { finishRead = resolve; });
       }
-      return Response.json({ id: 7110, artworkName: "Task for " + authorization, status: responseStatus });
+      return Response.json({
+        id: 7110, artworkName: "Task for " + authorization, status: responseStatus, ...responseFields(),
+      });
     },
     ui: {
       document,
@@ -171,12 +176,13 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         setTimeout(callback) { const id = Symbol(); timeouts.set(id, callback); return id; },
         clearTimeout(id) { timeouts.delete(id); },
         setInterval(callback, delay) {
-          assert.equal(delay, 3000);
+          assert(delay >= 3000 && delay <= 10_000, "The current print must be read every 3 to 10 seconds");
           const id = Symbol();
           intervals.set(id, callback);
+          pollAt.set(id, { delay, at: clock + delay });
           return id;
         },
-        clearInterval(id) { intervals.delete(id); },
+        clearInterval(id) { intervals.delete(id); pollAt.delete(id); },
       },
       stubs: {
         react: {
@@ -493,6 +499,55 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert(printRequests.every(({ method }) => method === "GET"));
   assert.equal(refreshRequests.length, 1);
   console.log("PASS MyPage session-bound polling, delayed storage events, late responses, token reissue, retry and cleanup; print writes=0");
+
+  // 가짜 시계로 1분 동안의 조회 횟수를 센다. 남은 시간은 조회할 때마다 바뀌는 서버 동작을 흉내 낸다.
+  const advanceClock = async (ms) => {
+    const end = clock + ms;
+    for (;;) {
+      const [next] = [...pollAt].sort(([, a], [, b]) => a.at - b.at);
+      if (!next || next[1].at > end) break;
+      clock = next[1].at;
+      next[1].at += next[1].delay;
+      intervals.get(next[0])();
+      await load();
+      render();
+    }
+    clock = end;
+  };
+  const readsPerMinute = async (progress) => {
+    clearPage();
+    clock = 0;
+    responseStatus = "PRINTING";
+    responseFields = () => ({ progress: progress(), remainingMinutes: 90, estimatedEndTime: new Date(1.8e12 + clock).toISOString() });
+    render();
+    const before = printRequests.length;
+    await load();
+    render();
+    await advanceClock(59_999);
+    return printRequests.length - before;
+  };
+  const idleReads = await readsPerMinute(() => 40);
+  const activeReads = await readsPerMinute(() => Math.floor(clock / 1000));
+  console.log("MyPage print GETs in one simulated minute: unchanged progress=" + idleReads + "; progress on every read=" + activeReads);
+  assert.equal(idleReads, 8, "Unchanged progress must back off from 3 to 10 seconds");
+  assert.equal(activeReads, 20, "Changing progress must keep the 3-second interval");
+  let reported = 40;
+  await readsPerMinute(() => reported);
+  const delay = () => pollAt.values().next().value.delay;
+  assert.equal(delay(), 10_000);
+  reported = 41;
+  for (let second = 0; second < 10 && delay() === 10_000; second++) await advanceClock(1000);
+  assert.equal(delay(), 3000, "New progress must return to the 3-second interval");
+  await advanceClock(60_000);
+  assert.equal(delay(), 10_000);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(delay(), 3000, "Returning to the tab must return to the 3-second interval");
+  responseFields = () => ({});
+  clearPage();
+  assert.equal(pollAt.size, 0);
+  console.log("PASS MyPage slows unchanged print reads from 3 to 10 seconds and recovers on progress or return");
 
   // A 30-second hidden window with ten 3-second polling ticks, then return to the same page.
   responseStatus = "PRINTING";
@@ -1652,8 +1707,9 @@ async function verifyFrontendContracts() {
     assert(previewSource.includes(statement), "Create preview: missing contract: " + statement);
   }
   assert(
-    /setInterval\(\(\) => \{[\s\S]*?loadCurrentPrint\(\)[\s\S]*?\}, 3000\)/.test(myPageSource),
-    "MyPage: missing 3-second polling",
+    /setInterval\(\(\) => \{[\s\S]*?loadCurrentPrint\(\)[\s\S]*?\}, delay\)/.test(myPageSource) &&
+      myPageSource.includes("MIN_POLL_MS = 3000") && myPageSource.includes("MAX_POLL_MS = 10_000"),
+    "MyPage: missing 3 to 10-second polling",
   );
   for (const statement of [
     "clearInterval(pollingId)",

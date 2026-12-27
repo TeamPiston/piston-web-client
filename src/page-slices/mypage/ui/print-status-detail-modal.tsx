@@ -97,9 +97,9 @@ export function PrintStatusDetailModal({
         </DemoNotice>
         <div className="relative flex h-[220px] items-center justify-center rounded-2xl bg-[#F7F7F8] p-5">
           {showLiveCamera ? (
-            // 마이페이지 카드의 카메라와 서버 요청 한도(분당 120회)를 나누므로 2초 간격으로 받는다.
+            // 마이페이지 카드의 카메라와 같은 사진을 함께 쓴다.
             <div className="absolute inset-0 overflow-hidden rounded-2xl">
-              <PrinterWebcam className="h-full w-full rounded-none" refreshMs={2000} />
+              <PrinterWebcam className="h-full w-full rounded-none" />
             </div>
           ) : modelUrl && (
             <ArtworkModelPreview
