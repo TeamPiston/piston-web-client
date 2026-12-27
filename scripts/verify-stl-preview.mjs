@@ -559,7 +559,7 @@ function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = 
         }];
       },
     },
-    "next/image": { default: "Image" },
+    "@/shared/ui": { ThumbnailImage: "ThumbnailImage" },
     "next/link": { default: "Link" },
     "./artwork-card-viewer": { ArtworkCardViewer: "StlViewer" },
   }, undefined, {
@@ -583,7 +583,7 @@ function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = 
   return {
     artwork, observers, frames, view, render, mount: () => effect(),
     viewer: () => find(render(), "StlViewer")?.props,
-    image: () => find(render(), "Image")?.props,
+    image: () => find(render(), "ThumbnailImage")?.props,
     show: next => { artwork = { ...artwork, ...next }; },
     get effectDeps() { return effectDeps; },
     get updates() { return updates; },
@@ -688,7 +688,7 @@ test("Feed shows a lazy uncropped thumbnail without preparing or mounting the 3D
   const { onError, ...image } = card.image();
   assert.equal(typeof onError, "function");
   assert.deepEqual({ ...image }, {
-    src: "https://files.invalid/first.png", alt: "", fill: true, unoptimized: true, loading: "lazy", className: "object-contain",
+    src: "https://files.invalid/first.png", fill: true, sizes: "192px", loading: "lazy", className: "object-contain",
   });
   assert.equal(card.mount(), undefined);
   assert.equal(card.observers.length, 0, "A thumbnail card must never schedule an STL download");

@@ -2,7 +2,6 @@
 
 import { t } from "@/shared/i18n";
 import { Box, ChevronLeft, X } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { listArtworks, type PublishedArtwork } from "@/entities/artwork";
@@ -14,7 +13,7 @@ import { listMeshyModels, type MeshyModel } from "@/features/generate-3d-model";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
 import { ArtworkModelPreview, type ModelPaint } from "@/features/stl-viewer";
-import { useNativeDialog } from "@/shared/ui";
+import { ThumbnailImage, useNativeDialog } from "@/shared/ui";
 import { groupDesigns, type DesignGroup } from "../model/group-designs";
 
 export interface ApiDesign extends MeshyModel {
@@ -222,7 +221,7 @@ function DesignCard({ design, live, title, label, badge, highlighted, onClick }:
 function DesignThumbnail({ design, live }: { design: ApiDesign; live: boolean }) {
   const [failed, setFailed] = useState(false);
   if (design.thumbnailUrl && !failed) {
-    return <Image src={design.thumbnailUrl} alt="" fill unoptimized loading="lazy" onError={() => setFailed(true)} className="object-contain" />;
+    return <ThumbnailImage src={design.thumbnailUrl} fill sizes="160px" loading="lazy" onError={() => setFailed(true)} className="object-contain" />;
   }
   if (live) {
     return <ArtworkModelPreview stlUrl={design.modelUrl} variant="detail-compact" showFullscreenControl={false} cameraDistance={68} static />;
