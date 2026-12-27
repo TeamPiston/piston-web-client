@@ -4,6 +4,7 @@ import { t } from "@/shared/i18n";
 import { useId, useRef, useState } from "react";
 import { ApiAuthPreflightError, ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui/use-native-dialog";
+import { getServerMessage } from "../model/server-message";
 
 interface PrintRetryApiModalProps {
   artworkName: string;
@@ -88,9 +89,7 @@ export function PrintRetryApiModal({ artworkName, getFallbackFocusTargets, onClo
 function describeFailure(error: unknown) {
   if (error instanceof ApiAuthPreflightError) return { message: error.message, uncertain: false };
   if (error instanceof ApiError && error.kind === "http") {
-    const data = error.data;
-    const message = typeof data === "object" && data !== null && "message" in data &&
-      typeof data.message === "string" && data.message.trim() ? data.message : null;
+    const message = getServerMessage(error);
     // 4xx와 서버가 이유를 밝힌 503은 작업이 만들어지지 않은 거절이다.
     if (error.status < 500 || (error.status === 503 && message)) {
       return { message: message ?? error.message, uncertain: false };

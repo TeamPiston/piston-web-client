@@ -24,6 +24,9 @@ export type PrintStatus =
   | "CANCELED"
   | "EMPTY";
 
+/** 서버가 출력을 프린터로 보내기 전에 기다리는 이유. */
+export type PrintWaitingReason = "PRINTER_BUSY" | "BED_NOT_CLEARED" | "PRINTER_OFFLINE";
+
 export type PrintModelVersion = MockPrintModelVersion;
 
 export interface PrintTask {
@@ -48,6 +51,8 @@ export interface PrintTask {
   printerReachable?: boolean | null;
   /** 서버가 마지막으로 프린터 상태를 받은 시각(ISO) */
   syncedAt?: string;
+  /** 프린터로 보내기 전에 기다리는 이유. 기다리지 않거나 모르는 값이면 null. */
+  waitingReason?: PrintWaitingReason | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,6 +69,10 @@ function unwrapResponse(value: unknown) {
   }
 
   return value.data;
+}
+
+function parseWaitingReason(value: unknown): PrintWaitingReason | null {
+  return value === "PRINTER_BUSY" || value === "BED_NOT_CLEARED" || value === "PRINTER_OFFLINE" ? value : null;
 }
 
 /** 서버가 ISO 시각으로 주면 "오늘 23:47 완료 예정"처럼 읽기 쉽게 바꾼다. 이미 문장이면 그대로 둔다. */
@@ -136,6 +145,7 @@ function normalizePrintTask(value: unknown): PrintTask | null {
     createdAt: String(candidate.createdAt ?? ""),
     printerReachable: typeof candidate.printerReachable === "boolean" ? candidate.printerReachable : null,
     syncedAt: optionalString(candidate.syncedAt),
+    waitingReason: parseWaitingReason(candidate.waitingReason),
   };
 }
 
@@ -367,6 +377,11 @@ export async function cancelPrintTask(printTaskId: number) {
 
   await apiClient.delete<unknown>(`/api/prints/${printTaskId}`);
   return null;
+}
+
+/** 끝난 내 출력물을 프린터 판에서 치웠다고 알린다. 이 확인이 있어야 서버가 다음 출력을 시작한다. */
+export async function confirmPrintBedCleared(printTaskId: number) {
+  await apiClient.post<unknown>(`/api/prints/${printTaskId}/bed-cleared`);
 }
 
 /** 같은 모델·옵션으로 새 출력을 시작한다. 옵션은 서버가 저장한 값을 재사용하므로 바디를 보내지 않는다. */
