@@ -329,6 +329,19 @@ if (!process.argv.includes("--child")) {
       }
     });
 
+    test("login lockout shows the server notice while the per-minute limit keeps the generic text", async () => {
+      const locked = "로그인에 여러 번 실패해 잠시 막혔습니다. 15분 뒤 다시 시도해 주세요.";
+      for (const [message, expected] of [
+        [locked, locked], ["ThrottlerException: Too Many Requests", "요청이 많아요. 잠시 후 다시 시도해 주세요."],
+      ]) {
+        const h = harness(null, { respond: () => Response.json({ statusCode: 429, message }, { status: 429 }) });
+        await submit(fill(h, "Fixture", "SyntheticSecret"));
+        assert.equal(h.requests.length, 1);
+        assert.equal(h.form().error, expected);
+        assert.equal(h.storage.has("piston-api-session"), false);
+      }
+    });
+
     test("profile bootstrap is single-flight across remount and ProtectedRoute waits for verification", async () => {
       let resolveProfile;
       const h = harness(null, { apiSession: { ...tokens, id: "existing" },

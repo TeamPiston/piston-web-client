@@ -298,6 +298,26 @@ test("chat rejection classification requires a matching server response and pres
   }
 });
 
+test("server-written 400 and 429 notices are shown as they are, and validation output is not", async () => {
+  const daily = "AI 대화는 하루 100회까지 가능합니다. 내일 다시 시도해 주세요.";
+  for (const [status, message, expected] of [
+    [429, daily, daily],
+    [429, "ThrottlerException: Too Many Requests", "채팅 요청 한도를 초과했어요. 잠시 후 다시 시도해 주세요."],
+    [400, ["message must be shorter than or equal to 1000 characters"], "입력 내용을 확인한 뒤 다시 보내 주세요."],
+  ]) {
+    const h = harness(() => Response.json({ statusCode: status, message }, { status }));
+    await assert.rejects(h.sendChatMessage({ message: "A sample" }), (error) => error.rejected === true && error.message === expected);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("messages over the server limit are rejected before sending", async () => {
+  const h = harness(() => assert.fail("must not be sent"));
+  await assert.rejects(h.sendChatMessage({ message: "가".repeat(1001) }), inputError(h, "message"));
+  await assert.rejects(h.sendChatMessage({ message: "가".repeat(999) + "\n" }), inputError(h, "message"));
+  assert.equal(h.requests.length, 0);
+});
+
 test("both methods preserve network and HTTP error classifications without retries", async () => {
   const failures = [
     { kind: "network", status: 0, respond() { throw new TypeError("Synthetic network failure"); } },

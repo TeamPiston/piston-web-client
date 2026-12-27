@@ -11,6 +11,7 @@ import {
 } from "@/features/generate-3d-model";
 import { PrintModelButton } from "@/features/print-artwork";
 import { PublishArtworkButton } from "@/features/publish-artwork";
+import { getChatMessageLength, MAX_CHAT_MESSAGE_LENGTH } from "@/features/send-chat-message";
 import { Header } from "@/widgets/header";
 import {
   canRecheckCreateApiTask,
@@ -90,6 +91,7 @@ const REPLY_RECHECK_MS = 2000;
 const REPLY_RECHECK_LIMIT = 2;
 /** 중복 안내를 읽기 전에 두 번 누른 것은 다시 보내겠다는 뜻으로 보지 않는다. */
 const RESEND_CONFIRM_MS = 1000;
+const CHAT_LENGTH_HINT_FROM = MAX_CHAT_MESSAGE_LENGTH * 0.8;
 /** 생성 하나에 남는 답변 수: 시작, 완료 또는 실패. */
 const GENERATION_REPLY_COUNT = 2;
 
@@ -380,6 +382,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
   const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
   const submissionEnabled = !busy && !(isDraftBoundary && historyLoading) && (chatEnabled || meshyEnabled || (!!transport && chatUnconfirmed));
+  // 한도에 가까워진 긴 글에만 글자 수를 보여 준다. 3D 모델 요청은 한도가 달라 제외한다.
+  const chatLength = getChatMessageLength(draft.trim());
+  const showsChatLength = chatLength >= CHAT_LENGTH_HINT_FROM &&
+    readCreateIntent(draft.trim(), attachments.attachedImages.length > 0) === "chat";
   const validInput = draft.trim().length > 0 || attachments.attachedImages.length > 0;
   // 버전은 지금 대화에서 만든 것만 보여 준다. 고른 것이 없으면 그 대화의 최신 버전을 보여 준다.
   const versions = useMemo(() => models
@@ -704,7 +710,14 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       }
       action = { kind, prompt: text };
     }
-    else if (text) action = { kind, message: text, image };
+    else if (text) {
+      const length = getChatMessageLength(text);
+      if (length > MAX_CHAT_MESSAGE_LENGTH) {
+        setInputError(t("채팅은 {0}자까지 보낼 수 있어요. 지금은 {1}자예요.", MAX_CHAT_MESSAGE_LENGTH, length));
+        return;
+      }
+      action = { kind, message: text, image };
+    }
     else return;
 
     const unconfirmed = kind === "chat" ? chatFlow.unconfirmedChat() : null;
@@ -1023,7 +1036,9 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
             historyControls={historyControls}
             messageListRef={messageList}
             historyMenuExpanded={showHistory}
-            hint={attachments.attachedImages.length > 0
+            hint={showsChatLength
+              ? t("채팅 글자 수 {0}/{1}", chatLength, MAX_CHAT_MESSAGE_LENGTH)
+              : attachments.attachedImages.length > 0
               ? t("사진으로 3D 모델을 만들면 모양은 사진을 따르고, 글은 색과 질감에만 반영돼요")
               : t("‘손잡이가 있는 컵 만들어줘’처럼 요청하면 3D 모델을 만들어요")}
             feedback={status}

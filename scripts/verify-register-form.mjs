@@ -427,6 +427,22 @@ test("successful resend clears a previously received code", async () => {
   assert.equal(h.requests.length, 2);
 });
 
+test("a discarded verification code asks for a new one, and a mismatch keeps the resend guidance", async () => {
+  const discarded = "인증코드를 5회 잘못 입력해 코드가 만료되었습니다. 인증코드를 다시 요청해 주세요.";
+  for (const [message, expected] of [
+    [discarded, discarded],
+    ["인증코드가 일치하지 않거나 만료되었습니다.", "인증코드가 올바르지 않거나 만료되었습니다. 코드를 확인하거나 다시 발송해 주세요."],
+  ]) {
+    const h = harness();
+    fill(h);
+    const pending = h.render().handleSubmit(event());
+    h.requests[0].resolve(Response.json({ statusCode: 401, message, error: "Unauthorized" }, { status: 401 }));
+    await pending;
+    assert.equal(h.render().requestError, expected);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
 for (const status of [200, 400, 401, 409, 429, 500, "network"]) {
   for (const action of ["send", "signup"]) {
     test(`${action} ${status}: safe error, session intact and retry succeeds`, async () => {

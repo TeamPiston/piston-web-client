@@ -7,6 +7,7 @@ import { ApiError } from "@/shared/api";
 import { useNativeDialog } from "@/shared/ui";
 import { getBoxSlots, type BoxSlot } from "../api/box";
 import { getColorPreview, type ColorPreview } from "../api/color-preview";
+import { toPrintName } from "../model/print-name";
 import { PrintSettingsFields, toPrintSettings, type PrintSettingsDraft } from "./print-settings-fields";
 
 interface ModelContext {
@@ -176,7 +177,7 @@ export function PrintModelButton({
     setState("pending");
     setError("");
     try {
-      await createPrintTask(model.name, undefined, {
+      await createPrintTask(toPrintName(model.name), undefined, {
         ...target,
         colorMode: mode,
         ...(mode === "single" && singleSlot ? { slot: singleSlot.slot } : {}),
