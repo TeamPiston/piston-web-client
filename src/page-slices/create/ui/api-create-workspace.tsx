@@ -457,9 +457,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   }, [messages]);
   const stlUrl = model?.stlUrl ?? "";
   const glbUrl = model?.glbUrl;
-  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string }>(() => ({
-    stlUrl, glbUrl, color: "#9ca3af", scale: [1, 1, 1],
-  }), [stlUrl, glbUrl]);
+  const thumbnailUrl = model?.thumbnailUrl;
+  const modelParams = useMemo<Pick<ResolvedArtworkModelParams, "stlUrl" | "color" | "scale"> & { glbUrl?: string; thumbnailUrl?: string }>(() => ({
+    stlUrl, glbUrl, thumbnailUrl, color: "#9ca3af", scale: [1, 1, 1],
+  }), [stlUrl, glbUrl, thumbnailUrl]);
   const handleZoom = useCallback((direction: "in" | "out") => {
     setCameraDistance((distance) =>
       direction === "in" ? Math.max(26, distance - 4) : Math.min(70, distance + 4));
@@ -666,9 +667,10 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     activePreviewRetry.current = attempt;
     setPreviewRetry(attempt);
     try {
-      const { clearStlModel } = await loadArtworkViewer();
+      const { clearFailedGlbModel, clearStlModel } = await loadArtworkViewer();
       if (activePreviewRetry.current !== attempt || !isCurrent() || !button.isConnected) return;
       clearStlModel(attempt.stlUrl);
+      if (target.glbUrl) clearFailedGlbModel(target.glbUrl);
       setPreviewAttempt((current) => current + 1);
     } catch {
       // Keep the current STL error visible so the user can try again.

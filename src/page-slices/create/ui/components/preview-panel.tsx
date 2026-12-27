@@ -5,6 +5,7 @@ import { Download, Minus, Move3d, Plus, RotateCw } from "lucide-react";
 import { Component, lazy, memo, Suspense, useState, type ReactNode, type RefObject } from "react";
 import type { ModelPaint } from "@/features/stl-viewer";
 import { PistonLogo } from "@/shared/ui";
+import { StlLoading } from "@/shared/ui/stl-loading";
 import type { PrintSuccessPhase, ResolvedArtworkModelParams } from "../../model/types";
 
 export function loadArtworkViewer() {
@@ -60,7 +61,7 @@ interface PreviewPanelProps {
   isPrintBlocked: boolean;
   isPrintCheckFailed: boolean;
   isPrintStatusChecking: boolean;
-  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl"> & { glbUrl?: string; paint?: ModelPaint };
+  modelParams: Pick<ResolvedArtworkModelParams, "color" | "scale" | "stlUrl"> & { glbUrl?: string; thumbnailUrl?: string; paint?: ModelPaint };
   onPrint?: () => void;
   /** 기본 출력 버튼 대신 넣을 출력 동작(API 모드의 실제 출력 버튼). */
   printAction?: ReactNode;
@@ -87,7 +88,9 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
   return (
     <ViewerChunkBoundary key={attempt} onRetry={retryViewer}>
       <Suspense fallback={
-        <div role="status" className="grid h-full w-full place-items-center rounded-[28px] bg-[#f5f5f5] text-sm text-gray-600">{t("3D 미리보기를 준비하고 있어요.")}</div>
+        <div className="relative h-full w-full overflow-hidden rounded-[28px] bg-[#f5f5f5]">
+          <StlLoading url={modelParams.glbUrl || modelParams.stlUrl} thumbnailUrl={modelParams.thumbnailUrl} />
+        </div>
       }>
         <Viewer
           cameraDistance={cameraDistance}
@@ -95,6 +98,7 @@ export function GeneratedPreview({ cameraDistance, modelParams, recoverPreviewEr
           scale={modelParams.scale}
           stlUrl={modelParams.stlUrl}
           glbUrl={modelParams.glbUrl}
+          thumbnailUrl={modelParams.thumbnailUrl}
           paint={modelParams.paint}
           variant="create"
           fullscreenButtonPosition="top-right"

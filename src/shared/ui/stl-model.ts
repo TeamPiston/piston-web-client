@@ -2,8 +2,13 @@
 
 import { useLoader } from "@react-three/fiber";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import { withDownloadProgress } from "./stl-download";
 
 class PreviewStlLoader extends STLLoader {
+  override load(...[url, onLoad, onProgress, onError]: Parameters<STLLoader["load"]>) {
+    super.load(url, ...withDownloadProgress(url, onLoad, onProgress, onError));
+  }
+
   override parse(data: ArrayBuffer) {
     const geometry = super.parse(data);
     const positions = geometry.getAttribute("position");

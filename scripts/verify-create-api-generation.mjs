@@ -219,6 +219,8 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "react/jsx-runtime": { jsx: jsxs, jsxs, Fragment: "fragment" },
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
     "@/shared/ui": { PistonLogo: "PistonLogo" },
+    "@/shared/ui/stl-loading": { StlLoading: "StlLoading" },
+    "./stl-download": {},
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
     "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
     "@/features/publish-artwork": { PublishArtworkButton: "PublishArtworkButton" },
@@ -229,6 +231,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     get "@/features/stl-viewer"() {
       const viewer = {
         ArtworkModelPreview: "ArtworkModelPreview",
+        clearFailedGlbModel: (modelUrl) => clearedGlbModels.push(modelUrl),
         clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
       };
       return loadViewerModule ? loadViewerModule(viewer) : viewer;
@@ -298,12 +301,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
 
   const calls = [];
   const clearedModels = [];
+  const clearedGlbModels = [];
   const transport = Object.fromEntries(["sendChatMessage", "generateTextTo3D", "generateImageTo3D", "getMeshyTaskStatus"]
     .map((method) => [method, (input, { signal }) => new Promise((resolve, reject) => {
       calls.push({ method, input, signal, resolve, reject });
     })]));
   return {
-    calls, transport, storage, auth, clearedModels,
+    calls, transport, storage, auth, clearedModels, clearedGlbModels,
     memoProps: (name) => memoProps.get(name),
     fallbackReplyIds() {
       // Canonical history rows use chatId; temporary assistant rows use id.
@@ -3290,6 +3294,7 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   const preview = h.memoProps("PreviewPanel");
   assert.equal(preview.modelParams.stlUrl, url);
   assert.equal(preview.modelParams.glbUrl, saved[0].glbUrl);
+  assert.equal(preview.modelParams.thumbnailUrl, saved[0].thumbnailUrl);
   assert.equal(preview.printAction.props.model.id, "saved-model");
   assert.equal(preview.printAction.props.getCurrent().model.id, "saved-model");
   assert.equal(preview.printAction.props.model.colored, true);
@@ -3302,6 +3307,13 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   assert.equal(colored.props.modelParams.paint, paint);
   assert.equal(preview.modelParams.paint, undefined, "Color confirmation must not mutate the main preview");
   assert(find(tree, ({ props }) => props.src === saved[0].thumbnailUrl));
+  const boundary = find(tree, ({ type }) => type?.name === "PreviewErrorBoundary");
+  const failed = new boundary.type(boundary.props);
+  failed.props = boundary.props;
+  failed.state = boundary.type.getDerivedStateFromError(new Error("Fixture GLB failure"));
+  await button(failed.render(), "미리보기 다시 시도").onClick({ currentTarget: { isConnected: true } });
+  assert.deepEqual(h.clearedGlbModels, [saved[0].glbUrl], "a retry must also forget the failed GLB");
+  tree = render();
   element(tree, "textarea").onChange({ currentTarget: { value: "draft" } });
   tree = render();
   assertStableMemoProps(preview, h.memoProps("PreviewPanel"));

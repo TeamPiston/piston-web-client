@@ -127,6 +127,7 @@ function ArtworkDetail({ artwork, onLikeChange }: {
     <ArtworkModelPreview
       stlUrl={artwork.stlUrl}
       glbUrl={artwork.glbUrl}
+      thumbnailUrl={artwork.thumbnailUrl}
       paint={paint}
       variant="create"
     />
@@ -134,7 +135,7 @@ function ArtworkDetail({ artwork, onLikeChange }: {
   return (
     <section className="mt-3 grid w-full gap-6 rounded-[28px] bg-white p-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:mt-4 sm:p-4 lg:mx-auto lg:max-w-[1200px] lg:grid-cols-2 lg:gap-8 lg:p-[28px]">
       <div className="flex min-w-0 flex-col">
-        <ArtworkModelPreview stlUrl={artwork.stlUrl} glbUrl={artwork.glbUrl} />
+        <ArtworkModelPreview stlUrl={artwork.stlUrl} glbUrl={artwork.glbUrl} thumbnailUrl={artwork.thumbnailUrl} />
         <div className="mt-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-gray-950 sm:text-xl">
