@@ -1,15 +1,14 @@
 import { i18n } from "./lib/i18n-stub.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { runInThisContext } from "node:vm";
 import { gzipSync } from "node:zlib";
-import test, { after, before } from "node:test";
+import test from "node:test";
 import ts from "typescript";
 
-// 실제 three·R3F·drei 로더로 테스트용 임시 서버(127.0.0.1)의 모델을 받는다. 앱 서버와 WebGL은 쓰지 않는다.
+// 실제 three·R3F·drei 로더에 fetch 응답만 스트림으로 넣는다. CI처럼 네트워크가 없어도 돌고 WebGL은 쓰지 않는다.
 const require = createRequire(import.meta.url);
 globalThis.ProgressEvent ??= class ProgressEvent extends Event {
   constructor(type, init) {
@@ -58,27 +57,49 @@ function makeGlb(padding) {
 const model = makeGlb(3_000_000);
 const cube = readFileSync(new URL("../public/models/cube.stl", import.meta.url));
 
+const origin = "https://models.invalid";
 const requests = [];
 let respond;
-let origin;
-const server = createServer((request, response) => {
-  requests.push(request.url);
-  respond(request, response);
-});
-before(() => new Promise((resolve) => server.listen(0, "127.0.0.1", () => {
-  origin = "http://127.0.0.1:" + server.address().port;
-  resolve();
-})));
-after(() => { server.closeAllConnections(); server.close(); });
+
+/** 로더가 쓰는 전역 fetch를 이 검사 동안만 바꾼다. 요청이 끝나지 않아도 검사는 제한 시간에 실패로 끝난다. */
+function downloadTest(name, run) {
+  test(name, { timeout: 20_000 }, async () => {
+    const originalFetch = globalThis.fetch;
+    requests.length = 0;
+    globalThis.fetch = async (request) => {
+      const url = new URL(request.url);
+      assert.equal(url.origin, origin);
+      requests.push(url.pathname);
+      return respond();
+    };
+    try { await run(); } finally { globalThis.fetch = originalFetch; }
+  });
+}
+
+const CHUNK_SIZE = 250_000;
+/** 본문을 나눠 보낸다. beforeChunk로 특정 위치에서 기다리거나 연결을 끊는다. */
+const send = (body, headers = {}, beforeChunk) => () => {
+  let sent = 0;
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      await beforeChunk?.(sent);
+      if (sent >= body.length) return controller.close();
+      const chunk = body.subarray(sent, sent + CHUNK_SIZE);
+      sent += chunk.length;
+      controller.enqueue(new Uint8Array(chunk));
+    },
+  }, { highWaterMark: 0 }), { headers });
+};
 
 /** 컴포넌트가 Suspense로 기다리는 것과 같은 방식으로 훅을 다시 부른다. */
 async function settle(read) {
-  for (;;) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try { return read(); } catch (thrown) {
       if (typeof thrown?.then !== "function") throw thrown;
       await thrown;
     }
   }
+  assert.fail("The model must be ready after its download settles");
 }
 
 function watch(url) {
@@ -91,13 +112,7 @@ function watch(url) {
   return { seen, stop, current: getSnapshot };
 }
 
-const send = (body, headers = {}) => (_request, response) => {
-  response.writeHead(200, headers);
-  response.end(body);
-};
-
-test("one GLB request reports MB and percent to every viewer and clears its progress", async () => {
-  requests.length = 0;
+downloadTest("one GLB request reports MB and percent to every viewer and clears its progress", async () => {
   respond = send(model, { "Content-Length": model.length });
   const url = origin + "/known.glb";
   const views = [watch(url), watch(url)];
@@ -119,11 +134,11 @@ test("one GLB request reports MB and percent to every viewer and clears its prog
   other.stop();
 });
 
-test("a response without a usable total shows only the received amount", async () => {
+downloadTest("a response without a usable total shows only the received amount", async () => {
   for (const [path, respondWith] of [
-    ["/chunked.glb", (_request, response) => { response.writeHead(200); response.write(model.subarray(0, 1_500_000)); response.end(model.subarray(1_500_000)); }],
-    // 압축 응답의 Content-Length는 압축된 크기라 받은 양보다 작다.
-    ["/gzip.glb", (() => { const body = gzipSync(model); return send(body, { "Content-Encoding": "gzip", "Content-Length": body.length }); })()],
+    ["/chunked.glb", send(model)],
+    // fetch는 압축을 풀어서 주지만 Content-Length는 압축된 크기라 받은 양보다 작다.
+    ["/gzip.glb", send(model, { "Content-Encoding": "gzip", "Content-Length": gzipSync(model).length })],
   ]) {
     respond = respondWith;
     const view = watch(origin + path);
@@ -135,13 +150,13 @@ test("a response without a usable total shows only the received amount", async (
   }
 });
 
-test("a failed or interrupted GLB clears its progress and downloads again only after a retry", async () => {
+downloadTest("a failed or interrupted GLB clears its progress and downloads again only after a retry", async () => {
   for (const [path, fail] of [
-    ["/missing.glb", (_request, response) => { response.writeHead(503); response.end(); }],
-    ["/broken.glb", (_request, response) => {
-      response.writeHead(200, { "Content-Length": model.length });
-      response.write(model.subarray(0, 1_000_000), () => setTimeout(() => response.destroy(), 20));
-    }],
+    ["/missing.glb", () => new Response(null, { status: 503 })],
+    ["/broken.glb", send(model, { "Content-Length": model.length }, (sent) => {
+      if (sent === 1_000_000) throw new TypeError("Fixture connection lost");
+    })],
+    ["/offline.glb", () => { throw new TypeError("Fixture network failure"); }],
   ]) {
     requests.length = 0;
     respond = fail;
@@ -149,6 +164,7 @@ test("a failed or interrupted GLB clears its progress and downloads again only a
     const view = watch(url);
     await assert.rejects(settle(() => glb.useGlbModel(url)), /Could not load/);
     assert.equal(view.current(), null);
+    assert.deepEqual(view.seen.at(-2)?.loadedMb, path === "/broken.glb" ? "1.0" : undefined);
     await assert.rejects(settle(() => glb.useGlbModel(url)), /Could not load/);
     assert.deepEqual(requests, [path], "a failure is not retried automatically");
 
@@ -163,23 +179,25 @@ test("a failed or interrupted GLB clears its progress and downloads again only a
   }
 });
 
-test("leaving the screen stops updates, and coming back reuses the same download", async () => {
-  requests.length = 0;
-  let finish;
-  respond = (_request, response) => {
-    response.writeHead(200, { "Content-Length": model.length });
-    response.write(model.subarray(0, 1_000_000));
-    finish = () => response.end(model.subarray(1_000_000));
-  };
+downloadTest("leaving the screen stops updates, and coming back reuses the same download", async () => {
+  const paused = Promise.withResolvers();
+  const resumed = Promise.withResolvers();
+  respond = send(model, { "Content-Length": model.length }, (sent) => {
+    if (sent !== 1_000_000) return;
+    paused.resolve();
+    return resumed.promise;
+  });
   const url = origin + "/left.glb";
   const first = watch(url);
   const loading = settle(() => glb.useGlbModel(url));
-  while (first.current()?.loadedMb !== "1.0") await new Promise((resolve) => setTimeout(resolve, 5));
+  // 요청이 실패하면 기다리지 않고 바로 그 오류로 끝난다.
+  await Promise.race([paused.promise, loading]);
+  assert.equal(first.current().loadedMb, "1.0");
   first.stop();
   const seen = first.seen.length;
   const second = watch(url);
   assert.equal(second.current().percent, 33);
-  finish();
+  resumed.resolve();
   await loading;
   assert.equal(first.seen.length, seen);
   assert.equal(second.current(), null);
@@ -187,8 +205,7 @@ test("leaving the screen stops updates, and coming back reuses the same download
   second.stop();
 });
 
-test("STL viewers and retry loaders report progress with one request each", async () => {
-  requests.length = 0;
+downloadTest("STL viewers and retry loaders report progress with one request each", async () => {
   respond = send(cube, { "Content-Length": cube.length });
   const url = origin + "/cube.stl";
   const view = watch(url);
