@@ -7,6 +7,8 @@ import { clearStlRetryLoader, createStlRetryLoader, type StlModelLoader } from "
 interface StlPreviewBoundaryProps {
   url: string;
   canRetry?: boolean;
+  /** STL 말고 함께 실패한 자료(GLB)를 다시 받을 수 있게 정리한다. */
+  onRetry?: () => void;
   children: (loader?: StlModelLoader) => ReactNode;
 }
 
@@ -29,6 +31,7 @@ export class StlPreviewBoundary extends Component<StlPreviewBoundaryProps, StlPr
 
   private retry = () => {
     if (this.state.retryLoader) clearStlRetryLoader(this.state.retryLoader, this.props.url);
+    this.props.onRetry?.();
     this.setState({ failed: false, retryLoader: createStlRetryLoader() });
   };
 

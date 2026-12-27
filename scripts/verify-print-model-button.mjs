@@ -7,9 +7,20 @@ import ts from "typescript";
 
 // 출력 창(PrintModelButton)의 요청 결과 처리를 가짜 출력 함수로 검사한다. 실제 출력 요청은 보내지 않는다.
 const source = readFileSync(new URL("../src/features/print-artwork/ui/print-model-button.tsx", import.meta.url), "utf8");
-const compiled = new Script("(function(require, exports) {\n" + ts.transpileModule(source, {
+const compile = (code) => new Script("(function(require, exports) {\n" + ts.transpileModule(code, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText + "\n})");
+const compiled = compile(source);
+function loadSource(path, modules) {
+  const exports = {};
+  compile(readFileSync(new URL("../src/" + path, import.meta.url), "utf8")).runInThisContext()((name) => {
+    assert(Object.hasOwn(modules, name), "Unexpected import: " + name);
+    return modules[name];
+  }, exports);
+  return exports;
+}
+const passwordPolicy = loadSource("shared/lib/account-password-policy.ts", { "@/shared/i18n": i18n });
+const printName = loadSource("features/print-artwork/model/print-name.ts", { "@/shared/lib/account-password-policy": passwordPolicy });
 
 class ApiError extends Error {
   constructor(message, status, data, kind = "http") {
@@ -21,7 +32,7 @@ class ApiAuthPreflightError extends ApiError {
   constructor(message) { super(message, 401, null); }
 }
 
-const model = { id: "model-1", name: "버전 1", status: "SUCCEEDED" };
+const defaultModel = { id: "model-1", name: "버전 1", status: "SUCCEEDED" };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function nodes(tree, type, found = []) {
@@ -38,7 +49,7 @@ function text(tree) {
   return typeof tree === "string" || typeof tree === "number" ? String(tree) : "";
 }
 
-function mount(outcomes) {
+function mount(outcomes, model = defaultModel) {
   const slots = [];
   const effects = new Map();
   const requests = [];
@@ -74,6 +85,7 @@ function mount(outcomes) {
       estimatePrint: () => assert.fail("Unexpected estimate"),
       formatPrintDuration: String,
     },
+    "../model/print-name": printName,
     "../api/box": { getBoxSlots: async () => [{ slot: 0, color: "#000000", material: "PLA", inserted: true }] },
     "../api/color-preview": { getColorPreview: () => assert.fail("Unexpected color preview") },
     "./print-settings-fields": { PrintSettingsFields: "PrintSettingsFields", toPrintSettings: () => ({}) },
@@ -104,6 +116,22 @@ function mount(outcomes) {
     alert: () => text(nodes(render(), ({ props }) => props?.role === "alert")),
   };
 }
+
+test("the print name is cut to the server limit without control characters", async () => {
+  for (const [name, sent] of [
+    ["버전 1", "버전 1"],
+    ["가".repeat(100), "가".repeat(100)],
+    ["가".repeat(101), "가".repeat(100)],
+    ["😀".repeat(101), "😀".repeat(100)],
+    [" 첫 줄\r\n둘째\u2028셋째\t끝 ", "첫 줄 둘째 셋째 끝"],
+  ]) {
+    const view = mount([], { ...defaultModel, name });
+    await view.open();
+    view.submitButton().onClick();
+    await tick();
+    assert.equal(view.requests[0][0], sent);
+  }
+});
 
 for (const [name, failure] of [
   ["network failure", new ApiError("Synthetic network failure", 0, null, "network")],
@@ -139,6 +167,10 @@ for (const [name, failure] of [
 
 for (const [name, failure, message] of [
   ["400", new ApiError("Synthetic failure", 400, { message: "Box에 PLA가 없습니다." }), "Box에 PLA가 없습니다."],
+  ["403", new ApiError("Synthetic failure", 403, { message: "출력 권한이 없습니다. 관리자에게 출력 권한을 요청해 주세요." }), "출력 권한이 없습니다. 관리자에게 출력 권한을 요청해 주세요."],
+  ["409", new ApiError("Synthetic failure", 409, { message: "이미 진행 중인 출력이 있습니다. 끝나거나 취소한 뒤 다시 요청해 주세요." }), "이미 진행 중인 출력이 있습니다. 끝나거나 취소한 뒤 다시 요청해 주세요."],
+  ["429", new ApiError("Synthetic failure", 429, { message: "출력은 하루 3번까지 요청할 수 있습니다." }), "출력은 하루 3번까지 요청할 수 있습니다."],
+  ["409 with an empty message", new ApiError("API 요청에 실패했습니다.", 409, { message: " " }), "API 요청에 실패했습니다."],
   ["429 without a body", new ApiError("API 요청에 실패했습니다.", 429, null), "API 요청에 실패했습니다."],
   ["503 with a reason", new ApiError("Synthetic failure", 503, { message: "프린터에 연결할 수 없습니다." }), "프린터에 연결할 수 없습니다."],
   ["request blocked before sending", new ApiAuthPreflightError("로그인 계정이 변경되었습니다."), "로그인 계정이 변경되었습니다."],

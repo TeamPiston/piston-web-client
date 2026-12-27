@@ -469,6 +469,24 @@ test("management updates only on confirmed create, detail, edit and delete and r
   assert.equal(responses.length, 0);
 });
 
+const blockedAddress = "내부망·로컬 주소의 프린터는 등록할 수 없습니다.";
+
+test("a blocked address shows the server notice on registration and keeps the form open", async () => {
+  const responses = [
+    () => Response.json([]),
+    () => Response.json({ statusCode: 400, message: blockedAddress, echoed: "fake-private-key" }, { status: 400 }),
+  ];
+  const h = harness(() => responses.shift()());
+  h.render();
+  await tick();
+  h.render().openAddForm();
+  h.render().savePrinter({ ...h.draft.createPrinterDraft(null), name: "Fixture", type: "moonraker", url: printer.url });
+  await tick();
+  assert.equal(h.render().actionError, blockedAddress);
+  assert(h.render().form);
+  assert.equal(h.render().printers.length, 0);
+});
+
 const connectionForm = (respond, saved) => {
   const h = harness(respond);
   if (!saved) {
@@ -510,6 +528,8 @@ test("only a confirmed printer state is shown as connected", async () => {
     [() => new Response("<html></html>"), /연결을 확인하지 못했어요/],
     [() => new Response(null, { status: 500 }), /연결을 확인하지 못했어요/],
     [() => Response.json({ message: "fake-private-key" }, { status: 400 }), /입력한 내용을 확인/],
+    [() => Response.json({ statusCode: 400, message: ["url must be shorter than or equal to 500 characters"] }, { status: 400 }), /입력한 내용을 확인/],
+    [() => Response.json({ statusCode: 400, message: blockedAddress }, { status: 400 }), /^내부망·로컬 주소의 프린터는 등록할 수 없습니다\.$/],
     [() => new Response(null, { status: 429 }), /너무 자주/],
     [() => { throw new TypeError("fixture"); }, /서버에 연결할 수 없어요/],
   ]) {

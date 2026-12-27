@@ -79,9 +79,11 @@ function refreshAccess(snapshot: AuthSnapshot): Promise<boolean> {
     decode(data, status) {
       if (status !== 200 || !data || typeof data !== "object" ||
         !("accessToken" in data) || !isToken(data.accessToken)) throw new Error("Invalid refresh response");
-      return data.accessToken;
+      // 서버가 리프레시 토큰을 교체하면 새 토큰이 함께 온다. 없으면 기존 토큰을 그대로 쓴다.
+      const refreshToken = "refreshToken" in data && isToken(data.refreshToken) ? data.refreshToken : undefined;
+      return { accessToken: data.accessToken, refreshToken };
     },
-  }).then((accessToken) => updateApiAccessToken(snapshot, accessToken))
+  }).then(({ accessToken, refreshToken }) => updateApiAccessToken(snapshot, accessToken, refreshToken))
     .catch(async (error: unknown) => {
       if (isTemporaryFailure(error)) {
         const latest = captureAuth();

@@ -3,11 +3,8 @@
 import { t } from "@/shared/i18n";
 import { Maximize2 } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { getWebcamSnapshot } from "../api/webcam";
-
-/** 사진을 이 간격으로 다시 받아 실시간처럼 보여준다(서버 제한 분당 120장). */
-const REFRESH_MS = 1000;
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { getServerWebcamFrame, getWebcamFrame, subscribeWebcam, watchWebcam } from "../model/webcam-feed";
 
 function getLastFrameText(receivedAt: number, now: number) {
   const minutes = Math.max(0, Math.round((now - receivedAt) / 60_000));
@@ -15,52 +12,36 @@ function getLastFrameText(receivedAt: number, now: number) {
 }
 
 /**
- * 프린터 웹캠. 탭이 가려지면 멈추고, 연결이 끊겨도 계속 다시 시도한다.
- * 같은 화면에 둘 이상 띄우면 서버 한도를 함께 쓰므로 refreshMs를 늘려 준다.
+ * 프린터 웹캠. 화면 밖이거나 탭이 가려지면 멈추고, 연결이 끊겨도 계속 다시 시도한다.
+ * 같은 페이지에 여러 개 띄워도 같은 사진을 함께 쓴다.
  */
-export function PrinterWebcam({ className = "", refreshMs = REFRESH_MS }: { className?: string; refreshMs?: number }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [receivedAt, setReceivedAt] = useState(0);
-  // 실패할 때마다 시각을 새로 담아, 끊긴 동안 "N분 전"이 계속 갱신되게 한다.
-  const [failedAt, setFailedAt] = useState<number | null>(null);
+export function PrinterWebcam({ className = "" }: { className?: string }) {
+  const { src, receivedAt, failedAt } = useSyncExternalStore(subscribeWebcam, getWebcamFrame, getServerWebcamFrame);
   const failed = failedAt !== null;
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let shown: string | null = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    async function refresh() {
-      if (!document.hidden) {
-        try {
-          const blob = await getWebcamSnapshot(controller.signal);
-          const next = URL.createObjectURL(blob);
-          if (shown) URL.revokeObjectURL(shown);
-          shown = next;
-          setSrc(next);
-          setReceivedAt(Date.now());
-          setFailedAt(null);
-        } catch {
-          if (controller.signal.aborted) return;
-          setFailedAt(Date.now());
-        }
+    if (!boxRef.current) return;
+    let unwatch: (() => void) | null = null;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting) {
+        unwatch ??= watchWebcam();
+      } else {
+        unwatch?.();
+        unwatch = null;
       }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
-    }
-
-    void refresh();
+    });
+    observer.observe(boxRef.current);
     return () => {
-      controller.abort();
-      clearTimeout(timer);
-      if (shown) URL.revokeObjectURL(shown);
+      observer.disconnect();
+      unwatch?.();
     };
-  }, [refreshMs]);
+  }, []);
 
   return (
     <div ref={boxRef} className={`relative overflow-hidden rounded-xl bg-black ${className}`}>
       {src ? (
-        // 1초마다 바뀌는 blob URL이라 이미지 최적화를 끈다.
+        // 계속 바뀌는 blob URL이라 이미지 최적화를 끈다.
         <Image src={src} alt={t("프린터 실시간 카메라")} fill unoptimized className="object-contain" />
       ) : (
         <p role="status" className="grid h-full place-items-center text-sm text-gray-300">

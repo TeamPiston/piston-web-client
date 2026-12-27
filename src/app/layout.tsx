@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PrinterProvider } from "@/features/printer-management";
 import { AuthProvider } from "@/entities/session";
-import { translate } from "@/shared/i18n";
 import { LocaleGate } from "./locale-gate";
-import { getRequestLocale } from "@/shared/i18n/server";
+import { getRequestLocale, translate } from "@/shared/i18n/server";
 import "./globals.css";
 
 const geistSans = Geist({

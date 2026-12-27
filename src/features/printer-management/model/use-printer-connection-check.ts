@@ -4,7 +4,7 @@ import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { RegisteredPrinter } from "@/entities/printer";
 import { useAuth } from "@/entities/session";
-import { ApiError } from "@/shared/api";
+import { ApiError, getServerMessage } from "@/shared/api";
 import { captureAuth } from "@/shared/api/auth";
 import { checkPrinterConnection, type PrinterConnection } from "../api/printer-connection";
 import {
@@ -17,7 +17,7 @@ export type PrinterConnectionCheck =
 
 function getCheckError(error: unknown) {
   if (error instanceof ApiError) {
-    if (error.status === 400) return t("입력한 내용을 확인해 주세요. 너무 길거나 형식이 맞지 않는 항목이 있어요.");
+    if (error.status === 400) return getServerMessage(error) ?? t("입력한 내용을 확인해 주세요. 너무 길거나 형식이 맞지 않는 항목이 있어요.");
     if (error.status === 401) return t("로그인 상태를 확인하지 못했어요. 다시 시도해 주세요. 계속되면 다시 로그인해 주세요.");
     if (error.status === 429) return t("연결 확인을 너무 자주 요청했어요. 잠시 후 다시 시도해 주세요.");
     if (error.kind === "network") return t("서버에 연결할 수 없어요. 네트워크를 확인해 주세요.");

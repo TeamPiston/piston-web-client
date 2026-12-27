@@ -32,7 +32,8 @@ const allowed = new Set([
   "src/page-slices/create/ui/components/version-history.tsx",
   "src/features/send-chat-message/api/send-chat-message.ts",
   "src/entities/chat/api/chat-history.ts",
-  "src/shared/api/client.ts", "src/shared/api/auth.ts",
+  "src/shared/api/index.ts", "src/shared/api/client.ts", "src/shared/api/auth.ts", "src/shared/api/server-message.ts",
+  "src/shared/lib/account-password-policy.ts",
   "src/entities/chat/model/chat-input-error.ts",
   "src/features/generate-3d-model/api/generate-model.ts",
 ]);
@@ -218,6 +219,8 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "react/jsx-runtime": { jsx: jsxs, jsxs, Fragment: "fragment" },
     "next/navigation": { useRouter: () => ({ push: () => assert.fail("Unexpected navigation") }) },
     "@/shared/ui": { PistonLogo: "PistonLogo" },
+    "@/shared/ui/stl-loading": { StlLoading: "StlLoading" },
+    "./stl-download": {},
     "@/widgets/header": { Header: "Header", LoginRequiredModal: "LoginRequiredModal" },
     "@/features/print-artwork": { PrintModelButton: "PrintModelButton" },
     "@/features/publish-artwork": { PublishArtworkButton: "PublishArtworkButton" },
@@ -228,6 +231,7 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     get "@/features/stl-viewer"() {
       const viewer = {
         ArtworkModelPreview: "ArtworkModelPreview",
+        clearFailedGlbModel: (modelUrl) => clearedGlbModels.push(modelUrl),
         clearStlModel: (modelUrl) => load("src/shared/ui/stl-model.ts").clearStlModel(modelUrl),
       };
       return loadViewerModule ? loadViewerModule(viewer) : viewer;
@@ -238,7 +242,8 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
     "./chat-markdown": { ChatMarkdown: function ChatMarkdown({ content }) { return jsxs("p", { children: content }); } },
   };
   const aliases = {
-    "@/shared/api": "src/shared/api/client.ts",
+    "@/shared/api": "src/shared/api/index.ts",
+    "@/shared/lib/account-password-policy": "src/shared/lib/account-password-policy.ts",
     "@/shared/api/auth": "src/shared/api/auth.ts",
     "@/features/send-chat-message": "src/features/send-chat-message/api/send-chat-message.ts",
     "@/entities/chat": "src/entities/chat/model/chat-input-error.ts",
@@ -296,12 +301,13 @@ function harness({ mock = false, authenticated = false, storage = memoryStorage(
 
   const calls = [];
   const clearedModels = [];
+  const clearedGlbModels = [];
   const transport = Object.fromEntries(["sendChatMessage", "generateTextTo3D", "generateImageTo3D", "getMeshyTaskStatus"]
     .map((method) => [method, (input, { signal }) => new Promise((resolve, reject) => {
       calls.push({ method, input, signal, resolve, reject });
     })]));
   return {
-    calls, transport, storage, auth, clearedModels,
+    calls, transport, storage, auth, clearedModels, clearedGlbModels,
     memoProps: (name) => memoProps.get(name),
     fallbackReplyIds() {
       // Canonical history rows use chatId; temporary assistant rows use id.
@@ -2088,6 +2094,7 @@ test("confirmed chat rejections explain the error and allow an explicit new subm
     [400, ["message must be a string"], /입력/],
     [403, "Forbidden", /권한/],
     [429, "Too Many Requests", /요청/],
+    [429, "AI 대화는 하루 100회까지 가능합니다. 내일 다시 시도해 주세요.", /^AI 대화는 하루 100회까지 가능합니다\. 내일 다시 시도해 주세요\.$/],
     [503, "AI 사용 크레딧이 부족해 처리할 수 없습니다. 관리자에게 알려 주세요.", /크레딧/],
     [503, "AI 서비스 키 설정에 문제가 있습니다. 관리자에게 알려 주세요.", /서비스 설정/],
     [503, "AI 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.", /요청이 몰려/],
@@ -3167,13 +3174,41 @@ test("a text-only request over 600 characters is explained before sending and ke
   assert.deepEqual(JSON.parse(server.posts[0]), { prompt: text });
 });
 
+test("chat text over 1,000 characters is counted like the server and never sent", async () => {
+  let posts = 0;
+  const { render } = apiHarness((_, options) => {
+    if (options.method === "GET") return historyPage([]);
+    posts += 1;
+    return Response.json({ chatId: "3", jobId: null, reply: "Reply" });
+  });
+  render();
+  await tick();
+  const type = (value) => element(render(), "textarea").onChange({ currentTarget: { value } });
+  const hasCount = (count) => !!find(render(), ({ props }) => String(props.children).includes("채팅 글자 수 " + count + "/1000"));
+  type("안녕");
+  assert.equal(hasCount(2), false, "short messages keep the usual hint");
+  // 줄바꿈은 multipart에서 두 글자로 전송되고, 이모지는 서버가 한 글자로 센다.
+  type("가".repeat(999) + "\n" + "😀");
+  assert.equal(hasCount(1002), true);
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(posts, 0);
+  assert.match(role(render(), "alert").children, /채팅은 1000자까지 보낼 수 있어요. 지금은 1002자예요/);
+  type("가".repeat(999) + "😀");
+  assert.equal(hasCount(1000), true);
+  element(render(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(posts, 1);
+});
+
 test("a server 400 or 429 releases the generation lock while unknown results keep it", async () => {
   const badRequest = { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"] };
   for (const file of [undefined, image]) {
     for (const [status, body, rejected] of [[400, badRequest, /입력 내용을 확인/], [400, { message: "proxy" }, false],
       [429, { statusCode: 429, message: "ThrottlerException: Too Many Requests" }, /1분 뒤에 다시 시도/],
       [429, { statusCode: 429, message: "3D 생성은 하루 10회까지 가능합니다." }, /하루 10회까지/],
-      [429, { statusCode: 429, message: "다른 제한" }, /잠시 후 다시 시도해 주세요/],
+      [429, { statusCode: 429, message: "오늘은 3D 생성 요청이 많아 더 만들 수 없습니다. 내일 다시 시도해 주세요." }, /^오늘은 3D 생성 요청이 많아 더 만들 수 없습니다\. 내일 다시 시도해 주세요\.$/],
+      [429, { statusCode: 429, message: "Another limit" }, /잠시 후 다시 시도해 주세요/],
       [429, { message: "proxy" }, false],
       [500, { statusCode: 500, message: "Internal server error" }, false], [0, null, false]]) {
       let posts = 0;
@@ -3259,6 +3294,7 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   const preview = h.memoProps("PreviewPanel");
   assert.equal(preview.modelParams.stlUrl, url);
   assert.equal(preview.modelParams.glbUrl, saved[0].glbUrl);
+  assert.equal(preview.modelParams.thumbnailUrl, saved[0].thumbnailUrl);
   assert.equal(preview.printAction.props.model.id, "saved-model");
   assert.equal(preview.printAction.props.getCurrent().model.id, "saved-model");
   assert.equal(preview.printAction.props.model.colored, true);
@@ -3271,6 +3307,13 @@ test("saved models restore thumbnail and GLB with one scoped GET and stable prin
   assert.equal(colored.props.modelParams.paint, paint);
   assert.equal(preview.modelParams.paint, undefined, "Color confirmation must not mutate the main preview");
   assert(find(tree, ({ props }) => props.src === saved[0].thumbnailUrl));
+  const boundary = find(tree, ({ type }) => type?.name === "PreviewErrorBoundary");
+  const failed = new boundary.type(boundary.props);
+  failed.props = boundary.props;
+  failed.state = boundary.type.getDerivedStateFromError(new Error("Fixture GLB failure"));
+  await button(failed.render(), "미리보기 다시 시도").onClick({ currentTarget: { isConnected: true } });
+  assert.deepEqual(h.clearedGlbModels, [saved[0].glbUrl], "a retry must also forget the failed GLB");
+  tree = render();
   element(tree, "textarea").onChange({ currentTarget: { value: "draft" } });
   tree = render();
   assertStableMemoProps(preview, h.memoProps("PreviewPanel"));

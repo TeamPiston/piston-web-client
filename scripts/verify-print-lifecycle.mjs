@@ -23,11 +23,17 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     "src/shared/api/index.ts",
     "src/shared/api/client.ts",
     "src/shared/api/auth.ts",
+    "src/shared/api/server-message.ts",
     "src/features/print-artwork/api/color-preview.ts",
     ...(ui ? [
       "src/page-slices/mypage/ui/mypage-page.tsx",
       "src/page-slices/mypage/ui/print-status-detail-modal.tsx",
       "src/page-slices/mypage/ui/print-retry-api-modal.tsx",
+      "src/page-slices/mypage/ui/bed-cleared-button.tsx",
+      "src/page-slices/mypage/ui/print-model-preview.tsx",
+      "src/page-slices/mypage/model/use-print-thumbnail.ts",
+      "src/page-slices/mypage/ui/print-finish-notice.tsx",
+      "src/page-slices/mypage/model/server-message.ts",
       "src/page-slices/mypage/model/use-print-finish-notice.ts",
       "src/entities/print/index.ts",
       "src/entities/print/model/print-time-text.ts",
@@ -84,6 +90,9 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     api: load(resolve(ROOT_DIR, "src/shared/api/index.ts")),
     colorPreview: load(resolve(ROOT_DIR, "src/features/print-artwork/api/color-preview.ts")),
     MyPage: ui ? load(resolve(ROOT_DIR, "src/page-slices/mypage/ui/mypage-page.tsx")).default : undefined,
+    PrintFinishNoticeBanner: ui
+      ? load(resolve(ROOT_DIR, "src/page-slices/mypage/ui/print-finish-notice.tsx")).PrintFinishNoticeBanner
+      : undefined,
     PrintInProgressModal: ui
       ? load(resolve(ROOT_DIR, "src/page-slices/create/ui/components/print-in-progress-modal.tsx")).PrintInProgressModal
       : undefined,
@@ -99,6 +108,8 @@ function findElement(tree, match) {
 }
 
 async function verifyMyPageSafety(mock = false, designRestore) {
+  const listModels = () => assert.fail("Unexpected model list request");
+  const readArtwork = () => assert.fail("Unexpected artwork request");
   const jsx = (type, props, key) => ({ type, props, key });
   const auth = {
     user: { id: "a", userId: "a", name: "Account A" },
@@ -115,6 +126,8 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   let profileKey;
   const timeouts = new Map();
   const intervals = new Map();
+  let clock = 0;
+  const pollAt = new Map();
   const visibilityListeners = new Set();
   const document = {
     body: { style: {} }, hidden: false,
@@ -132,6 +145,7 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   const printRequests = [];
   const refreshRequests = [];
   let responseStatus = "PRINTING";
+  let responseFields = () => ({});
   let nextReadStatus;
   let holdNextRead = false;
   let finishRead;
@@ -157,7 +171,9 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         holdNextRead = false;
         return new Promise((resolve) => { finishRead = resolve; });
       }
-      return Response.json({ id: 7110, artworkName: "Task for " + authorization, status: responseStatus });
+      return Response.json({
+        id: 7110, artworkName: "Task for " + authorization, status: responseStatus, ...responseFields(),
+      });
     },
     ui: {
       document,
@@ -165,12 +181,13 @@ async function verifyMyPageSafety(mock = false, designRestore) {
         setTimeout(callback) { const id = Symbol(); timeouts.set(id, callback); return id; },
         clearTimeout(id) { timeouts.delete(id); },
         setInterval(callback, delay) {
-          assert.equal(delay, 3000);
+          assert(delay >= 3000 && delay <= 10_000, "The current print must be read every 3 to 10 seconds");
           const id = Symbol();
           intervals.set(id, callback);
+          pollAt.set(id, { delay, at: clock + delay });
           return id;
         },
-        clearInterval(id) { intervals.delete(id); },
+        clearInterval(id) { intervals.delete(id); pollAt.delete(id); },
       },
       stubs: {
         react: {
@@ -207,10 +224,13 @@ async function verifyMyPageSafety(mock = false, designRestore) {
           useSearchParams: () => new URLSearchParams(),
         },
         "next/link": { default: "Link" },
-        "lucide-react": { CircleUserRound: "CircleUserRound" },
+        "lucide-react": { CircleUserRound: "CircleUserRound", Box: "Box" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
         "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
+        "@/features/generate-3d-model": { listMeshyModels: async () => listModels() },
+        "@/entities/artwork": { getArtwork: async (id) => readArtwork(id) },
+        "next/image": { default: "Image" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/widgets/header": { Header: "Header" },
         "./design-detail-modal": { DesignDetailModal: "DesignDetailModal" },
@@ -355,7 +375,9 @@ async function verifyMyPageSafety(mock = false, designRestore) {
       assert(findElement(cardContent.type(cardContent.props), ({ props }) =>
         props.children === `모델 버전 ${id}`));
       const assertPreview = (tree) => {
-        const preview = named(tree, "ArtworkModelPreview");
+        const holder = named(tree, "PrintModelPreview");
+        index = 1000;
+        const preview = named(holder.type(holder.props), "ArtworkModelPreview");
         assert(preview);
         assert.equal(preview.props.stlUrl, stlUrl);
         assert.deepEqual(preview.props.scale, scale);
@@ -487,6 +509,55 @@ async function verifyMyPageSafety(mock = false, designRestore) {
   assert(printRequests.every(({ method }) => method === "GET"));
   assert.equal(refreshRequests.length, 1);
   console.log("PASS MyPage session-bound polling, delayed storage events, late responses, token reissue, retry and cleanup; print writes=0");
+
+  // 가짜 시계로 1분 동안의 조회 횟수를 센다. 남은 시간은 조회할 때마다 바뀌는 서버 동작을 흉내 낸다.
+  const advanceClock = async (ms) => {
+    const end = clock + ms;
+    for (;;) {
+      const [next] = [...pollAt].sort(([, a], [, b]) => a.at - b.at);
+      if (!next || next[1].at > end) break;
+      clock = next[1].at;
+      next[1].at += next[1].delay;
+      intervals.get(next[0])();
+      await load();
+      render();
+    }
+    clock = end;
+  };
+  const readsPerMinute = async (progress) => {
+    clearPage();
+    clock = 0;
+    responseStatus = "PRINTING";
+    responseFields = () => ({ progress: progress(), remainingMinutes: 90, estimatedEndTime: new Date(1.8e12 + clock).toISOString() });
+    render();
+    const before = printRequests.length;
+    await load();
+    render();
+    await advanceClock(59_999);
+    return printRequests.length - before;
+  };
+  const idleReads = await readsPerMinute(() => 40);
+  const activeReads = await readsPerMinute(() => Math.floor(clock / 1000));
+  console.log("MyPage print GETs in one simulated minute: unchanged progress=" + idleReads + "; progress on every read=" + activeReads);
+  assert.equal(idleReads, 8, "Unchanged progress must back off from 3 to 10 seconds");
+  assert.equal(activeReads, 20, "Changing progress must keep the 3-second interval");
+  let reported = 40;
+  await readsPerMinute(() => reported);
+  const delay = () => pollAt.values().next().value.delay;
+  assert.equal(delay(), 10_000);
+  reported = 41;
+  for (let second = 0; second < 10 && delay() === 10_000; second++) await advanceClock(1000);
+  assert.equal(delay(), 3000, "New progress must return to the 3-second interval");
+  await advanceClock(60_000);
+  assert.equal(delay(), 10_000);
+  setHidden(true);
+  setHidden(false);
+  await load();
+  assert.equal(delay(), 3000, "Returning to the tab must return to the 3-second interval");
+  responseFields = () => ({});
+  clearPage();
+  assert.equal(pollAt.size, 0);
+  console.log("PASS MyPage slows unchanged print reads from 3 to 10 seconds and recovers on progress or return");
 
   // A 30-second hidden window with ten 3-second polling ticks, then return to the same page.
   responseStatus = "PRINTING";
@@ -1103,7 +1174,9 @@ async function verifyApiRetryAdapter() {
 // 실제 마이페이지와 확인 모달 컴포넌트를 VM에서 실행해 재출력 흐름을 확인한다. 브라우저 렌더링은 아니다.
 async function verifyApiRetryFlow() {
   const jsx = (type, props, key) => ({ type, props, key });
-  const stores = { page: { hooks: [], effects: new Map() }, modal: { hooks: [], effects: new Map() } };
+  let listModels = () => assert.fail("Unexpected model list request");
+  let readArtwork = () => assert.fail("Unexpected artwork request");
+  const stores = Object.fromEntries(["page", "modal", "bed", "preview"].map((name) => [name, { hooks: [], effects: new Map() }]));
   let store;
   let index = 0;
   const changed = (deps, previous) => !previous || deps.some((dep, i) => dep !== previous.deps[i]);
@@ -1195,10 +1268,13 @@ async function verifyApiRetryFlow() {
         "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
         "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
         "next/link": { default: "Link" },
-        "lucide-react": { CircleUserRound: "CircleUserRound" },
+        "lucide-react": { CircleUserRound: "CircleUserRound", Box: "Box" },
         "@/entities/session": { useAuth: () => auth },
         "@/features/stl-viewer": { ArtworkModelPreview: "ArtworkModelPreview" },
         "@/features/printer-webcam": { PrinterWebcam: "PrinterWebcam" },
+        "@/features/generate-3d-model": { listMeshyModels: async () => listModels() },
+        "@/entities/artwork": { getArtwork: async (id) => readArtwork(id) },
+        "next/image": { default: "Image" },
         "@/shared/ui/demo-notice": { DemoNotice: "DemoNotice" },
         "@/shared/ui/use-native-dialog": { useNativeDialog: () => ({ dialogRef: { current: null }, onCancel() {} }) },
         "@/widgets/header": { Header: "Header" },
@@ -1239,6 +1315,129 @@ async function verifyApiRetryFlow() {
   const alert = (tree) => findElement(tree, ({ props }) => props.role === "alert")?.props.children;
   const reject = (status, message) => posts.at(-1).resolve(Response.json({ message }, { status }));
 
+  // 카드와 상세 창은 썸네일을 먼저 보여주고, STL은 버튼을 누를 때만 뷰어에 넘긴다.
+  async function verifyThumbnailFirst() {
+    const modelUrl = "https://files.invalid/models/a.stl";
+    const lookups = [];
+    listModels = () => { lookups.push("models"); return [{ taskId: "other", thumbnailUrl: "other.png" }, { taskId: "m1", thumbnailUrl: "m1.png" }, { taskId: "m2" }]; };
+    readArtwork = (id) => {
+      lookups.push("artwork:" + id);
+      if (id === "gone") throw new Error("Fixture 404");
+      return { thumbnailUrl: "feed.png" };
+    };
+    const open = async (task) => {
+      for (const name of ["modal", "preview", "page"]) unmount(name);
+      lookups.length = 0;
+      current = { id: 7140, artworkName: "Preview fixture", modelUrl, ...task };
+      render();
+      await settle();
+      render();
+      await settle();
+    };
+    const cardPreview = () => { const element = card(); return named(element.type(element.props), "PrintModelPreview"); };
+    const view = (element) => {
+      const tree = run("preview", element);
+      return {
+        image: named(tree, "Image"), icon: named(tree, "Box"), viewer: named(tree, "ArtworkModelPreview"),
+        button: findElement(tree, ({ type }) => type === "button"),
+      };
+    };
+    for (const [requestOptions, image, lookup] of [
+      [{ meshyTaskId: "m1" }, "m1.png", ["models"]],
+      [{ artworkId: "w1" }, "feed.png", ["artwork:w1"]],
+      [{ meshyTaskId: "m2" }, undefined, ["models"]],
+      [{ meshyTaskId: "missing" }, undefined, ["models"]],
+      [{ artworkId: "gone" }, undefined, ["artwork:gone"]],
+      [{}, undefined, []],
+      [null, undefined, []],
+    ]) {
+      await open({ status: "COMPLETED", requestOptions });
+      const label = JSON.stringify(requestOptions);
+      const preview = view(cardPreview());
+      assert.equal(preview.viewer, undefined, label + " must not load the STL by itself");
+      assert.equal(preview.image?.props.src, image, label);
+      assert.equal(Boolean(preview.icon), !image, label);
+      assert.deepEqual(lookups, lookup, label);
+      if (image) {
+        preview.image.props.onError();
+        const broken = view(cardPreview());
+        assert(broken.icon && !broken.image && !broken.viewer, "A broken thumbnail must not load the STL");
+      }
+      view(cardPreview()).button.props.onClick();
+      const loaded = view(cardPreview());
+      assert.equal(loaded.viewer.props.stlUrl, modelUrl);
+      assert.equal(loaded.viewer.props.static, true);
+      assert.equal(loaded.button, undefined);
+
+      unmount("preview");
+      card().props.onSelect();
+      const dialog = named(detail(), "PrintModelPreview");
+      assert.equal(view(dialog).viewer, undefined, "The detail dialog must not load the STL by itself");
+      assert.equal(view(dialog).image?.props.src, image);
+      view(dialog).button.props.onClick();
+      assert.equal(view(dialog).viewer.props.stlUrl, modelUrl);
+      assert.equal(view(dialog).viewer.props.static, false);
+      assert.deepEqual(lookups, lookup, "The dialog must reuse the thumbnail found for the card");
+    }
+    await open({ status: "COMPLETED", modelUrl: null, requestOptions: { meshyTaskId: "m1" } });
+    assert.equal(view(cardPreview()).button, undefined, "Without a model file there is nothing to open in 3D");
+    await open({ status: "PRINTING", requestOptions: { meshyTaskId: "m1" } });
+    assert.equal(cardPreview(), undefined);
+    assert.deepEqual(lookups, [], "The camera view needs no thumbnail");
+    for (const name of ["modal", "preview", "page"]) unmount(name);
+    listModels = () => assert.fail("Unexpected model list request");
+    console.log("PASS MyPage shows a thumbnail or an icon first and loads the STL only on request; fake fetch, real HTTP=0");
+  }
+
+  // 끝난 출력 카드와 끝난 뒤 안내에서 출력물을 치웠다고 알리는 흐름. 요청은 가짜 fetch로만 받는다.
+  async function verifyBedCleared() {
+    const bedElement = (tree) => named(tree, "BedClearedButton");
+    const cardBed = () => { const element = card(); return bedElement(element.type(element.props)); };
+    for (const [status, visible] of [["PRINTING", false], ["COMPLETED", true], ["FAILED", true], ["CANCELLED", true]]) {
+      unmount("page");
+      current = { id: 7130, artworkName: "Bed fixture", status, waitingReason: "BED_NOT_CLEARED" };
+      render();
+      await settle();
+      assert.equal(Boolean(cardBed()), visible, status + " bed-cleared visibility");
+    }
+    const banner = runtime.PrintFinishNoticeBanner({
+      notice: { printTaskId: 7131, artworkName: "Bed fixture", status: "COMPLETED" }, onDismiss() {},
+    });
+    assert.equal(bedElement(banner).props.printTaskId, 7131, "The finish notice must offer the same confirmation");
+
+    const view = () => run("bed", bedElement(banner));
+    const bedButton = () => findElement(view(), ({ type }) => type === "button");
+    const send = async (respond) => {
+      const count = posts.length;
+      const { onClick } = bedButton().props;
+      onClick();
+      onClick();
+      await settle();
+      assert.equal(posts.length, count + 1, "Consecutive clicks must send one request");
+      assert.equal(posts.at(-1).pathname, "/api/prints/7131/bed-cleared");
+      assert.equal(posts.at(-1).body, undefined);
+      assert.equal(bedButton().props.disabled, true);
+      respond(posts.at(-1));
+      await settle();
+    };
+    const fallback = "출력물을 치웠다고 알리지 못했어요. 잠시 후 다시 시도해 주세요.";
+    for (const [respond, message] of [
+      [({ resolve }) => resolve(Response.json({ message: "아직 출력 중인 작업입니다.", statusCode: 409 }, { status: 409 })), "아직 출력 중인 작업입니다."],
+      [({ resolve }) => resolve(Response.json({ message: "프린터에 남은 출력물은 이 작업이 아닙니다." }, { status: 409 })), "프린터에 남은 출력물은 이 작업이 아닙니다."],
+      [({ resolve }) => resolve(Response.json({ message: "Internal server error" }, { status: 500 })), fallback],
+      [({ reject }) => reject(new Error("Fixture network failure")), fallback],
+    ]) {
+      await send(respond);
+      assert.equal(alert(view()), message);
+      assert.equal(bedButton().props.disabled, false, "A failed confirmation can be sent again");
+    }
+    await send(({ resolve }) => resolve(new Response(null, { status: 204 })));
+    assert.equal(bedButton(), undefined, "A confirmed print must not be confirmed again");
+    assert.equal(findElement(view(), ({ props }) => props.role === "status").props.children, "출력물을 치웠다고 확인했어요.");
+    unmount("bed");
+    console.log("PASS MyPage confirms a cleared bed for finished prints only, once per click, with 204/409/5xx/network results; fake fetch, real HTTP=0");
+  }
+
   render();
   await settle();
   assert.equal(card().props.printTask.status, "FAILED");
@@ -1261,7 +1460,7 @@ async function verifyApiRetryFlow() {
   assert.equal(posts[0].body, undefined);
   assert.equal(posts[0].authorization, "Bearer token-session-a");
 
-  for (const [status, message] of [[409, "이미 출력 중입니다."], [404, "작업을 찾을 수 없습니다."], [503, "프린터에 연결할 수 없습니다."]]) {
+  for (const [status, message] of [[403, "출력 권한이 없습니다. 관리자에게 출력 권한을 요청해 주세요."], [429, "출력은 하루 3번까지 요청할 수 있습니다."], [409, "이미 출력 중입니다."], [404, "작업을 찾을 수 없습니다."], [503, "프린터에 연결할 수 없습니다."]]) {
     const count = posts.length;
     const readsBefore = reads;
     reject(status, message);
@@ -1395,7 +1594,7 @@ async function verifyApiRetryFlow() {
 
   // 서버 값이 비었거나 0일 때 카드와 상세 모달이 같은 규칙으로 안내하는지 확인한다.
   const end = "오늘 23:47 완료 예정";
-  for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText] of [
+  for (const [status, remainingMinutes, estimatedEndTime, cardText, modalText, waitingReason] of [
     ["PRINTING", 0, "", "남은 시간 계산 중", "남은 시간 계산 중"],
     ["PRINTING", null, null, "남은 시간 계산 중", "남은 시간 계산 중"],
     ["PRINTING", 0, end, "곧 완료돼요", "곧 완료돼요"],
@@ -1404,10 +1603,17 @@ async function verifyApiRetryFlow() {
     ["COMPLETED", 0, end, "오늘 23:47 완료", "오늘 23:47 완료"],
     ["COMPLETED", 0, "2020-01-02T03:04:00", "1/2 03:04 완료", "1/2 03:04 완료"],
     ["COMPLETED", 0, "", "", "출력이 완료됐어요."],
+    // 아직 프린터로 보내지 못했으면 남은 시간 대신 이유를 보여주고, 모르는 이유나 끝난 출력에서는 무시한다.
+    ["PRINTING", 0, "", "프린터가 다른 출력을 하고 있어서 기다리는 중이에요.", "프린터가 다른 출력을 하고 있어서 기다리는 중이에요.", "PRINTER_BUSY"],
+    ["PRINTING", 32, end, "앞 출력물을 치웠다는 확인을 기다리는 중이에요.", "앞 출력물을 치웠다는 확인을 기다리는 중이에요.", "BED_NOT_CLEARED"],
+    ["PRINTING", 0, "", "프린터에 연결되지 않아 기다리는 중이에요.", "프린터에 연결되지 않아 기다리는 중이에요.", "PRINTER_OFFLINE"],
+    ["PRINTING", 32, "", "약 32분 남음 · 완료 시간 확인 중", "약 32분 남음 (완료 시간 확인 중)", null],
+    ["PRINTING", 32, "", "약 32분 남음 · 완료 시간 확인 중", "약 32분 남음 (완료 시간 확인 중)", "NEW_REASON"],
+    ["COMPLETED", 0, end, "오늘 23:47 완료", "오늘 23:47 완료", "PRINTER_BUSY"],
   ]) {
     unmount("modal");
     unmount("page");
-    current = { id: 7114, artworkName: "Time fixture", status, remainingMinutes, estimatedEndTime };
+    current = { id: 7114, artworkName: "Time fixture", status, remainingMinutes, estimatedEndTime, waitingReason };
     render();
     await settle();
     const element = card();
@@ -1423,6 +1629,8 @@ async function verifyApiRetryFlow() {
       assert(findElement(inProgress, ({ type, props }) => type === "p" && props.children === cardText), "Create modal must show: " + cardText);
     }
   }
+  await verifyBedCleared();
+  await verifyThumbnailFirst();
   // Create 안내는 실제 프린터 이름을 쓰고, 이름이 없으면 일반 문구를 쓴다.
   for (const [printerName, expected] of [["작업실 프린터", "작업실 프린터"], [undefined, "프린터"], ["", "프린터"], ["  ", "프린터"]]) {
     unmount("modal");
@@ -1589,8 +1797,9 @@ async function verifyFrontendContracts() {
     assert(previewSource.includes(statement), "Create preview: missing contract: " + statement);
   }
   assert(
-    /setInterval\(\(\) => \{[\s\S]*?loadCurrentPrint\(\)[\s\S]*?\}, 3000\)/.test(myPageSource),
-    "MyPage: missing 3-second polling",
+    /setInterval\(\(\) => \{[\s\S]*?loadCurrentPrint\(\)[\s\S]*?\}, delay\)/.test(myPageSource) &&
+      myPageSource.includes("MIN_POLL_MS = 3000") && myPageSource.includes("MAX_POLL_MS = 10_000"),
+    "MyPage: missing 3 to 10-second polling",
   );
   for (const statement of [
     "clearInterval(pollingId)",

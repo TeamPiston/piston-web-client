@@ -39,8 +39,8 @@ const { ArtworkModelPreview } = load("../src/features/stl-viewer/ui/artwork-mode
     useRef: () => ({ current: null }), useEffect() {}, Suspense: "Suspense" },
   "@react-three/drei": { Center: "Center", OrbitControls: "OrbitControls" },
   "@react-three/fiber": { Canvas: "Canvas" }, "lucide-react": { Maximize2: "Maximize2", Minimize2: "Minimize2" },
-  three: { MathUtils: {} }, "../model/use-stl-model": { useStlModel() {} },
-  "@/shared/ui/stl-preview": { StlPreviewBoundary: "StlPreviewBoundary" },
+  three: { MathUtils: {} }, "../model/use-stl-model": { useStlModel() {} }, "../model/use-glb-model": {},
+  "@/shared/ui/stl-preview": { StlPreviewBoundary: "StlPreviewBoundary", StlLoading: "StlLoading" },
 });
 
 const { StlViewer } = load("../src/shared/ui/stl-viewer.tsx", {
@@ -61,6 +61,54 @@ test("fullscreen position is explicit and independent of viewer variant", () => 
     assert.equal(find(render(undefined), "Canvas").props.camera.position[2], 42);
     assert.equal(find(render(undefined), "Canvas").props.frameloop, "demand");
   }
+});
+
+test("the model cover stays until the current file is drawn, and a retry also clears a failed GLB", () => {
+  const states = [];
+  const cleared = [];
+  let index = 0;
+  const effects = [];
+  const { ArtworkModelPreview: Preview } = load("../src/features/stl-viewer/ui/artwork-model-preview.tsx", {
+    react: {
+      useState(initial) {
+        const at = index++;
+        if (!(at in states)) states[at] = typeof initial === "function" ? initial() : initial;
+        return [states[at], (value) => { states[at] = value; }];
+      },
+      useRef: () => ({ current: null }), useEffect: (effect) => { effects.push(effect); },
+      useMemo: () => ({ model: {}, fit: 1 }), Suspense: "Suspense",
+    },
+    "@react-three/drei": { Center: "Center", OrbitControls: "OrbitControls" },
+    "@react-three/fiber": { Canvas: "Canvas" }, "lucide-react": {}, three: { MathUtils: {} },
+    "../model/use-stl-model": { useStlModel: () => ({}) },
+    "../model/use-glb-model": { useGlbModel: () => ({ scene: {} }), clearFailedGlbModel: (url) => cleared.push(url) },
+    "@/shared/ui/stl-preview": { StlPreviewBoundary: "StlPreviewBoundary", StlLoading: "StlLoading" },
+  });
+  const render = (props) => {
+    index = 0;
+    return Preview({ stlUrl: "/model.stl", ...props });
+  };
+  const draw = (tree, name) => {
+    const { type, props } = find(tree, (node) => node.type?.name === name);
+    effects.length = 0;
+    type(props);
+    effects.forEach((effect) => effect());
+  };
+  const glb = { glbUrl: "/model.glb", thumbnailUrl: "/thumb.png" };
+  const loading = find(render(glb), "StlLoading");
+  assert.equal(loading.props.url, "/model.glb");
+  assert.equal(loading.props.thumbnailUrl, "/thumb.png");
+  find(render(glb), "StlPreviewBoundary").props.onRetry();
+  assert.deepEqual(cleared, ["/model.glb"]);
+  draw(render(glb), "GlbModel");
+  assert.equal(find(render(glb), "StlLoading"), undefined);
+  assert.equal(find(render({}), "StlLoading").props.url, "/model.stl", "a different file shows its own progress");
+  find(render({}), "StlPreviewBoundary").props.onRetry();
+  assert.equal(cleared.length, 1);
+  draw(render({}), "StlMesh");
+  assert.equal(find(render({}), "StlLoading"), undefined);
+  states.length = 0;
+  assert.equal(find(render({ ...glb, static: true }), "StlLoading"), undefined);
 });
 
 test("artwork detail gives the print dialog previews that fill its fixed-height slot", () => {
@@ -133,7 +181,7 @@ test("STL retry loaders isolate successful data, preserve URLs and release only 
     cache.get(Loader)?.delete(url);
   };
   const model = load("../src/shared/ui/stl-model.ts", {
-    "@react-three/fiber": { useLoader }, "three/examples/jsm/loaders/STLLoader.js": { STLLoader },
+    "@react-three/fiber": { useLoader }, "three/examples/jsm/loaders/STLLoader.js": { STLLoader }, "./stl-download": {},
   });
   class Component {
     constructor(props) { this.props = props; }
@@ -146,7 +194,8 @@ test("STL retry loaders isolate successful data, preserve URLs and release only 
   const read = loader => model.useStlModel(url, loader);
   const valid = readFileSync(new URL("../public/models/cube.stl", import.meta.url));
   const data = valid.buffer.slice(valid.byteOffset, valid.byteOffset + valid.byteLength);
-  const boundary = () => new StlPreviewBoundary({ url, children: loader => ({ type: "Canvas", props: { loader } }) });
+  let retries = 0;
+  const boundary = () => new StlPreviewBoundary({ url, onRetry: () => { retries++; }, children: loader => ({ type: "Canvas", props: { loader } }) });
   const retry = target => {
     target.setState(StlPreviewBoundary.getDerivedStateFromError());
     const failure = target.render();
@@ -169,6 +218,7 @@ test("STL retry loaders isolate successful data, preserve URLs and release only 
   assert.equal(read(firstLoader), successful, "An unrelated rerender must keep the successful geometry");
   fixture = data;
   const recoveredLoader = retry(second);
+  assert.equal(retries, 3);
   assert(read(recoveredLoader).getAttribute("position").count > 0);
   assert.equal(read(firstLoader), successful);
   second.componentWillUnmount();
@@ -276,7 +326,7 @@ test("Create loads the viewer only for a generated model and reserves its space"
       viewerImports++;
       return { ArtworkModelPreview: "ArtworkModelPreview" };
     },
-    "@/shared/ui": { PistonLogo: "PistonLogo" },
+    "@/shared/ui": { PistonLogo: "PistonLogo" }, "@/shared/ui/stl-loading": { StlLoading: "StlLoading" },
   });
   const inputs = { modelParams: { stlUrl: "/model.stl" }, printSuccessPhase: "hidden" };
   const empty = PreviewPanel.type({ ...inputs, isGenerated: false });
@@ -287,7 +337,7 @@ test("Create loads the viewer only for a generated model and reserves its space"
   const generated = renderGeneratedPreview(PreviewPanel.type({ ...inputs, isGenerated: true }), ({ type, props }) => type(props));
   assert.equal(viewerImports, 0);
   const { fallback } = find(generated, "Suspense").props;
-  assert.equal(fallback.props.role, "status");
+  assert.equal(find(fallback, "StlLoading").props.url, "/model.stl");
   const fallbackClasses = fallback.props.className.split(" ");
   assert(fallbackClasses.includes("h-full"));
   assert(fallbackClasses.includes("w-full"));
@@ -328,7 +378,7 @@ function previewFixture() {
         });
       });
     },
-    "@/shared/ui": { PistonLogo: "PistonLogo" },
+    "@/shared/ui": { PistonLogo: "PistonLogo" }, "@/shared/ui/stl-loading": { StlLoading: "StlLoading" },
   });
   function render(props = {}) {
     component = "panel";
@@ -435,6 +485,9 @@ test("actual React rendering keeps the composer and model controls while the vie
     react: React,
     "lucide-react": new Proxy({}, { get: () => () => null }),
     "@/shared/ui": { PistonLogo: () => React.createElement("span", null, "PISTON") },
+    "@/shared/ui/stl-loading": load("../src/shared/ui/stl-loading.tsx", {
+      react: React, "next/image": {}, "./stl-download": { useModelDownload: () => null },
+    }, reactJsx),
     get "@/features/stl-viewer"() {
       viewerImports++;
       return new Promise((resolve) => {
@@ -559,9 +612,9 @@ function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = 
         }];
       },
     },
-    "next/image": { default: "Image" },
+    "@/shared/ui": { ThumbnailImage: "ThumbnailImage" },
     "next/link": { default: "Link" },
-    "@/shared/ui/stl-preview": { StlViewer: "StlViewer" },
+    "./artwork-card-viewer": { ArtworkCardViewer: "StlViewer" },
   }, undefined, {
     window: supportsIntersectionObserver ? { IntersectionObserver: Observer } : {},
     IntersectionObserver: Observer,
@@ -583,7 +636,7 @@ function createFeedCard({ supportsIntersectionObserver = true, thumbnailUrl } = 
   return {
     artwork, observers, frames, view, render, mount: () => effect(),
     viewer: () => find(render(), "StlViewer")?.props,
-    image: () => find(render(), "Image")?.props,
+    image: () => find(render(), "ThumbnailImage")?.props,
     show: next => { artwork = { ...artwork, ...next }; },
     get effectDeps() { return effectDeps; },
     get updates() { return updates; },
@@ -688,7 +741,7 @@ test("Feed shows a lazy uncropped thumbnail without preparing or mounting the 3D
   const { onError, ...image } = card.image();
   assert.equal(typeof onError, "function");
   assert.deepEqual({ ...image }, {
-    src: "https://files.invalid/first.png", alt: "", fill: true, unoptimized: true, loading: "lazy", className: "object-contain",
+    src: "https://files.invalid/first.png", fill: true, sizes: "192px", loading: "lazy", className: "object-contain",
   });
   assert.equal(card.mount(), undefined);
   assert.equal(card.observers.length, 0, "A thumbnail card must never schedule an STL download");
@@ -724,6 +777,61 @@ test("Feed falls back to 3D when a thumbnail fails and retries the next artwork'
   assert.equal(card.image().src, "https://files.invalid/second.png");
   assert.equal(card.viewer(), undefined);
   assert.deepEqual([...card.effectDeps], imageDeps);
+});
+
+test("Feed card downloads three.js only when its 3D preview mounts and can retry a failed download", async () => {
+  let state = [];
+  let index = 0;
+  let effect;
+  const imports = [];
+  let fail = true;
+  const { ArtworkCardViewer } = load("../src/entities/artwork/ui/artwork-card-viewer.tsx", {
+    react: {
+      useState: initial => {
+        const slot = index++;
+        state[slot] ??= initial;
+        return [state[slot], value => { state[slot] = typeof value === "function" ? value(state[slot]) : value; }];
+      },
+      useEffect: setup => { effect = setup; },
+    },
+    get "@/shared/ui/stl-preview"() {
+      imports.push(fail);
+      if (fail) throw new Error("ChunkLoadError");
+      return { StlViewer: "StlViewer" };
+    },
+  });
+  const render = (paused = false) => { index = 0; return ArtworkCardViewer({ url: "/feed.stl", paused }); };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  assert.match(render().props.className, /bg-\[#f6f6f6\]/);
+  assert.equal(imports.length, 0, "Rendering alone must not request the viewer");
+  effect();
+  await settle();
+  assert.equal(find(render(), "p").props.role, "alert");
+  assert.equal(effect(), undefined, "A failed download waits for the user");
+  assert.equal(imports.length, 1);
+
+  find(render(), "button").props.onClick();
+  fail = false;
+  assert.equal(find(render(), "button"), undefined);
+  effect();
+  await settle();
+  assert.equal(imports.length, 2);
+  assert.deepEqual({ ...find(render(true), "StlViewer").props }, {
+    url: "/feed.stl", compact: true, autoRotate: true, interactive: false, paused: true,
+  });
+
+  state = [];
+  render();
+  effect()();
+  await settle();
+  assert.deepEqual(state, [null, false], "An unmounted card ignores a late download");
+});
+
+test("Feed's first load does not include the 3D viewer", () => {
+  const read = name => readFileSync(new URL("../src/entities/artwork/ui/" + name, import.meta.url), "utf8");
+  assert.doesNotMatch(read("artwork-card.tsx"), /stl-preview|@react-three|from "three/);
+  assert.doesNotMatch(read("artwork-card-viewer.tsx"), /^import .*(stl-preview|@react-three|"three)/m);
 });
 
 test("STL viewer switches frame policy without changing the Canvas or retry boundary identity", () => {
@@ -953,7 +1061,8 @@ test("interactive previews wake on model, camera and input changes and settle ba
     "../model/use-stl-model": {
       useStlModel: url => url === "/initial.stl" ? React.use(pendingGeometry) : replacement,
     },
-    "@/shared/ui/stl-preview": {},
+    "../model/use-glb-model": {},
+    "@/shared/ui/stl-preview": { StlLoading: () => null },
   }, reactJsx, { performance, document: ownerDocument });
   function sceneProps(props = {}) {
     renderToString(React.createElement(InteractivePreview, {

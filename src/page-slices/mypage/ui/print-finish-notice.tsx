@@ -2,6 +2,7 @@
 
 import { getDateLocale, t } from "@/shared/i18n";
 import type { PrintFinishNotice } from "../model/use-print-finish-notice";
+import { BedClearedButton } from "./bed-cleared-button";
 
 const DEFAULT_FAILURE_REASON = t("프린터에서 출력이 멈췄어요. 프린터 상태를 확인한 뒤 다시 시도해 주세요.");
 
@@ -10,6 +11,9 @@ const NOTICE_STYLES = {
   FAILED: "border-red-200 bg-red-50 text-red-700",
   CANCELLED: "border-gray-300 bg-white text-gray-700",
 } as const;
+
+const BUTTON_CLASS =
+  "h-9 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
 
 function formatStoppedAt(value?: string) {
   if (!value) return null;
@@ -43,19 +47,22 @@ export function PrintFinishNoticeBanner({ notice, onDismiss, onRetry }: {
         <p className="font-semibold">{notice.artworkName}</p>
         <p className="mt-1">{title}{stoppedAt ? ` (${stoppedAt})` : ""}</p>
         {notice.status === "FAILED" && <p className="mt-1 break-words">{notice.failureReason ?? DEFAULT_FAILURE_REASON}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <BedClearedButton printTaskId={notice.printTaskId} className={BUTTON_CLASS} />
+        </div>
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-2">
         {onRetry && (
           <button
             type="button"
             onClick={onRetry}
-            className="h-9 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+            className={BUTTON_CLASS}
           >{t("다시 출력하기")}</button>
         )}
         <button
           type="button"
           onClick={onDismiss}
-          className="h-9 rounded-lg border border-current px-3 text-xs font-medium transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+          className={BUTTON_CLASS}
         >{t("닫기")}</button>
       </div>
     </div>

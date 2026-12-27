@@ -165,10 +165,11 @@ test("only the server's own 400 and 429 responses confirm a rejected generation"
   for (const operation of generate) {
     for (const [status, body, rejected] of [
       [400, { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"], error: "Bad Request" }, /^입력 내용을 확인/],
-      [400, { statusCode: 400, message: "이미지 파일이 필요합니다." }, /^입력 내용을 확인/],
+      [400, { statusCode: 400, message: "이미지 파일이 필요합니다." }, /^이미지 파일이 필요합니다\.$/],
       [429, { statusCode: 429, message: "ThrottlerException: Too Many Requests" }, /1분 뒤에 다시 시도해 주세요/],
-      [429, { statusCode: 429, message: "3D 생성은 하루 7회까지 가능합니다." }, /하루 7회까지.*24시간이 지나면/],
-      [429, { statusCode: 429, message: "새로운 제한 secret-fixture" }, /^3D 생성 요청이 많아요\. 잠시 후 다시 시도해 주세요\.$/],
+      [429, { statusCode: 429, message: "3D 생성은 하루 7회까지 가능합니다." }, /^3D 생성은 하루 7회까지 가능합니다\. 첫 생성부터 24시간이 지나면/],
+      [429, { statusCode: 429, message: "오늘은 3D 생성 요청이 많아 더 만들 수 없습니다. 내일 다시 시도해 주세요." }, /^오늘은 .*내일 다시 시도해 주세요\.$/],
+      [429, { statusCode: 429, message: "New limit secret-fixture" }, /^3D 생성 요청이 많아요\. 잠시 후 다시 시도해 주세요\.$/],
       [429, { message: "proxy" }, false], [429, { statusCode: 429, message: "" }, false], [429, "Too Many Requests", false],
       [429, { statusCode: 400, message: "mismatch" }, false],
       [400, { message: "proxy" }, false], [400, { statusCode: 400, message: [] }, false], [400, "Bad Request", false],
