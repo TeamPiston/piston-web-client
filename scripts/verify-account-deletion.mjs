@@ -116,6 +116,10 @@ else {
                     return { ArtworkModelPreview: "ArtworkModelPreview" };
                 if (name === "@/features/printer-webcam")
                     return { PrinterWebcam: "PrinterWebcam" };
+                if (name === "../model/use-print-thumbnail")
+                    return { usePrintThumbnail: () => undefined };
+                if (name === "./print-model-preview")
+                    return { PrintModelPreview: "PrintModelPreview" };
                 if (name === "./api-design-section")
                     return { ApiDesignSection: "ApiDesignSection" };
                 if (name === "@/widgets/header")

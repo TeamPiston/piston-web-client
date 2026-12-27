@@ -20,6 +20,7 @@ export type {
   PrintEstimate,
   PrintModelVersion,
   PrintSettings,
+  PrintSource,
   PrintStatus,
   PrintTarget,
   PrintTask,
