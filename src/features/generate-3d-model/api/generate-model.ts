@@ -1,5 +1,5 @@
 import { t } from "@/shared/i18n";
-import { ApiError, apiClient } from "@/shared/api";
+import { ApiError, apiClient, getServerMessage } from "@/shared/api";
 import type { AuthSnapshot } from "@/shared/api/auth";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -45,27 +45,30 @@ export class ModelGenerationRejectedError extends ApiError {
   }
 }
 
-function describeRateLimit(message: unknown) {
+function describeRateLimit(error: ApiError, message: unknown) {
   if (message === "ThrottlerException: Too Many Requests") {
     return t("1분 동안 보낼 수 있는 3D 생성 요청 수를 넘었어요. 1분 뒤에 다시 시도해 주세요.");
   }
-  const daily = typeof message === "string" ? /^3D 생성은 하루 (\d+)회까지 가능합니다\.$/.exec(message) : null;
-  // 서버는 자정이 아니라 첫 생성부터 24시간을 센다.
-  if (daily) return t("3D 생성은 하루 {0}회까지 할 수 있어요. 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.", daily[1]);
-  return t("3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.");
+  const serverMessage = getServerMessage(error);
+  // 이 문구에는 언제 풀리는지가 없다. 서버는 자정이 아니라 첫 생성부터 24시간을 센다.
+  if (serverMessage && typeof message === "string" && /^3D 생성은 하루 \d+회까지 가능합니다\.$/.test(message)) {
+    return serverMessage + t(" 첫 생성부터 24시간이 지나면 다시 만들 수 있어요.");
+  }
+  return serverMessage ?? t("3D 생성 요청이 많아요. 잠시 후 다시 시도해 주세요.");
 }
 
 /**
  * 거절이 확정된 요청이면 안내 문구를, 아니면 null을 돌려준다.
  * 프록시 등이 만든 400·429는 접수 여부를 알려 주지 않으므로 서버의 오류 형식일 때만 거절로 본다.
  */
-function readRejection({ kind, status, data }: ApiError) {
+function readRejection(error: ApiError) {
+  const { kind, status, data } = error;
   if (kind !== "http" || !isRecord(data) || data.statusCode !== status) return null;
   const { message } = data;
   if (!isNonBlankString(message) &&
     !(Array.isArray(message) && message.length > 0 && message.every(isNonBlankString))) return null;
-  if (status === 400) return t("입력 내용을 확인한 뒤 다시 보내 주세요.");
-  return status === 429 ? describeRateLimit(message) : null;
+  if (status === 400) return getServerMessage(error) ?? t("입력 내용을 확인한 뒤 다시 보내 주세요.");
+  return status === 429 ? describeRateLimit(error, message) : null;
 }
 
 export class ModelGenerationInputError extends Error {

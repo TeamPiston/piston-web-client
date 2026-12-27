@@ -4,7 +4,7 @@ import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/entities/session";
-import { ApiError } from "@/shared/api";
+import { ApiError, getServerMessage, readServerMessage } from "@/shared/api";
 import { useMountedRef } from "@/shared/lib";
 import { isValidAccountPassword } from "@/shared/lib/account-password-policy";
 import { isMockModeEnabled } from "@/shared/mock/mock-data";
@@ -23,9 +23,17 @@ const registrationErrors = {
   },
 } satisfies Record<"send" | "signup", Record<number, string>>;
 
+// 다시 발송하는 방법까지 알려 주는 화면 문구를 대신 쓴다.
+const CODE_MISMATCH_MESSAGE = "인증코드가 일치하지 않거나 만료되었습니다.";
+
 function getRegistrationError(error: unknown, action: keyof typeof registrationErrors) {
   if (error instanceof ApiError) {
     if (error.kind === "network") return t("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    // 서버는 인증코드를 여러 번 틀려 폐기한 것도 401로 알린다.
+    if ([400, 401, 429].includes(error.status) && readServerMessage(error) !== CODE_MISMATCH_MESSAGE) {
+      const serverMessage = getServerMessage(error);
+      if (serverMessage) return serverMessage;
+    }
     if (error.status === 429) return t("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
     const messages: Readonly<Partial<Record<number, string>>> = registrationErrors[action];
     const message = messages[error.status];

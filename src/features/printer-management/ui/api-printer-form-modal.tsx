@@ -70,7 +70,7 @@ export function ApiPrinterFormModal({ printer, busy, error, onClose, onSave }: {
   return (
     <PrinterModalShell labelledBy={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-xl font-bold text-gray-950">{printer ? t("프린터 수정") : t("프린터 추가")}</h2>
-      <p className="mt-1 text-sm leading-5 text-gray-500">{t("프린터 등록은 연결을 확인하거나 출력을 시작하지 않아요.")}</p>
+      <p className="mt-1 text-sm leading-5 text-gray-500">{t("프린터 등록은 연결을 확인하거나 출력을 시작하지 않아요.")}{" "}{t("인터넷에서 접속 가능한 주소만 등록할 수 있어요.")}</p>
       <form method="post" className="mt-6 flex flex-col gap-5" onSubmit={handleSubmit} aria-busy={busy}>
         <fieldset disabled={busy} className="contents">
           <label className={LABEL_CLASSES}>{t("프린터 이름")}<input

@@ -23,6 +23,7 @@ async function loadPrintRuntime({ mock = false, baseUrl = "", nodeEnv = "product
     "src/shared/api/index.ts",
     "src/shared/api/client.ts",
     "src/shared/api/auth.ts",
+    "src/shared/api/server-message.ts",
     "src/features/print-artwork/api/color-preview.ts",
     ...(ui ? [
       "src/page-slices/mypage/ui/mypage-page.tsx",

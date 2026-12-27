@@ -1,10 +1,17 @@
 import { t } from "@/shared/i18n";
 import { ChatInputError } from "@/entities/chat";
-import { ApiAuthPreflightError, ApiError, apiClient } from "@/shared/api";
+import { ApiAuthPreflightError, ApiError, apiClient, getServerMessage } from "@/shared/api";
 import type { AuthSnapshot } from "@/shared/api/auth";
+import { countValidatorCharacters } from "@/shared/lib/account-password-policy";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_CHAT_MESSAGE_LENGTH = 1000;
+
+/** 서버가 세는 글자 수. multipart로 보내면 줄바꿈이 두 글자(CRLF)가 된다. */
+export function getChatMessageLength(message: string) {
+  return countValidatorCharacters(message.replace(/\r\n|\r|\n/g, "\r\n"));
+}
 
 export interface SendChatMessageInput {
   message: string;
@@ -44,13 +51,13 @@ function classifyChatError(error: ApiError): ChatRequestError {
         message.every((item: unknown) => typeof item === "string" && item.trim() !== ""))) {
       switch (status) {
         case 400:
-          return new ChatRequestError(error, true, t("입력 내용을 확인한 뒤 다시 보내 주세요."));
+          return new ChatRequestError(error, true, getServerMessage(error) ?? t("입력 내용을 확인한 뒤 다시 보내 주세요."));
         case 401:
           return new ChatRequestError(error, true, t("로그인 인증이 만료되었어요. 로그인 상태를 확인한 뒤 다시 보내 주세요."));
         case 403:
           return new ChatRequestError(error, true, t("채팅 요청에 필요한 권한이 없어요. 관리자에게 문의해 주세요."));
         case 429:
-          return new ChatRequestError(error, true, t("채팅 요청 한도를 초과했어요. 잠시 후 다시 시도해 주세요."));
+          return new ChatRequestError(error, true, getServerMessage(error) ?? t("채팅 요청 한도를 초과했어요. 잠시 후 다시 시도해 주세요."));
         case 503: {
           const confirmed = typeof message === "string" ? confirmedAiFailures.get(message) : undefined;
           if (confirmed) return new ChatRequestError(error, true, confirmed);
@@ -93,6 +100,9 @@ export async function sendChatMessage(
 
   if (typeof message !== "string" || message.trim() === "") {
     throw new ChatInputError("message", t("채팅 메시지를 입력해 주세요."));
+  }
+  if (getChatMessageLength(message) > MAX_CHAT_MESSAGE_LENGTH) {
+    throw new ChatInputError("message", t("채팅 메시지는 {0}자까지 보낼 수 있습니다.", MAX_CHAT_MESSAGE_LENGTH));
   }
 
   const body = new FormData();

@@ -3,7 +3,7 @@
 import { t } from "@/shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { getPrinter, listPrinters, type RegisteredPrinter } from "@/entities/printer";
-import { ApiError } from "@/shared/api";
+import { ApiError, getServerMessage } from "@/shared/api";
 import { captureAuth, type AuthSnapshot } from "@/shared/api/auth";
 import { registerPrinter, unregisterPrinter, updatePrinter } from "../api/printer-mutations";
 import {
@@ -14,6 +14,8 @@ const AUTH_STATUS_ERROR = t("로그인 상태를 확인할 수 없어요. 잠시
 
 function getPrinterError(error: unknown) {
   if (error instanceof ApiError) {
+    const serverMessage = error.status === 400 ? getServerMessage(error) : null;
+    if (serverMessage) return serverMessage;
     if (error.status === 401) return t("로그인이 만료되었거나 계정이 바뀌었어요. 다시 로그인해 주세요.");
     if (error.status === 403) return t("이 프린터에 접근할 권한이 없어요.");
     if (error.status === 404) return t("프린터를 찾을 수 없어요. 목록을 새로고침해 주세요.");

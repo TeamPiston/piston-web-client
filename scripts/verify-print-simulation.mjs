@@ -290,6 +290,7 @@ function mountEstimate() {
       }),
       formatPrintDuration: seconds => seconds + "초",
     },
+    "../model/print-name": { toPrintName: String },
     "../api/box": { getBoxSlots: async () => [{ slot: 0, color: "#000000", material: "PLA", inserted: true }] },
     "../api/color-preview": { getColorPreview: () => assert.fail("Unexpected color preview") },
     "./print-settings-fields": { PrintSettingsFields: "PrintSettingsFields", toPrintSettings: () => ({}) },
