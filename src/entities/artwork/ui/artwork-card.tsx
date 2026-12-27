@@ -1,9 +1,9 @@
 "use client";
 
 import { t } from "@/shared/i18n";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ThumbnailImage } from "@/shared/ui";
 import type { Artwork } from "../model/artwork";
 import { ArtworkCardViewer } from "./artwork-card-viewer";
 
@@ -97,11 +97,10 @@ export function ArtworkCard({ artwork, likeSlot }: ArtworkCardProps) {
           className="absolute inset-0 z-10 focus-visible:-outline-offset-2"
         />
         {thumbnailUrl ? (
-          <Image
+          <ThumbnailImage
             src={thumbnailUrl}
-            alt=""
             fill
-            unoptimized
+            sizes="192px"
             loading="lazy"
             onError={() => setFailedThumbnailUrl(thumbnailUrl)}
             className="object-contain"

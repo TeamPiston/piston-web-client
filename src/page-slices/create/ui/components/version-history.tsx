@@ -1,8 +1,8 @@
 "use client";
 
 import { t } from "@/shared/i18n";
-import Image from "next/image";
 import { Box, Sparkles } from "lucide-react";
+import { ThumbnailImage } from "@/shared/ui";
 import type { DesignVersion } from "../../model/types";
 
 interface VersionHistoryProps {
@@ -47,7 +47,7 @@ export function VersionHistory({
                 ].join(" ")}
               >
                 {version.thumbnailUrl ? (
-                  <Image src={version.thumbnailUrl} alt="" width={40} height={40} unoptimized
+                  <ThumbnailImage src={version.thumbnailUrl} width={40} height={40}
                     className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-gray-50 object-cover" />
                 ) : (
                   <span aria-hidden="true" className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
