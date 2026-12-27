@@ -300,14 +300,17 @@ export async function saveApiSession(snapshot: AuthSnapshot, tokens: ApiTokens, 
   }, signal);
 }
 
-export async function updateApiAccessToken(snapshot: AuthSnapshot, accessToken: string) {
+export async function updateApiAccessToken(snapshot: AuthSnapshot, accessToken: string, refreshToken?: string) {
   return withAuthLock(snapshot, () => {
     if (!snapshot.session || !isCurrentAuthRevision(snapshot) || isStoredAuthBlocked() || isResetAuthBlocked(snapshot)) return false;
     const current = readStoredAuth();
     if (current.status === "unavailable") throw new Error(t("로그인 저장소에 접근할 수 없습니다."));
     if (!matchesAuth(snapshot.storage, current)) return false;
-    if (current.accessToken !== snapshot.accessToken) return true;
-    window.localStorage.setItem(API_SESSION_STORAGE_KEY, JSON.stringify({ ...snapshot.session, accessToken }));
+    // 교체된 리프레시 토큰은 다른 탭이 액세스 토큰을 먼저 바꿨어도 보낸 토큰이 아직 저장돼 있으면 저장한다(보낸 토큰은 곧 무효가 된다).
+    const rotated = refreshToken !== undefined && current.session?.refreshToken === snapshot.session.refreshToken;
+    if (current.accessToken !== snapshot.accessToken && !rotated) return true;
+    window.localStorage.setItem(API_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...snapshot.session, accessToken, ...(rotated ? { refreshToken } : {}) }));
     return true;
   });
 }
