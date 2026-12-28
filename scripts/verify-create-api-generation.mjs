@@ -1445,6 +1445,25 @@ test("UI distinguishes terminal failure, uncertainty, and a recoverable stopped 
 });
 
 
+test("a finished generation's failure text disappears once the next request is sent", async () => {
+  const h = harness();
+  const shown = (pattern) => !!find(h.renderWorkspace(), ({ props }) => typeof props.children === "string" && pattern.test(props.children));
+  chooseText(h);
+  element(h.renderWorkspace(), "form").onSubmit(formEvent());
+  h.calls[0].resolve({ taskId });
+  await tick();
+  h.advance(5000);
+  h.calls[1].resolve({ taskId, status: "FAILED" });
+  await tick();
+  // 입력창 아래 빨간 안내만 본다. 미리보기의 "모델 생성에 실패했어요"는 그 버전의 상태라 남는다.
+  assert.equal(shown(/^3D 모델 생성에 실패했습니다\.$/), true);
+  element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "다음 질문" } });
+  element(h.renderWorkspace(), "form").onSubmit(formEvent());
+  await tick();
+  assert.equal(h.calls.length, 3);
+  assert.equal(shown(/^3D 모델 생성에 실패했습니다\.$/), false);
+});
+
 test("remount restores a still-unconfirmed chat and blocks a duplicate POST in the same tab", () => {
   const h = harness();
   element(h.renderWorkspace(), "textarea").onChange({ currentTarget: { value: "Original chat" } });
@@ -1536,7 +1555,7 @@ test("scope changes reset the composer and isolate saved requests; a missing sco
   assert.equal(element(tree, "textarea").disabled, false);
   assert.equal(element(tree, "textarea").value, "");
   h.renderWorkspace();
-  assert.match(role(h.renderWorkspace(), "alert").children, /새 요청을 제한/);
+  assert.match(role(h.renderWorkspace(), "alert").children, /접수됐는지 확인할 수 없습니다/);
   assert.equal(h.calls[0].signal.aborted, true);
   const noScope = h.flow(true, "");
   assert.equal(noScope.getSnapshot().phase, "storage-unavailable");
@@ -3201,7 +3220,7 @@ test("chat text over 1,000 characters is counted like the server and never sent"
   assert.equal(posts, 1);
 });
 
-test("a server 400 or 429 releases the generation lock while unknown results keep it", async () => {
+test("a server 400 or 429 restores the input, and an unknown result is never resent automatically but can be resent by hand", async () => {
   const badRequest = { statusCode: 400, message: ["prompt must be shorter than or equal to 600 characters"] };
   for (const file of [undefined, image]) {
     for (const [status, body, rejected] of [[400, badRequest, /입력 내용을 확인/], [400, { message: "proxy" }, false],
@@ -3243,7 +3262,8 @@ test("a server 400 or 429 releases the generation lock while unknown results kee
       assert.equal(posts, 1, "a failed POST is never resent automatically");
       element(render(), "form").onSubmit(formEvent());
       await tick();
-      assert.equal(posts, rejected ? 2 : 1);
+      // 3D 생성은 서버가 진행 중 1개로 막고 409로 기존 작업을 돌려주므로, 접수 여부를 몰라도 손으로 다시 보낼 수 있다.
+      assert.equal(posts, 2);
     }
   }
 });
