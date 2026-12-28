@@ -73,9 +73,14 @@ function pruneExpiredLookups(now: number) {
   }
 }
 
-export function canSubmitCreateApiAction(state: CreateApiState) {
+/**
+ * 3D 생성은 접수 여부를 모를 때(uncertain)도 다시 보낼 수 있다. 서버가 사용자당 진행 중 1개로 막고,
+ * 이미 만든 작업이면 409와 그 작업 id를 돌려주므로 중복 과금 없이 그 작업을 이어서 본다.
+ */
+export function canSubmitCreateApiAction(state: CreateApiState, channel?: CreateRequestChannel) {
   return state.phase === "idle" || state.phase === "succeeded" ||
-    state.phase === "failed" || state.phase === "rejected";
+    state.phase === "failed" || state.phase === "rejected" ||
+    (channel === "meshy" && state.phase === "uncertain");
 }
 
 export function canRecheckCreateApiTask(state: CreateApiState) {
@@ -398,11 +403,13 @@ export function createApiGenerationFlow(
     },
     submit(action: CreateApiAction, lastChatId?: string) {
       if (!transport || active || (channel && requestChannel(action.kind) !== channel) ||
-        !canSubmitCreateApiAction(state) || !hasVerifiedAccount()) return false;
+        !canSubmitCreateApiAction(state, channel) || !hasVerifiedAccount()) return false;
       let request: SavedCreateRequest;
+      let replacedId: string | null = null;
       try {
         const previous = storage.read();
-        if (previous) {
+        if (previous && channel === "meshy" && previous.status === "uncertain") replacedId = previous.id;
+        else if (previous) {
           publish(restoredState(previous));
           return false;
         }
@@ -416,7 +423,7 @@ export function createApiGenerationFlow(
       }
 
       const operation = begin();
-      if (!persist(null, request)) return false;
+      if (!persist(replacedId, request)) return false;
       publish({ phase: "submitting", kind: action.kind });
       if (active === operation) void send(operation, request, action, transport);
       return true;

@@ -49,6 +49,17 @@ const stoppedMessages = {
   get "lookup-failed"() { return t("상태 조회에 실패했습니다. 서버에서 모델 생성이 계속될 수 있습니다."); },
 } satisfies Record<Extract<CreateApiState, { phase: "observing-stopped" }>["reason"], string>;
 
+/** 다음 요청을 보내면 지워도 되는 끝난 요청(거절·실패)의 문구 키. */
+function finishedFeedbackKey(state: CreateApiState) {
+  if (state.phase === "rejected") return "rejected:" + state.message;
+  if (state.phase === "failed") return "failed:" + state.taskId;
+  return null;
+}
+
+function finishedFeedbackKeys(...states: CreateApiState[]) {
+  return states.map(finishedFeedbackKey).filter((key): key is string => key !== null);
+}
+
 function describeState(state: CreateApiState, channel: "chat" | "meshy") {
   switch (state.phase) {
     case "idle":
@@ -79,7 +90,7 @@ function describeState(state: CreateApiState, channel: "chat" | "meshy") {
         text: (state.message ? state.message + " " : "") +
           (channel === "chat"
             ? t("이전 메시지가 접수됐는지 확인할 수 없습니다. 이미 접수됐다면 다시 보낼 때 중복될 수 있어요.")
-            : t("이전 요청이 접수됐는지 확인할 수 없습니다. 서버에서 처리 중일 수 있어 중복을 방지하기 위해 새 요청을 제한하고 있습니다. 계속되면 관리자에게 문의해 주세요.")),
+            : t("이전 요청이 접수됐는지 확인할 수 없습니다. 다시 보내면 서버에서 이미 만든 작업이 있는지 확인해서 이어서 보여 줘요.")),
       };
     case "rejected":
       return { role: "alert", text: state.message };
@@ -374,13 +385,17 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const [actionModelIds, setActionModelIds] = useState<string[]>([]);
   const [modelActionEnabled, setModelActionEnabled] = useState(false);
   const committedModelAction = useRef<(() => CompletedModelContext | null) | null>(null);
-  const chatFeedback = describeState(chatState, "chat");
-  const meshyFeedback = describeState(meshyState, "meshy");
+  // 끝난 요청(거절·실패)의 문구는 다음 요청을 보내거나 다른 모델이 보이면 지운다.
+  // 저장소에서 다시 읽으면 상태 객체가 새로 만들어지므로 내용(키)으로 비교한다.
+  const [staleFeedback, setStaleFeedback] = useState<readonly string[]>([]);
+  const isStale = (state: CreateApiState) => staleFeedback.includes(finishedFeedbackKey(state) ?? "");
+  const chatFeedback = isStale(chatState) ? null : describeState(chatState, "chat");
+  const meshyFeedback = isStale(meshyState) ? null : describeState(meshyState, "meshy");
   const chatUnconfirmed = chatState.phase === "uncertain";
   const busy = chatState.phase === "submitting" || meshyState.phase === "submitting" ||
     meshyState.phase === "pending" || meshyState.phase === "waiting-to-resume";
   const chatEnabled = !!transport && canSubmitCreateApiAction(chatState);
-  const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState);
+  const meshyEnabled = !!transport && canSubmitCreateApiAction(meshyState, "meshy");
   const submissionEnabled = !busy && !(isDraftBoundary && historyLoading) && (chatEnabled || meshyEnabled || (!!transport && chatUnconfirmed));
   // 한도에 가까워진 긴 글에만 글자 수를 보여 준다. 3D 모델 요청은 한도가 달라 제외한다.
   const chatLength = getChatMessageLength(draft.trim());
@@ -400,6 +415,12 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
   const hasUnknownModel = mayHaveOlderChats && models.some(({ id }) => id !== recoveredModel?.id &&
     conversationOfModel(id, history.chats, markers, meta, isHistoryComplete) === null);
   const model = versions.find(({ id }) => id === selectedModel) ?? versions.at(-1);
+  // 예: 진행 중이라 거절된 뒤 앞서 만들던 모델이 완성돼 보이면 거절 문구는 더 이상 맞지 않는다.
+  const [feedbackModelId, setFeedbackModelId] = useState(model?.id);
+  if (model?.id !== feedbackModelId) {
+    setFeedbackModelId(model?.id);
+    if (feedbackModelId !== undefined) setStaleFeedback(finishedFeedbackKeys(chatState, meshyState));
+  }
   const activeModelId = model?.id ?? "";
   const showsOtherRequestModel = !!recoveredModel && recoveredModel.id === activeModelId && (recoveredModel.fromConflict ||
     conversationOfModel(activeModelId, history.chats, markers, meta, isHistoryComplete) !== conversationId);
@@ -552,7 +573,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
       if (modelActionEpoch.current !== actionEpoch) return;
       const eligibleIds = saved.map(({ taskId }) => taskId)
         .filter((id) => !previousConversationTasks.current.has(id));
-      if (eligibleIds.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
+      if (eligibleIds.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot(), "meshy")) {
         modelActionReady.current = true;
         setModelActionEnabled(true);
         setActionModelIds((ids) => [...new Set([...eligibleIds, ...ids])]);
@@ -750,6 +771,8 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     // 방금 받은 기록일 때만, 나중에 접수 여부를 확인할 기준으로 남긴다.
     const lastChatId = getHistory && !historyLoading && !history.error ? history.chats.at(-1)?.chatId ?? "" : undefined;
     if (!flow.submit(action, lastChatId)) return;
+    // 보낸 채널은 새 상태가 되므로, 다른 채널의 끝난 문구만 지운다(같은 채널의 다음 거절은 다시 보여야 한다).
+    setStaleFeedback(finishedFeedbackKeys(channel === "chat" ? meshyState : chatState));
     if (kind === "chat") setResendWarning(null);
     pendingInputs.current[channel] = { id: submittedMessage.id, text, image, conversationId };
     // 답변을 기다리지 않고 보내는 즉시 입력란을 비운다.
@@ -782,7 +805,7 @@ function ScopedApiCreateWorkspace({ transport, requestScope, sessionId, getVerif
     // 다시 연 대화의 완성된 버전은 출력·공개를 이어서 할 수 있다. 아직 모르는 모델은 이 대화의 버전으로 밝혀진 뒤에만 보인다.
     const owned = models.map((item) => item.id).filter((taskId) =>
       [id, null].includes(conversationOfModel(taskId, history.chats, next, meta, isHistoryComplete)));
-    if (owned.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot())) {
+    if (owned.length > 0 && canSubmitCreateApiAction(meshyFlow.getSnapshot(), "meshy")) {
       for (const taskId of owned) previousConversationTasks.current.delete(taskId);
       modelActionReady.current = true;
       setModelActionEnabled(true);
